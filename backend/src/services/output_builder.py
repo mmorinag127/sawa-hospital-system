@@ -1492,12 +1492,22 @@ def _apply_menu_master_defaults(
     sources: dict | None = None,
 ) -> list[dict]:
     menu_names = [str(line.get("menu_name") or "").strip() for line in lines if str(line.get("menu_name") or "").strip()]
+    garnish_master_names = {
+        name: f"添){name}"
+        for line in lines
+        if line.get("_derived_accessory_kind") == "garnish"
+        and (name := str(line.get("menu_name") or "").strip())
+    }
+    menu_names.extend(garnish_master_names.values())
     defaults = _read_captured_menu_defaults(menu_names, facility_id, sources)
     if not defaults:
         return lines
     enriched: list[dict] = []
     for line in lines:
-        payload = defaults.get(str(line.get("menu_name") or "").strip()) or {}
+        name = str(line.get("menu_name") or "").strip()
+        payload = defaults.get(name) or {}
+        if not payload and line.get("_derived_accessory_kind") == "garnish":
+            payload = defaults.get(garnish_master_names.get(name, "")) or {}
         if not payload:
             enriched.append(line)
             continue

@@ -88,6 +88,25 @@ def test_missing_accessory_amount_stops_owned_bagging_before_receipt(isolated_fo
         assert session.execute(select(OrderBaggingResult)).scalars().all() == []
 
 
+@pytest.mark.parametrize("exact", [False, True])
+def test_prefixed_garnish_master_preserves_child_name_and_amount(isolated_formal_schema, monkeypatch, tmp_path, exact):
+    child = "ｴｽｶﾍﾞｯｼｭｿｰｽ"
+    prefixed = "添)" + child
+    masters = {prefixed: {"qty_per_serving": 40, "unit_type": "g"}}
+    if exact:
+        masters[child] = {"qty_per_serving": 15, "unit_type": "g"}
+    registered = accepted_bagging_order(monkeypatch, tmp_path, [{
+        "date": "2026-10-07", "daypart": "昼", "menu_name": "ｱｼﾞのｿﾃｰ " + prefixed,
+        "diet_type": "regular", "area_id": "2F", "quantity_original": 5, "bag_type": "normal",
+    }], menu_qty_per_serving=1, menu_unit_type="cut", accessory_masters=masters)
+    with session_scope() as session:
+        receipt = session.execute(select(OrderBaggingResult).where(OrderBaggingResult.order_id == registered["id"])).scalar_one()
+        candidate = deepcopy(receipt.payload_json["materialization_candidate"])
+    line = next(item for item in candidate["output_lines"] if item["menu_name"] == child)
+    assert (line["menu_qty_per_serving"], line["menu_unit_type"], line["quantity_original"]) == (15 if exact else 40, "g", 5)
+    assert any(read["values"].get(prefixed, {}).get("qty_per_serving") == 40 for read in candidate["output_source_snapshot"]["defaults"])
+
+
 def test_new_capture_uses_current_child_master_not_old_order_snapshot(isolated_formal_schema, monkeypatch, tmp_path):
     registered = accepted_bagging_order(monkeypatch, tmp_path, [{
         "date": "2026-10-07", "daypart": "昼", "menu_name": "親　添)ソース",
