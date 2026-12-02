@@ -449,8 +449,21 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
                 cursor.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(target)))
         finally:
             admin.close()
-        _run([restore_tool, "--dbname=" + target, "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error", str(dump)],
-             config=destination, port=destination_port)
+        restore = [restore_tool, "--dbname=" + target, "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error"]
+        if "0039" in original_heads:
+            _run([*restore, "--section=pre-data", str(dump)], config=destination, port=destination_port)
+            # pg_restore clears search_path before COPY evaluates the generated column.
+            with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
+                with restored.cursor() as cursor:
+                    cursor.execute(
+                        "ALTER FUNCTION public.sawa_ocr_display_projection_v2(json, json) "
+                        "SET search_path TO pg_catalog, public, pg_temp"
+                    )
+                restored.commit()
+            _run([*restore, "--section=data", "--section=post-data", str(dump)],
+                 config=destination, port=destination_port)
+        else:
+            _run([*restore, str(dump)], config=destination, port=destination_port)
         with closing(_connect(destination, destination_port, database=target)) as copied:
             after, _ = fingerprints(copied, directory)
             if before != after or _heads(copied) != original_heads:

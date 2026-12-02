@@ -70,6 +70,35 @@ def native(monkeypatch):
             {**common, "instance": "fixture:local:destination-stg", "database": "refresh_test"}, parsed)
 
 
+def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, tmp_path):
+    from src.models.ocr_display_projection_v2 import function_ddl
+
+    source, destination, parsed = native
+    with psycopg2.connect(**{**parsed, "dbname": source["database"]}) as conn, conn.cursor() as cursor:
+        cursor.execute("UPDATE alembic_version SET version_num = '0039'")
+        cursor.execute(function_ddl())
+        cursor.execute("""
+            CREATE TABLE ocr_jobs (
+                metrics json, progress_metrics json,
+                display_read_json text GENERATED ALWAYS AS
+                    (sawa_ocr_display_projection_v2(metrics, progress_metrics)) STORED
+            )
+        """)
+        cursor.execute("INSERT INTO ocr_jobs(metrics, progress_metrics) VALUES (%s, '{}')",
+                       ('{"selected_version_input":{"id":"sample","extra":"not projected"}}',))
+        cursor.execute("SELECT display_read_json FROM ocr_jobs")
+        original = cursor.fetchone()
+    target = "sawa_replay_ac0039"
+    tables, _, _ = engine.clone_database(source, destination, target, tmp_path, ["0039"])
+    assert "public.ocr_jobs" in tables
+    with psycopg2.connect(**{**parsed, "dbname": target}) as conn, conn.cursor() as cursor:
+        cursor.execute("SET LOCAL search_path TO ''")
+        cursor.execute("SELECT display_read_json FROM public.ocr_jobs")
+        assert cursor.fetchone() == original
+        cursor.execute("SELECT public.sawa_ocr_display_projection_v2(metrics, progress_metrics) FROM public.ocr_jobs")
+        assert cursor.fetchone() == original
+
+
 def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_previous_copy(native, tmp_path):
     source, destination, parsed = native
     before = {}
@@ -105,6 +134,11 @@ def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_p
     with pytest.raises(ValueError, match='existing_values_not_preserved'):
         engine.clone_database(source, destination, 'sawa_replay_bad456', tmp_path, ['new_fixture_head'],
             source_heads=['refresh_fixture_head'], upgrade=false_success)
+
+
+    projection_copy = tmp_path / "projection-copy"
+    projection_copy.mkdir()
+    _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, projection_copy)
 
 
 def test_untracked_production_schema_is_adopted_only_in_fresh_copy(monkeypatch, tmp_path):
