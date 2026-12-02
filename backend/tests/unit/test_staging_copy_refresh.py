@@ -598,13 +598,87 @@ def test_refresh_api_enforces_operator_dependency_production_guard_and_body_cont
     monkeypatch.setenv('AUTH_DISABLED', 'false')
     # Preserve the real operator dependency; uncredentialed callers cannot enqueue.
     assert client.post('/staging-datasets/refresh', json={'request_id': RID}).status_code in (401, 403)
-    app.dependency_overrides[api.router.dependencies[0].dependency] = lambda: {'role': 'operator'}
+    app.dependency_overrides[api.authorize_refresh] = lambda: {'role': 'operator'}
     result = client.post('/staging-datasets/refresh', json={'request_id': RID})
     assert result.status_code == 202 and result.json()['id'] == RID
     assert client.post('/staging-datasets/refresh', json={'request_id': RID, 'database': 'test'}).status_code == 422
     monkeypatch.setattr(data, 'staging_runtime', lambda: False)
     assert client.get('/staging-datasets/refresh').status_code == 404
     assert client.post('/staging-datasets/refresh', json={'request_id': RID}).status_code == 404
+
+
+def test_copy_workflow_identity_is_scoped_to_staging_refresh(control, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from google.auth import jwt
+    from src.api import staging_copy_oidc as auth, staging_datasets as api
+
+    app = FastAPI()
+    app.include_router(api.router)
+    client = TestClient(app)
+    monkeypatch.setenv('AUTH_DISABLED', 'false')
+    monkeypatch.setenv('K_SERVICE', 'worker-stg')
+    claims = {
+        'iss': auth.ISSUER, 'repository_id': '1133557449',
+        'repository_owner_id': '78415202', 'actor_id': '78415202',
+        'workflow_ref': auth.WORKFLOW, 'ref': 'refs/heads/develop',
+        'event_name': 'workflow_dispatch',
+    }
+    real_decode = jwt.decode
+    monkeypatch.setattr(jwt, 'decode', lambda token, **kw:
+                        {'iss': auth.ISSUER} if kw.get('verify') is False else real_decode(token, **kw))
+    monkeypatch.setattr(auth, '_claims', lambda _: claims)
+    headers = {'Authorization': 'Bearer test-token'}
+    path = '/staging-datasets/refresh'
+    assert client.get(path, headers=headers).status_code == 200
+    assert client.post(path, headers=headers, json={'request_id': RID}).status_code == 202
+    assert client.put('/staging-datasets', headers=headers, json={'dataset': 'test'}).status_code in (401, 403)
+    assert client.get('/system/staging-dataset-ready', headers=headers).status_code in (401, 403)
+    for key in ('repository_id', 'actor_id', 'workflow_ref', 'ref', 'event_name'):
+        allowed = claims[key]
+        claims[key] = 'unapproved'
+        assert client.post(path, headers=headers, json={'request_id': RID}).status_code == 403
+        claims[key] = allowed
+    monkeypatch.setattr(data, 'staging_runtime', lambda: False)
+    assert client.get(path, headers=headers).status_code in (401, 403, 404)
+
+
+def test_copy_workflow_verifies_signature_audience_and_expiry(monkeypatch):
+    import base64
+    import time
+    from types import SimpleNamespace
+
+    import requests
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from google.auth import crypt, jwt
+    from src.api import staging_copy_oidc as auth
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    signer = crypt.RSASigner.from_string(key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption()), key_id='test')
+    public = key.public_key().public_numbers()
+
+    def encoded(value):
+        return base64.urlsafe_b64encode(value.to_bytes((value.bit_length() + 7) // 8, 'big')).decode().rstrip('=')
+
+    def jwks(url, *, timeout):
+        assert url == auth.ISSUER + '/.well-known/jwks' and timeout == 5
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {'keys': [
+            {'kty': 'RSA', 'use': 'sig', 'kid': 'test', 'n': encoded(public.n), 'e': encoded(public.e)}
+        ]})
+
+    monkeypatch.setattr(requests, 'get', jwks)
+    now = int(time.time())
+    claims = {'iss': auth.ISSUER, 'aud': auth.AUDIENCE, 'iat': now - 10, 'exp': now + 60}
+    valid = jwt.encode(signer, claims)
+    assert auth._claims(valid) == claims
+    for changed in ({'aud': 'different-api'}, {'exp': now - 1}):
+        with pytest.raises(ValueError):
+            auth._claims(jwt.encode(signer, claims | changed))
+    with pytest.raises(ValueError):
+        auth._claims(valid.rsplit(b'.', 1)[0] + b'.AA')
 
 
 REAL_READ_REGISTRY = data.read_registry

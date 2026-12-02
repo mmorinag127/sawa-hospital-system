@@ -3,9 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
 from src.api.auth import require_role
+from src.api.staging_copy_oidc import authorize_refresh
 from src import db, staging_data as datasets
 
-router = APIRouter(dependencies=[Depends(require_role("operator"))])
+router = APIRouter()
+operator = [Depends(require_role("operator"))]
+refresh_operator = [Depends(authorize_refresh)]
 
 
 class Selection(BaseModel):
@@ -13,7 +16,7 @@ class Selection(BaseModel):
     dataset: str
 
 
-@router.get("/system/staging-dataset-ready")
+@router.get("/system/staging-dataset-ready", dependencies=operator)
 def ready(response: Response):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")
@@ -27,7 +30,7 @@ def ready(response: Response):
     return {"dataset": datasets.current_dataset(), "ready": True}
 
 
-@router.get("/staging-datasets")
+@router.get("/staging-datasets", dependencies=operator)
 def choices(request: Request, response: Response, include_refresh: bool = False):
     response.headers["Cache-Control"] = "no-store"
     if not datasets.staging_runtime():
@@ -51,7 +54,7 @@ def choices(request: Request, response: Response, include_refresh: bool = False)
     return {"enabled": True, "selected": selected, "options": options, "error": error, **refresh_info}
 
 
-@router.put("/staging-datasets")
+@router.put("/staging-datasets", dependencies=operator)
 def select_dataset(body: Selection, response: Response):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")
@@ -73,7 +76,7 @@ class RefreshRequest(BaseModel):
     request_id: str
 
 
-@router.get("/staging-datasets/refresh")
+@router.get("/staging-datasets/refresh", dependencies=refresh_operator)
 def refresh_status(response: Response):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")
@@ -85,7 +88,7 @@ def refresh_status(response: Response):
         raise HTTPException(503, str(exc)) from None
 
 
-@router.post("/staging-datasets/refresh", status_code=202)
+@router.post("/staging-datasets/refresh", status_code=202, dependencies=refresh_operator)
 def start_refresh(body: RefreshRequest, response: Response):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")

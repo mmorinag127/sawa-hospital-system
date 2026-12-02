@@ -1,0 +1,46 @@
+name: Hospital staging copy
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Copy API operation
+        type: choice
+        options: [status, start]
+        default: status
+
+permissions: {}
+
+env:
+  NODE_OPTIONS: --use-openssl-ca
+  CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: /etc/ssl/certs/ca-certificates.crt
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/develop' && github.actor_id == '78415202'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - name: Call hospital staging copy
+        env:
+          OPERATION: ${{ inputs.action }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint=https://web-stg-avlnzjjrca-dt.a.run.app/api/staging-datasets/refresh
+          audience=$(jq -rn --arg aud "$endpoint" '$aud|@uri')
+          token=$(curl --fail --silent --show-error --max-time 20 \
+            --oauth2-bearer "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" | jq -er .value)
+          echo "::add-mask::$token"
+          args=()
+          if [[ "$OPERATION" == start ]]; then
+            id=$(printf '%s' "$GITHUB_RUN_ID" | sha256sum | cut -c1-32)
+            args=(-H 'Content-Type: application/json' --data "{\"request_id\":\"$id\"}")
+          elif [[ "$OPERATION" != status ]]; then
+            exit 2
+          fi
+          curl --fail-with-body --silent --show-error --max-time 30 \
+            --oauth2-bearer "$token" "${args[@]}" "$endpoint" |
+            jq '{request_id:(.id // .job.id), phase:(.phase // .job.phase), active_dataset, configured, blocked_reason}'

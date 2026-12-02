@@ -45,6 +45,7 @@ COPY処理はこの辞書だけを参照します。文字列は正本の値、`
 
 - `GET /staging-datasets/refresh`：同期元設定済みか、更新状態、最新COPY ID。
 - `POST /staging-datasets/refresh`：`{"request_id":"32文字のhex"}`。既存operator認証が必須。同じIDは同じ要求で、送信失敗時に再送できます。進行中に別IDを受け付けません。
+- ブラウザを使わない場合は、所有者が `develop` の `staging-copy.yml` を手動実行します。`action=start` は起動、`action=status` は状態確認です。GitHubの短寿命OIDCトークンはこのstgの2操作にのみ使え、他のAPIや本番には使えません。
 - workerは既存の厳密なOIDC認証で `/worker/staging-copy-refresh/{request_id}/{delivery_generation}` を処理します。ブラウザのDB選択から本番/保存先の接続値を受け取りません。
 
 本番DB未開設の実同期は検証済みと報告しません。native PostgreSQL・GCS/Cloud Tasksの契約試験とstg画面の実確認を区別して記録します。

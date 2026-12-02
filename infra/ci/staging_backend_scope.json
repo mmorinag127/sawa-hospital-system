@@ -24,6 +24,8 @@
     "backend/src/maintenance/prepared_migration_source.py": ["*"],
     "backend/src/services/facility_template_version_service.py": ["*"],
     "backend/src/api/auth.py": ["authentication-and-session"],
+    "backend/src/api/staging_copy_oidc.py": ["authentication-and-session", "scaling-storage-and-history"],
+    "backend/src/api/staging_datasets.py": ["authentication-and-session", "scaling-storage-and-history"],
     "backend/src/services/portal_session_service.py": ["authentication-and-session"],
     "backend/src/services/ocr_quality_service.py": ["page-read-results-and-response-ownership"],
     "backend/pyproject.toml": ["*"],
