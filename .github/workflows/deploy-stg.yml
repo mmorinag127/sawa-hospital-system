@@ -753,6 +753,20 @@ jobs:
           if [ -n "$dataset_env" ]; then HOSPITAL_DELIVERY_ENV="${HOSPITAL_DELIVERY_ENV},${dataset_env}"; fi
           IMAGE="$(uv run --project backend --extra dev --frozen python scripts/registry_image_digest.py --image "$IMAGE")"
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --image "$IMAGE" --component backend
+          if [ -n "$dataset_env" ]; then
+            test "$PROJECT_ID" = sawahospitalsystem
+            test "$REGION" = asia-northeast2
+            test "$WORKER_SERVICE" = worker-stg
+            copy_job=staging-copy-refresh-stg
+            worker_identity="worker-exec-stg@$PROJECT_ID.iam.gserviceaccount.com"
+            gcloud run jobs deploy "$copy_job" --project="$PROJECT_ID" --region="$REGION" \
+              --image="$IMAGE" --service-account="$worker_identity" --tasks=1 --max-retries=0 \
+              --cpu=2 --memory=8Gi --task-timeout=7200s --command=python \
+              --args=-m,src.staging_copy_job --set-env-vars="APP_ENV=stg,$dataset_env"
+            gcloud run jobs add-iam-policy-binding "$copy_job" --project="$PROJECT_ID" --region="$REGION" \
+              --member="serviceAccount:$worker_identity" --role=roles/run.invoker
+            HOSPITAL_DELIVERY_ENV="$HOSPITAL_DELIVERY_ENV,SAWA_STG_COPY_JOB=$copy_job"
+          fi
           PROJECT_ID="$PROJECT_ID" REGION="$REGION" SERVICE="$WORKER_SERVICE" WEB_SERVICE="$WEB_SERVICE" WEB_URL="$WEB_URL" \
           GOOGLE_CLIENT_ID="$GOOGLE_OAUTH_CLIENT_ID" \
           GOOGLE_IDENTITY_SERVICE_ACCOUNT="$GOOGLE_IDENTITY_SERVICE_ACCOUNT" \

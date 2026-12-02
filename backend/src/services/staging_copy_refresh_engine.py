@@ -24,7 +24,7 @@ from psycopg2 import sql
 from sqlalchemy.engine import make_url
 
 from src import staging_data as datasets
-from src.services.staging_copy_refresh_service import RefreshError
+from src.services.staging_copy_refresh_service import RefreshError, job_runtime
 
 
 def _cloud_session():
@@ -167,7 +167,7 @@ def _run(command, *, config, port, readonly=False, stage):
     with subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, start_new_session=True) as process:
         try:
-            status = process.wait(timeout=1200)
+            status = process.wait(timeout=5400 if job_runtime() else 1200)
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(process.pid, signal.SIGKILL)

@@ -201,6 +201,8 @@ class DatasetUnavailable(ValueError):
 
 def staging_runtime():
     service = os.environ.get("K_SERVICE", "")
+    if not service and os.environ.get("CLOUD_RUN_JOB") == "staging-copy-refresh-stg":
+        return os.environ.get("APP_ENV") == "stg"
     return service.endswith("-stg") and os.environ.get("APP_ENV", "") not in {"prod", "production"}
 
 

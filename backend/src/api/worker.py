@@ -173,6 +173,6 @@ def execute_staging_copy_refresh(request_id: str, delivery_generation: int, requ
     if not re.fullmatch(r"[0-9a-f]{32}", request_id):
         raise HTTPException(422, "refresh_request_id_invalid")
     try:
-        return refresh.execute(request_id, delivery_generation)
+        return refresh.deliver(request_id, delivery_generation)
     except refresh.RefreshError as exc:
         raise HTTPException(503, str(exc)) from None

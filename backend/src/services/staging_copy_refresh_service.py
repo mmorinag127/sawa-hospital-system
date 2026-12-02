@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import os
 import re
 import uuid
 from urllib.parse import urlsplit
@@ -14,6 +15,8 @@ from src import staging_data as datasets
 # Authentication/database/API credentials must never enter a copied manifest.
 SETTING_KEYS = {"order": {"FACILITY_MASTER_URI", "INGEST_POLICY_URI", "OCR_PIPELINE_STATE_URI"},
                 "shift": {"GCS_BUCKET_NAME"}, "school-lunch": set()}
+COPY_JOB = "staging-copy-refresh-stg"
+COPY_JOB_RESOURCE = f"projects/sawahospitalsystem/locations/asia-northeast2/jobs/{COPY_JOB}"
 
 
 class RefreshError(ValueError):
@@ -27,6 +30,28 @@ def now():
 def _require_staging():
     if not datasets.staging_runtime():
         raise RefreshError("staging_copy_disabled")
+
+
+def job_runtime():
+    return os.environ.get("CLOUD_RUN_JOB") == COPY_JOB and os.environ.get("APP_ENV") == "stg"
+
+
+def deliver(request_id, delivery_generation):
+    _require_staging()
+    if os.environ.get("SAWA_STG_COPY_JOB") != COPY_JOB:
+        return execute(request_id, delivery_generation)
+    registry, _ = datasets.read_registry()
+    job = registry.get("refresh")
+    if not job or job["id"] != request_id or job["delivery_generation"] != delivery_generation:
+        raise RefreshError("refresh_request_not_current")
+    if job["phase"] != "queued":
+        return {"accepted": True}
+    from src.services.staging_copy_refresh_engine import _cloud_session
+    with _cloud_session() as session:
+        response = session.post("https://run.googleapis.com/v2/" + COPY_JOB_RESOURCE + ":run", json={}, timeout=20)
+    if response.status_code != 200:
+        raise RefreshError("refresh_job_launch_failed")
+    return {"accepted": True}
 
 
 def _blob(name):
@@ -201,9 +226,13 @@ def claim(request_id, delivery_generation):
     if job.get("lease_until") and datetime.fromisoformat(job["lease_until"]) > now():
         raise RefreshError("refresh_execution_in_progress")
     job.update(phase="starting", attempt=uuid.uuid4().hex,
-               lease_until=(now() + timedelta(minutes=30)).isoformat(), updated_at=now().isoformat())
+               lease_until=(now() + _execution_lease()).isoformat(), updated_at=now().isoformat())
     write_registry(registry, generation)
     return deepcopy(job)
+
+
+def _execution_lease():
+    return timedelta(hours=2) if job_runtime() else timedelta(minutes=30)
 
 
 def checkpoint(claimed, phase, component=None, *, error=None, published=None):
@@ -214,7 +243,7 @@ def checkpoint(claimed, phase, component=None, *, error=None, published=None):
             or datetime.fromisoformat(job["lease_until"]) <= now()):
         raise RefreshError("refresh_execution_fenced")
     job.update(phase=phase, component=component, error=error, updated_at=now().isoformat(),
-               lease_until=(now() + timedelta(minutes=30)).isoformat())
+               lease_until=(now() + _execution_lease()).isoformat())
     if published is not None:
         if phase != "succeeded" or published["id"] != claimed["dataset"]:
             raise RefreshError("refresh_publication_invalid")
@@ -248,3 +277,19 @@ def execute(request_id, delivery_generation):
         checkpoint(job, "failed", error=code)
         return {"terminal": True, "succeeded": False}
     return {"terminal": True, "succeeded": True, "dataset": job["dataset"]}
+
+
+def run_queued_job():
+    if not job_runtime():
+        raise RefreshError("refresh_job_runtime_required")
+    registry, _ = datasets.read_registry()
+    job = registry.get("refresh")
+    if not job or job["phase"] != "queued":
+        return 0
+    try:
+        result = execute(job["id"], job["delivery_generation"])
+    except RefreshError as exc:
+        if str(exc) in {"refresh_execution_in_progress", "refresh_request_not_current"}:
+            return 0
+        raise
+    return int(result.get("succeeded") is False)

@@ -127,6 +127,54 @@ def test_dispatch_failure_retains_queued_intent_for_same_id_retry(control, monke
     assert service.request_refresh(RID)["id"] == RID
 
 
+def test_task_dispatches_only_the_fixed_job_and_never_publishes(control, monkeypatch):
+    monkeypatch.setenv("SAWA_STG_COPY_JOB", service.COPY_JOB)
+    service.request_refresh(RID)
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append((url, kwargs))
+        return SimpleNamespace(status_code=200)
+
+    monkeypatch.setattr(engine, "_cloud_session", lambda: nullcontext(SimpleNamespace(post=post)))
+    with pytest.raises(service.RefreshError, match="refresh_request_not_current"):
+        service.deliver(RID, 2)
+    assert service.deliver(RID, 1) == {"accepted": True}
+    assert calls == [("https://run.googleapis.com/v2/" + service.COPY_JOB_RESOURCE + ":run",
+                      {"json": {}, "timeout": 20})]
+    assert control["value"]["refresh"]["phase"] == "queued"
+    assert control["value"]["active"] == OLD
+    service.claim(RID, 1)
+    assert service.deliver(RID, 1) == {"accepted": True}
+    assert len(calls) == 1
+
+
+def test_only_stg_copy_job_claims_queued_request_and_publishes_after_verification(control, monkeypatch):
+    service.request_refresh(RID)
+    monkeypatch.delenv("K_SERVICE")
+    monkeypatch.setenv("CLOUD_RUN_JOB", "other-stg")
+    with pytest.raises(service.RefreshError, match="refresh_job_runtime_required"):
+        service.run_queued_job()
+    monkeypatch.setenv("CLOUD_RUN_JOB", service.COPY_JOB)
+    monkeypatch.setenv("APP_ENV", "prod")
+    with pytest.raises(service.RefreshError, match="refresh_job_runtime_required"):
+        service.run_queued_job()
+    monkeypatch.setenv("APP_ENV", "stg")
+
+    def build(job, config, progress):
+        assert service._execution_lease() == timedelta(hours=2)
+        progress("verifying_manifest", "order")
+        assert control["value"]["active"] == OLD
+        return publication(job)
+
+    monkeypatch.setattr(engine, "build_snapshot", build)
+    assert service.run_queued_job() == 0
+    assert control["value"]["active"] == "replay-" + RID
+    generation = control["generation"]
+    assert service.run_queued_job() == 0
+    assert control["generation"] == generation
+
+
 def test_only_verified_completion_changes_active_and_retains_previous_manifest(control, monkeypatch):
     service.request_refresh(RID)
     def build(job, config, progress):
