@@ -1603,6 +1603,14 @@ def _build_menu_master_check_issue(
     exact_master = (master_by_name.get(normalized_name) if master_by_name is not None
                     else _find_menu_master_by_normalized(session, normalized_name))
     target_master = linked_master or exact_master
+    if (
+        str(getattr(item, "id", "") or "").startswith(_DERIVED_GARNISH_ITEM_ID_PREFIX)
+        and str(getattr(item, "master_resolution_mode", "") or "").strip().lower() == "month_only"
+        and _normalize_menu_unit_type(patch.get("unit_type")) in {"g", "cut", "count"}
+        and is_resolved_quantity(patch.get("qty_per_serving"))
+        and not _bagging_settings_missing(patch)
+    ):
+        return None
     if target_master is None:
         candidates = _find_menu_master_candidates(session, item_name, masters=masters)
         bagging_issue = _build_bagging_setting_issue(session, item_name, patch, None, item_id=item.id)
