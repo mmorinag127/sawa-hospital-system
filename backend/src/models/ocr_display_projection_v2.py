@@ -9,20 +9,42 @@ FUNCTION = "sawa_ocr_display_projection_v2"
 
 
 def function_ddl():
+    return """CREATE OR REPLACE FUNCTION sawa_json_keys_v1(raw json, keys text[])
+RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $keys$
+    SELECT CASE WHEN json_typeof(raw) = 'object' THEN
+        (SELECT COALESCE(json_object_agg(key, value), '{}'::json)
+         FROM json_each(raw) WHERE key = ANY(keys)) ELSE raw END
+$keys$;
+""" + projection_ddl()
+
+
+def projection_ddl(*, selective_restore=False):
     body = expression("postgresql", progress_keys=PROGRESS_KEYS)
     def keys(values):
         return "ARRAY[" + ",".join("'" + value + "'" for value in values) + "]::text[]"
     version_keys = keys(VERSION_KEYS)
     native_keys = keys(("execution_id", "ingest_ocr_mode", "intake_protocol", "job_id", "order_id",
                         "selected_pdf_receipt", "selected_version_input", "ingest_lease"))
-    top_keys = keys((*JOB_KEYS, "selected_version_input", "nonworkflow_execution"))
-    return f"""CREATE OR REPLACE FUNCTION sawa_json_keys_v1(raw json, keys text[])
-RETURNS json LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $keys$
-    SELECT CASE WHEN json_typeof(raw) = 'object' THEN
-        (SELECT COALESCE(json_object_agg(key, value), '{{}}'::json)
-         FROM json_each(raw) WHERE key = ANY(keys)) ELSE raw END
-$keys$;
-CREATE OR REPLACE FUNCTION {FUNCTION}(raw_metrics json, raw_progress json)
+    fields = (*JOB_KEYS, "selected_version_input", "nonworkflow_execution")
+    top_keys = keys(fields)
+    metrics_source = f"json_each(raw_metrics) e WHERE e.key = ANY({top_keys})"
+    function_name = FUNCTION
+    if selective_restore:
+        # json_each materializes unused raw OCR JSON. Typed extraction retains
+        # the selected values as JSON without spelling or numeric conversion.
+        columns = ", ".join(f"{field} json" for field in fields)
+        values = ", ".join(
+            "COALESCE(r.selected_version_input, raw_metrics -> 'selected_version_input')"
+            if field == "selected_version_input" else f"r.{field}"
+            for field in fields
+        )
+        metrics_source = (
+            f"json_to_record(raw_metrics) AS r({columns}) "
+            f"CROSS JOIN LATERAL unnest({top_keys}, ARRAY[{values}]) AS e(key, value) "
+            "WHERE e.value IS NOT NULL"
+        )
+        function_name = f"public.{FUNCTION}"
+    return f"""CREATE OR REPLACE FUNCTION {function_name}(raw_metrics json, raw_progress json)
 RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $function$
 DECLARE
     metrics json;
@@ -37,7 +59,7 @@ BEGIN
                     ELSE n.value END), '{{}}'::json)
                  FROM json_each(e.value) n WHERE n.key = ANY({native_keys}))
             ELSE e.value END), '{{}}'::json)
-        INTO metrics FROM json_each(raw_metrics) e WHERE e.key = ANY({top_keys});
+        INTO metrics FROM {metrics_source};
     ELSE
         metrics := raw_metrics;
     END IF;

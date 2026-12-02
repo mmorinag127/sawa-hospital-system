@@ -165,6 +165,21 @@ def _record_timing(stage, started):
                           "seconds": round(time.monotonic() - started, 3)}), flush=True)
 
 
+def _prepare_projection_restore(cursor):
+    from src.models.ocr_display_projection_v2 import projection_ddl
+
+    function = "public.sawa_ocr_display_projection_v2(json, json)"
+    set_path = f"ALTER FUNCTION {function} SET search_path TO pg_catalog, public, pg_temp"
+    cursor.execute(set_path)
+    cursor.execute("SELECT prosrc, pg_get_functiondef(oid) FROM pg_proc WHERE oid = %s::regprocedure", (function,))
+    body, definition = cursor.fetchone()
+    if body != projection_ddl().split("$function$")[1]:
+        return None
+    cursor.execute(projection_ddl(selective_restore=True))
+    cursor.execute(set_path)
+    return definition
+
+
 def _run(command, *, config, port, readonly=False, stage):
     started = time.monotonic()
     environment = {**os.environ, "PGPASSWORD": config["password"], "PGHOST": "127.0.0.1", "PGPORT": str(port), "PGUSER": config["user"]}
@@ -486,15 +501,17 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             # pg_restore clears search_path before COPY evaluates the generated column.
             with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
                 with restored.cursor() as cursor:
-                    cursor.execute(
-                        "ALTER FUNCTION public.sawa_ocr_display_projection_v2(json, json) "
-                        "SET search_path TO pg_catalog, public, pg_temp"
-                    )
+                    projection_definition = _prepare_projection_restore(cursor)
                 restored.commit()
             # Only a fresh, unpublished database can reach this point. A failed
             # parallel restore cannot pass the fingerprint check or be published.
             _run([*restore, "--jobs=2", "--section=data", "--section=post-data", str(dump)],
                  config=destination, port=destination_port, stage="restore_data")
+            if projection_definition:
+                with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
+                    with restored.cursor() as cursor:
+                        cursor.execute(projection_definition)
+                    restored.commit()
         else:
             _run([*restore, "--single-transaction", str(dump)],
                  config=destination, port=destination_port, stage="restore")

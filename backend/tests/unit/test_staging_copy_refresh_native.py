@@ -70,7 +70,7 @@ def native(monkeypatch):
             {**common, "instance": "fixture:local:destination-stg", "database": "refresh_test"}, parsed)
 
 
-def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, tmp_path):
+def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, tmp_path, monkeypatch):
     from src.models.ocr_display_projection_v2 import function_ddl
 
     source, destination, parsed = native
@@ -86,20 +86,43 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
         """)
         cursor.execute("INSERT INTO ocr_jobs(metrics, progress_metrics) VALUES (%s, '{}')",
                        ('{"selected_version_input":{"id":"sample","extra":"not projected"}}',))
-        cursor.execute("SELECT display_read_json FROM ocr_jobs")
-        original = cursor.fetchone()
+        cursor.executemany("INSERT INTO ocr_jobs(metrics, progress_metrics) VALUES (%s, %s)", [
+            (None, None),
+            ('null', '{}'),
+            ('[1,2]', None),
+            ('{"job_id":1,"job_id":2,"selected_version_input":null,"workflow_attempt_id":"a"}', '{}'),
+            ('{"selected_pdf_receipt":{"z":[1,3e-1]},"progress_label":"old"}', '{"progress_label":null}'),
+            ('{"nonworkflow_execution":{"selected_version_input":null}}', '{}'),
+        ])
+        cursor.execute("""INSERT INTO ocr_jobs(metrics, progress_metrics)
+                          VALUES (json_build_object('unused', repeat('x', 8*1024*1024), 'job_id', 'big'), '{}')""")
+        cursor.execute("SELECT display_read_json FROM ocr_jobs ORDER BY display_read_json")
+        original = cursor.fetchall()
+    definitions = []
+    prepare = engine._prepare_projection_restore
+
+    def capture(cursor):
+        definition = prepare(cursor)
+        definitions.append(definition)
+        cursor.execute("SELECT pg_get_functiondef('public.sawa_ocr_display_projection_v2(json,json)'::regprocedure)")
+        assert "json_to_record" in cursor.fetchone()[0]
+        return definition
+
+    monkeypatch.setattr(engine, "_prepare_projection_restore", capture)
     target = "sawa_replay_ac0039"
     tables, _, _ = engine.clone_database(source, destination, target, tmp_path, ["0039"])
     assert "public.ocr_jobs" in tables
     with psycopg2.connect(**{**parsed, "dbname": target}) as conn, conn.cursor() as cursor:
         cursor.execute("SET LOCAL search_path TO ''")
-        cursor.execute("SELECT display_read_json FROM public.ocr_jobs")
-        assert cursor.fetchone() == original
-        cursor.execute("SELECT public.sawa_ocr_display_projection_v2(metrics, progress_metrics) FROM public.ocr_jobs")
-        assert cursor.fetchone() == original
+        cursor.execute("SELECT display_read_json FROM public.ocr_jobs ORDER BY display_read_json")
+        assert cursor.fetchall() == original
+        cursor.execute("SELECT public.sawa_ocr_display_projection_v2(metrics, progress_metrics) AS value FROM public.ocr_jobs ORDER BY value")
+        assert cursor.fetchall() == original
+        cursor.execute("SELECT pg_get_functiondef('public.sawa_ocr_display_projection_v2(json,json)'::regprocedure)")
+        assert cursor.fetchone()[0] == definitions[0]
 
 
-def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_previous_copy(native, tmp_path):
+def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_previous_copy(native, tmp_path, monkeypatch):
     source, destination, parsed = native
     before = {}
     for database in ("refresh_test", "refresh_current_copy"):
@@ -138,7 +161,7 @@ def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_p
 
     projection_copy = tmp_path / "projection-copy"
     projection_copy.mkdir()
-    _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, projection_copy)
+    _assert_restore_0039_projection_resolves_helper_with_empty_search_path(native, projection_copy, monkeypatch)
 
 
 def test_untracked_production_schema_is_adopted_only_in_fresh_copy(monkeypatch, tmp_path):
