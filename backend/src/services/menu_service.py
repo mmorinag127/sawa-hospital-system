@@ -41,7 +41,12 @@ from src.services.monthly_menu_identity_schema import (
     MonthlyMenuIdentitySchemaError,
     require_canonical_identity_schema,
 )
-from src.services.menu_vocabulary import normalize_diet_type
+from src.services.menu_vocabulary import (
+    garnish_master_lookup_names,
+    monthly_entry_diet_priority,
+    normalize_diet_type,
+    split_garnish_menu_name,
+)
 from src.services.menu_name_normalization import _MENU_TRANSLATION, _normalize_menu_name
 from src.services.storage_service import load_bytes_from_uri
 
@@ -118,6 +123,7 @@ _MENU_SCHEMA_INITIALIZED = False
 _MENU_SCHEMA_LOCK = threading.RLock()
 _JST = ZoneInfo("Asia/Tokyo")
 _REPAIRED_MENU_ITEM_ID_PREFIX = "MMI_REPAIR_"
+_DERIVED_GARNISH_ITEM_ID_PREFIX = "MMI_GARNISH_"
 
 _MENU_ENTRY_DAYPART_SORT_ORDER = {
     "朝": 0,
@@ -220,7 +226,7 @@ def _monthly_item_payload_preference(payload: dict) -> tuple[int, int, int, str]
     return (
         1 if payload.get("menu_master_id") else 0,
         1 if not payload.get("master_resolution_mode") else 0,
-        0 if str(payload.get("id") or "").startswith(_REPAIRED_MENU_ITEM_ID_PREFIX) else 1,
+        0 if str(payload.get("id") or "").startswith((_REPAIRED_MENU_ITEM_ID_PREFIX, _DERIVED_GARNISH_ITEM_ID_PREFIX)) else 1,
         str(payload.get("id") or ""),
     )
 
@@ -1667,9 +1673,206 @@ def _build_menu_master_update_body(
     return update_body
 
 
+def resolve_garnish_amount_in_session(
+    session,
+    garnish_name: str,
+    *,
+    monthly_items: list[dict] | None = None,
+    daypart: object = None,
+    diet_type: object = None,
+    facility_id: str | None = None,
+    active_rules: list[dict] | None = None,
+    defaults_cache: dict[str, dict] | None = None,
+) -> dict | None:
+    from src.services import output_builder
+
+    text = str(garnish_name or "").strip().strip("　")
+    if not text:
+        return None
+    normalized_diet = normalize_diet_type(diet_type) or "regular"
+    lookup_names = garnish_master_lookup_names(text)
+
+    if monthly_items:
+        index: dict[str, list[dict]] = {}
+        for item in monthly_items:
+            for alias in output_builder._build_menu_name_aliases(item.get("name")):
+                key = output_builder._normalize_menu_key(alias)
+                if key:
+                    index.setdefault(key, []).append(item)
+        if index:
+            probe = {
+                "menu_name": text,
+                "menu_category": "添え",
+                "daypart": daypart,
+                "diet_type": normalized_diet,
+                "parent_menu_name": "_",
+            }
+            matched = output_builder._select_menu_item_for_line(probe, index)
+            if (
+                matched is not None
+                and monthly_entry_diet_priority(matched.get("diet_type"), normalized_diet) != 4
+            ):
+                qty = matched.get("qty_per_serving")
+                unit = _normalize_menu_unit_type(matched.get("unit_type"))
+                if is_resolved_quantity(qty) and unit in {"g", "cut", "count"}:
+                    return {"qty_per_serving": float(qty), "unit_type": unit, "source": "monthly_item"}
+
+    rules = (
+        [
+            menu_rule_service._serialize_rule(rule)
+            for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True))).scalars().all()
+        ]
+        if active_rules is None
+        else active_rules
+    )
+    if rules:
+        projected = output_builder._apply_menu_rules(
+            [
+                {
+                    "menu_name": text,
+                    "daypart": daypart,
+                    "diet_type": normalized_diet,
+                    "menu_category": "添え",
+                }
+            ],
+            facility_id,
+            rules=rules,
+        )[0]
+        qty = projected.get("menu_qty_per_serving")
+        unit = _normalize_menu_unit_type(projected.get("menu_unit_type"))
+        if is_resolved_quantity(qty) and unit in {"g", "cut", "count"}:
+            return {"qty_per_serving": float(qty), "unit_type": unit, "source": "menu_rule"}
+
+    defaults = (
+        defaults_cache
+        if defaults_cache is not None
+        else resolve_menu_defaults_in_session(session, lookup_names, facility_id)[0]
+    )
+    for candidate_name in lookup_names:
+        payload = defaults.get(candidate_name) or {}
+        qty = payload.get("qty_per_serving")
+        unit = _normalize_menu_unit_type(payload.get("unit_type"))
+        if is_resolved_quantity(qty) and unit in {"g", "cut", "count"}:
+            return {"qty_per_serving": float(qty), "unit_type": unit, "source": "menu_master"}
+    return None
+
+
+def _collect_unresolved_garnish_targets(
+    session,
+    items: list[MonthlyMenuItem],
+    entries: list[MonthlyMenuEntry],
+    *,
+    masters: list[MenuMaster] | None = None,
+    master_by_id: dict[str, MenuMaster] | None = None,
+    master_by_name: dict[str, MenuMaster] | None = None,
+) -> list[dict]:
+    sorted_items = sorted(items, key=lambda row: ((row.facility_override or ""), (row.name or ""), (row.id or "")))
+    sorted_entries = sorted(entries, key=_menu_entry_sort_key)
+    candidates: list[tuple[str, object]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for source in [*sorted_items, *sorted_entries]:
+        _base, garnish = split_garnish_menu_name(getattr(source, "name", None))
+        if not garnish or not getattr(source, "id", None):
+            continue
+        norm_garnish = _normalize_menu_name(garnish)
+        if not norm_garnish:
+            continue
+        scope_key = (getattr(source, "facility_override", None) or "").strip()
+        dedupe_key = (norm_garnish, scope_key)
+        if dedupe_key in seen_keys:
+            continue
+        seen_keys.add(dedupe_key)
+        candidates.append((garnish, source))
+    if not candidates:
+        return []
+
+    if masters is None:
+        masters = list(session.execute(select(MenuMaster).order_by(MenuMaster.name.asc())).scalars())
+    if master_by_id is None:
+        master_by_id = {master.id: master for master in masters}
+    if master_by_name is None:
+        master_by_name = {master.normalized_name: master for master in masters if master.normalized_name}
+        for pending in session.new:
+            if isinstance(pending, MenuMaster) and pending.normalized_name:
+                master_by_name[pending.normalized_name] = pending
+
+    projected_items_by_scope: dict[str, list[dict]] = {}
+    for row in items:
+        payload = serialize_item(row)
+        linked = master_by_id.get(row.menu_master_id) if row.menu_master_id else None
+        if linked is not None and row.master_resolution_mode != "month_only":
+            for field in _MASTER_FIELDS:
+                if _is_blank_value(payload.get(field)):
+                    payload[field] = getattr(linked, field, None)
+        scope_key = (row.facility_override or "").strip()
+        projected_items_by_scope.setdefault(scope_key, []).append(payload)
+
+    active_rules = [
+        menu_rule_service._serialize_rule(rule)
+        for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True))).scalars().all()
+    ]
+    all_lookup_names: list[str] = []
+    for garnish, _source in candidates:
+        all_lookup_names.extend(garnish_master_lookup_names(garnish))
+    defaults_by_scope: dict[str, dict[str, dict]] = {}
+
+    unresolved: list[dict] = []
+    for garnish, source in candidates:
+        scope_raw = getattr(source, "facility_override", None)
+        scope_key = (scope_raw or "").strip()
+        facility_scope = scope_key or None
+        if scope_key not in defaults_by_scope:
+            defaults_by_scope[scope_key] = resolve_menu_defaults_in_session(
+                session,
+                all_lookup_names,
+                facility_scope,
+            )[0]
+        scoped_items = list(projected_items_by_scope.get(scope_key, []))
+        if scope_key:
+            scoped_items.extend(projected_items_by_scope.get("", []))
+        daypart = _coerce_master_field_value("daypart", getattr(source, "daypart", None))
+        diet_type = normalize_diet_type(getattr(source, "diet_type", None))
+        try:
+            resolved = resolve_garnish_amount_in_session(
+                session,
+                garnish,
+                monthly_items=scoped_items,
+                daypart=daypart,
+                diet_type=diet_type,
+                facility_id=facility_scope,
+                active_rules=active_rules,
+                defaults_cache=defaults_by_scope[scope_key],
+            )
+        except ValueError:
+            resolved = None
+        if resolved is not None:
+            continue
+        exact_master = None
+        for lookup_name in garnish_master_lookup_names(garnish):
+            exact_master = master_by_name.get(_normalize_menu_name(lookup_name))
+            if exact_master is not None:
+                break
+        unresolved.append(
+            {
+                "item_id": f"{_DERIVED_GARNISH_ITEM_ID_PREFIX}{source.id}",
+                "garnish_name": garnish,
+                "daypart": daypart if daypart is not _INVALID_PATCH_VALUE else None,
+                "diet_type": diet_type,
+                "facility_override": scope_raw,
+                "exact_master": exact_master,
+            }
+        )
+    return unresolved
+
+
 def _build_menu_master_checks(session, items: list[MonthlyMenuItem], entries: list[MonthlyMenuEntry]) -> dict:
     issues: list[dict] = []
-    masters = list(session.execute(select(MenuMaster).order_by(MenuMaster.name.asc())).scalars()) if items else []
+    has_garnish_entries = any(split_garnish_menu_name(getattr(entry, "name", None))[1] for entry in entries)
+    masters = (
+        list(session.execute(select(MenuMaster).order_by(MenuMaster.name.asc())).scalars())
+        if (items or has_garnish_entries)
+        else []
+    )
     master_by_id = {master.id: master for master in masters}
     master_by_name = {master.normalized_name: master for master in masters if master.normalized_name}
     for pending in session.new:
@@ -1680,6 +1883,61 @@ def _build_menu_master_checks(session, items: list[MonthlyMenuItem], entries: li
                                                master_by_id=master_by_id, master_by_name=master_by_name)
         if issue:
             issues.append(issue)
+    for target in _collect_unresolved_garnish_targets(
+        session,
+        items,
+        entries,
+        masters=masters,
+        master_by_id=master_by_id,
+        master_by_name=master_by_name,
+    ):
+        garnish_name = target["garnish_name"]
+        exact_master = target["exact_master"]
+        seed_patch = {
+            "name": exact_master.name if exact_master is not None else garnish_name,
+            "unit_type": (exact_master.unit_type if exact_master is not None and exact_master.unit_type else "g"),
+            "qty_per_serving": exact_master.qty_per_serving if exact_master is not None else None,
+            "temp_type": (exact_master.temp_type if exact_master is not None and exact_master.temp_type else _infer_temp_type(garnish_name)),
+            "daypart": target["daypart"],
+            "category": (exact_master.category if exact_master is not None and exact_master.category else "添え"),
+            "bag_max_qty": exact_master.bag_max_qty if exact_master is not None else None,
+            "bag_max_unit": exact_master.bag_max_unit if exact_master is not None else None,
+            "condiments": list(exact_master.condiments or []) if exact_master is not None and isinstance(exact_master.condiments, list) else [],
+        }
+        if exact_master is not None:
+            missing_diffs: list[dict] = []
+            if _normalize_menu_unit_type(exact_master.unit_type) not in {"g", "cut", "count"}:
+                missing_diffs.append({"field": "unit_type", "label": "単位", "monthly_value": "g", "master_value": exact_master.unit_type})
+            if not is_resolved_quantity(exact_master.qty_per_serving):
+                missing_diffs.append({"field": "qty_per_serving", "label": "量", "monthly_value": None, "master_value": exact_master.qty_per_serving})
+            issues.append(
+                {
+                    "item_id": target["item_id"],
+                    "source_name": garnish_name,
+                    "normalized_name": _normalize_menu_name(garnish_name),
+                    "issue_type": "diff",
+                    "reason": "field_diff",
+                    "suggested_patch": _build_menu_master_resolution_issue(garnish_name, seed_patch, [])["suggested_patch"],
+                    "candidates": [],
+                    "current_master": serialize_menu_master(exact_master),
+                    "field_diffs": missing_diffs,
+                }
+            )
+        else:
+            candidates = _find_menu_master_candidates(session, garnish_name, masters=masters)
+            issues.append(
+                {
+                    "item_id": target["item_id"],
+                    "source_name": garnish_name,
+                    "normalized_name": _normalize_menu_name(garnish_name),
+                    "issue_type": "missing",
+                    "reason": "candidate_review_required" if candidates else "missing",
+                    "suggested_patch": _build_menu_master_resolution_issue(garnish_name, seed_patch, [])["suggested_patch"],
+                    "candidates": candidates,
+                    "current_master": None,
+                    "field_diffs": [],
+                }
+            )
     return {
         "count": len(issues),
         "issues": issues,
@@ -2140,9 +2398,34 @@ def _monthly_snapshot_body(session, month_id):
     upload = _get_latest_menu_upload_log(session, month_id)
     entry_payloads = [serialize_entry(entry) for entry in entries]
     entry_payloads.sort(key=_menu_entry_sort_key)
+    master_checks = _build_menu_master_checks(session, items, entries)
+    existing_ids = {str(payload.get("id") or "") for payload in payloads}
+    for target in _collect_unresolved_garnish_targets(session, items, entries):
+        if target["item_id"] in existing_ids:
+            continue
+        existing_ids.add(target["item_id"])
+        exact_master = target["exact_master"]
+        payloads.append(
+            {
+                "id": target["item_id"],
+                "month_id": month_id,
+                "menu_master_id": exact_master.id if exact_master is not None else None,
+                "name": target["garnish_name"],
+                "unit_type": None,
+                "qty_per_serving": None,
+                "temp_type": None,
+                "daypart": target["daypart"],
+                "category": "添え",
+                "diet_type": target["diet_type"],
+                "facility_override": target["facility_override"],
+                "master_resolution_mode": None,
+                "bag_max_qty": None,
+                "bag_max_unit": None,
+            }
+        )
     return {"menu": serialize_menu(menu, upload) if menu else None, "items": payloads,
         "source_month_id": month_id,
-        "entries": entry_payloads, "master_checks": _build_menu_master_checks(session, items, entries),
+        "entries": entry_payloads, "master_checks": master_checks,
         "revision": menu_revision.monthly_token(menu_revision.monthly_scope(month_id),
             menu_revision.current(session, menu_revision.monthly_scope(month_id)), _monthly_input_digest(session, month_id))}
 
@@ -2610,6 +2893,20 @@ def create_menu(
     else:
         parsed_items = [{"name": name} for name in names]
     resolution_map = _index_menu_master_resolutions(menu_master_resolutions)
+    derived_garnish_sources: list[tuple[str, dict]] = []
+    seen_garnish_normalized: set[str] = set(seen_normalized_names)
+    for source_meta in [*parsed_items, *entries]:
+        _base_name, garnish_name = split_garnish_menu_name(source_meta.get("name"))
+        if not garnish_name:
+            continue
+        norm_garnish = _normalize_menu_name(garnish_name)
+        if not norm_garnish or norm_garnish in seen_garnish_normalized:
+            continue
+        seen_garnish_normalized.add(norm_garnish)
+        derived_garnish_sources.append((garnish_name, source_meta))
+
+    garnish_master_plans: dict[str, tuple[dict, dict]] = {}
+    preview_garnish_items: list[dict] = []
     with (nullcontext(_session) if _session is not None else session_scope()) as session:
         master_plans: dict[str, dict] = {}
         master_plans_by_normalized_name: dict[str, dict] = {}
@@ -2643,7 +2940,100 @@ def create_menu(
             normalized_plan_name = _normalize_menu_name(name)
             if normalized_plan_name:
                 master_plans_by_normalized_name[normalized_plan_name] = plan
+
+        if derived_garnish_sources:
+            active_rules_in_session = [
+                menu_rule_service._serialize_rule(rule)
+                for rule in session.query(MenuRule).filter(MenuRule.active.is_(True)).all()
+            ]
+            for garnish_name, parent_meta in derived_garnish_sources:
+                explicit_res = _resolve_menu_master_resolution(resolution_map, garnish_name)
+                if explicit_res is None:
+                    for lookup_name in garnish_master_lookup_names(garnish_name):
+                        explicit_res = _resolve_menu_master_resolution(resolution_map, lookup_name)
+                        if explicit_res is not None:
+                            break
+                garnish_meta = _apply_rule_payloads_to_items(
+                    [
+                        {
+                            "name": garnish_name,
+                            "category": "添え",
+                            "daypart": parent_meta.get("daypart"),
+                            "diet_type": parent_meta.get("diet_type"),
+                        }
+                    ],
+                    active_rules_in_session,
+                )[0]
+                garnish_seed_patch = _extract_master_patch(garnish_meta, _MASTER_FIELDS)
+                try:
+                    already_resolved = resolve_garnish_amount_in_session(
+                        session,
+                        garnish_name,
+                        daypart=parent_meta.get("daypart"),
+                        diet_type=parent_meta.get("diet_type"),
+                        facility_id=resolved_scope_override,
+                        active_rules=active_rules_in_session,
+                    )
+                except ValueError:
+                    already_resolved = None
+                if explicit_res is not None:
+                    garnish_plan = _build_upload_menu_master_plan(
+                        session,
+                        garnish_name,
+                        garnish_seed_patch,
+                        explicit_res,
+                        require_bagging_review=False,
+                    )
+                    garnish_issue = garnish_plan.get("issue") if isinstance(garnish_plan, dict) else None
+                    if garnish_issue:
+                        if require_menu_master_review:
+                            issues.append(garnish_issue)
+                            preview_garnish_items.append(garnish_meta)
+                        continue
+                    if garnish_plan.get("action") == "existing":
+                        selected_master = session.get(MenuMaster, str(garnish_plan.get("menu_master_id") or "").strip())
+                        candidate_qty = garnish_seed_patch.get("qty_per_serving")
+                        if _is_blank_value(candidate_qty) and selected_master is not None:
+                            candidate_qty = selected_master.qty_per_serving
+                        candidate_unit = _normalize_menu_unit_type(
+                            garnish_seed_patch.get("unit_type")
+                            if not _is_blank_value(garnish_seed_patch.get("unit_type"))
+                            else (selected_master.unit_type if selected_master is not None else None)
+                        )
+                        if not is_resolved_quantity(candidate_qty) or candidate_unit not in {"g", "cut", "count"}:
+                            raise ValueError(f"menu master candidate requires unit_type and qty_per_serving: {garnish_name}")
+                        garnish_plan["seed_fields"] = {
+                            field: value
+                            for field, value in (garnish_plan.get("seed_fields") or {}).items()
+                            if field not in garnish_meta.get("_inferred_master_fields", [])
+                        }
+                    garnish_master_plans[garnish_name] = (garnish_plan, garnish_meta)
+                    master_plans[garnish_name] = garnish_plan
+                    preview_garnish_items.append(garnish_meta)
+                elif already_resolved is None and require_menu_master_review:
+                    garnish_plan = _build_upload_menu_master_plan(
+                        session,
+                        garnish_name,
+                        garnish_seed_patch,
+                        None,
+                        require_bagging_review=False,
+                    )
+                    garnish_issue = garnish_plan.get("issue") if isinstance(garnish_plan, dict) else None
+                    if garnish_issue is None:
+                        exact_master = None
+                        for lookup_name in garnish_master_lookup_names(garnish_name):
+                            exact_master = _find_menu_master_by_normalized(session, _normalize_menu_name(lookup_name))
+                            if exact_master is not None:
+                                break
+                        garnish_issue = _build_menu_master_resolution_issue(garnish_name, garnish_seed_patch, [])
+                        if exact_master is not None:
+                            garnish_issue["current_master"] = serialize_menu_master(exact_master)
+                            garnish_issue["reason"] = "bagging_settings_missing"
+                    issues.append(garnish_issue)
+                    preview_garnish_items.append(garnish_meta)
+
         if preview:
+            preview_items = [*parsed_items, *preview_garnish_items]
             master_diffs = []
             for meta in parsed_items:
                 master = _find_menu_master_by_normalized(session, _normalize_menu_name(meta["name"]))
@@ -2654,10 +3044,10 @@ def create_menu(
                     diffs = _build_master_field_diffs(meta["name"], patch, master)
                     if diffs:
                         master_diffs.append({"source_name": meta["name"], "current_master": serialize_menu_master(master), "field_diffs": diffs})
-            return {"issues": issues, "plans": master_plans, "item_count": len(parsed_items),
+            return {"issues": issues, "plans": master_plans, "item_count": len(preview_items),
                 "master_diffs": master_diffs,
                 "entries": [{**entry, "menu_date": entry["menu_date"].isoformat()} for entry in entries],
-                "items": parsed_items, "scope_override": resolved_scope_override}
+                "items": preview_items, "scope_override": resolved_scope_override}
         if issues and require_menu_master_review:
             raise MenuMasterResolutionRequired(issues)
     with (nullcontext(_session) if _session is not None else session_scope()) as session:
@@ -2728,6 +3118,29 @@ def create_menu(
                     bag_max_unit=_coerce_master_field_value("bag_max_unit", item_patch.get("bag_max_unit")),
                 )
             )
+        for garnish_name, (garnish_plan, garnish_meta) in garnish_master_plans.items():
+            garnish_master = _materialize_upload_menu_master_plan(session, garnish_name, garnish_plan)
+            if garnish_master is not None:
+                lookup_norms = {_normalize_menu_name(candidate) for candidate in garnish_master_lookup_names(garnish_name)}
+                if garnish_master.normalized_name not in lookup_norms:
+                    session.add(
+                        MonthlyMenuItem(
+                            id=f"MMI{uuid4().hex[:6]}",
+                            monthly_menu_id=month_id,
+                            menu_master_id=garnish_master.id,
+                            name=garnish_name,
+                            unit_type=None,
+                            qty_per_serving=None,
+                            temp_type=None,
+                            daypart=_coerce_master_field_value("daypart", garnish_meta.get("daypart")),
+                            category="添え",
+                            diet_type=normalize_diet_type(garnish_meta.get("diet_type")),
+                            facility_override=resolved_scope_override,
+                            master_resolution_mode=None,
+                            bag_max_qty=None,
+                            bag_max_unit=None,
+                        )
+                    )
         for entry in entries:
             session.add(
                 MonthlyMenuEntry(
@@ -2904,32 +3317,55 @@ def update_item_status(month_id: str, item_id: str, body: dict, *, _session=None
     with (nullcontext(_session) if _session is not None else session_scope()) as session:
         item = session.get(MonthlyMenuItem, item_id)
         if not item:
-            if not item_id.startswith(_REPAIRED_MENU_ITEM_ID_PREFIX):
+            if item_id.startswith(_REPAIRED_MENU_ITEM_ID_PREFIX):
+                entry_id = item_id[len(_REPAIRED_MENU_ITEM_ID_PREFIX) :]
+                entry = session.get(MonthlyMenuEntry, entry_id)
+                if not entry or entry.monthly_menu_id != month_id:
+                    return "not_found"
+                name = str(body.get("name") or entry.name or "").strip()
+                if not name:
+                    return "invalid_name"
+                item = MonthlyMenuItem(
+                    id=item_id,
+                    monthly_menu_id=month_id,
+                    name=name,
+                    facility_override=_normalize_scope_override(body.get("facility_override", entry.facility_override)),
+                    daypart=_coerce_master_field_value("daypart", body.get("daypart", entry.daypart)),
+                    category=body.get("category", entry.category),
+                    diet_type=normalize_diet_type(body.get("diet_type", entry.diet_type)),
+                    master_resolution_mode="month_only",
+                )
+                session.add(item)
+            elif item_id.startswith(_DERIVED_GARNISH_ITEM_ID_PREFIX):
+                source_id = item_id[len(_DERIVED_GARNISH_ITEM_ID_PREFIX) :]
+                source = session.get(MonthlyMenuItem, source_id) or session.get(MonthlyMenuEntry, source_id)
+                if not source or source.monthly_menu_id != month_id:
+                    return "not_found"
+                _, garnish_name = split_garnish_menu_name(source.name)
+                if not garnish_name:
+                    return "not_found"
+                name = str(body.get("name") or garnish_name).strip()
+                if not name:
+                    return "invalid_name"
+                item = MonthlyMenuItem(
+                    id=item_id,
+                    monthly_menu_id=month_id,
+                    name=name,
+                    facility_override=_normalize_scope_override(body.get("facility_override", source.facility_override)),
+                    daypart=_coerce_master_field_value("daypart", body.get("daypart", source.daypart)),
+                    category=str(body.get("category") or "添え").strip() or "添え",
+                    diet_type=normalize_diet_type(body.get("diet_type", source.diet_type)),
+                    master_resolution_mode="month_only",
+                )
+                session.add(item)
+            else:
                 return "not_found"
-            entry_id = item_id[len(_REPAIRED_MENU_ITEM_ID_PREFIX) :]
-            entry = session.get(MonthlyMenuEntry, entry_id)
-            if not entry or entry.monthly_menu_id != month_id:
-                return "not_found"
-            name = str(body.get("name") or entry.name or "").strip()
-            if not name:
-                return "invalid_name"
-            item = MonthlyMenuItem(
-                id=item_id,
-                monthly_menu_id=month_id,
-                name=name,
-                facility_override=_normalize_scope_override(body.get("facility_override", entry.facility_override)),
-                daypart=_coerce_master_field_value("daypart", body.get("daypart", entry.daypart)),
-                category=body.get("category", entry.category),
-                diet_type=normalize_diet_type(body.get("diet_type", entry.diet_type)),
-                master_resolution_mode="month_only",
-            )
-            session.add(item)
         if item.monthly_menu_id != month_id:
             return "month_mismatch"
         keep_monthly_identity_values = bool(
             str(item.daypart or "").strip()
             or str(item.category or "").strip()
-            or item_id.startswith(_REPAIRED_MENU_ITEM_ID_PREFIX)
+            or item_id.startswith((_REPAIRED_MENU_ITEM_ID_PREFIX, _DERIVED_GARNISH_ITEM_ID_PREFIX))
         )
         if "name" in body:
             next_name = str(body.get("name") or "").strip()
@@ -4290,11 +4726,180 @@ def get_item(item_id: str) -> dict | None:
         )[0]
 
 
+def _upsert_derived_garnish_monthly_item(
+    session,
+    *,
+    month_id: str,
+    item_id: str,
+    garnish_name: str,
+    source,
+    menu_master_id: str | None = None,
+    master_resolution_mode: str | None = None,
+    item_patch: dict | None = None,
+) -> MonthlyMenuItem:
+    facility_override = _normalize_scope_override(getattr(source, "facility_override", None))
+    daypart = _coerce_master_field_value("daypart", getattr(source, "daypart", None))
+    category = str((item_patch or {}).get("category") or "添え").strip() or "添え"
+    diet_type = normalize_diet_type(getattr(source, "diet_type", None))
+    target_item = session.get(MonthlyMenuItem, item_id)
+    if target_item is None or target_item.monthly_menu_id != month_id:
+        target_item = _find_existing_monthly_item(
+            session,
+            month_id,
+            garnish_name,
+            facility_override,
+            daypart=daypart,
+            category=category,
+            diet_type=diet_type,
+        )
+    if target_item is None:
+        target_item = MonthlyMenuItem(
+            id=item_id,
+            monthly_menu_id=month_id,
+            name=garnish_name,
+            facility_override=facility_override,
+            daypart=daypart,
+            category=category,
+            diet_type=diet_type,
+        )
+        session.add(target_item)
+    if item_patch:
+        _apply_monthly_item_patch_in_session(target_item, item_patch)
+    target_item.menu_master_id = menu_master_id
+    target_item.master_resolution_mode = master_resolution_mode
+    return target_item
+
+
 def resolve_menu_master_check(month_id: str, item_id: str, body: dict, *, _session=None) -> dict | None:
     if _session is None:
         ensure_menu_schema()
     with (nullcontext(_session) if _session is not None else session_scope()) as session:
         item = session.get(MonthlyMenuItem, item_id)
+        if (not item or item.monthly_menu_id != month_id) and item_id.startswith(_DERIVED_GARNISH_ITEM_ID_PREFIX):
+            source_id = item_id[len(_DERIVED_GARNISH_ITEM_ID_PREFIX) :]
+            source = session.get(MonthlyMenuItem, source_id) or session.get(MonthlyMenuEntry, source_id)
+            if not source or source.monthly_menu_id != month_id:
+                return None
+            _, garnish_name = split_garnish_menu_name(source.name)
+            if not garnish_name:
+                return None
+            action = str(body.get("action") or "").strip().lower()
+            lookup_norms = {_normalize_menu_name(candidate) for candidate in garnish_master_lookup_names(garnish_name)}
+            seed_patch = {
+                "daypart": _coerce_master_field_value("daypart", getattr(source, "daypart", None)),
+                "category": "添え",
+                "temp_type": _infer_temp_type(garnish_name),
+            }
+            if action == "existing":
+                menu_master_id = str(body.get("menu_master_id") or "").strip()
+                master = session.get(MenuMaster, menu_master_id) if menu_master_id else None
+                if not master:
+                    raise ValueError("menu master not found")
+                if not is_resolved_quantity(master.qty_per_serving) or _normalize_menu_unit_type(master.unit_type) not in {"g", "cut", "count"}:
+                    raise ValueError("unit_type and qty_per_serving are required")
+                if _bagging_settings_missing(serialize_menu_master(master)):
+                    raise ValueError("bag_max_qty and bag_max_unit are required for bagging units")
+                if master.normalized_name not in lookup_norms:
+                    _upsert_derived_garnish_monthly_item(
+                        session,
+                        month_id=month_id,
+                        item_id=item_id,
+                        garnish_name=garnish_name,
+                        source=source,
+                        menu_master_id=master.id,
+                        master_resolution_mode=None,
+                    )
+                return {"resolved": True, "mode": "existing", "menu_master_id": master.id}
+            if action == "create":
+                create_name = str(body.get("name") or garnish_name).strip()
+                create_patch = dict(seed_patch)
+                create_patch.update(_extract_master_patch(body, _MASTER_FIELDS))
+                if _is_blank_value(create_patch.get("category")):
+                    create_patch["category"] = "添え"
+                if _is_blank_value(create_name):
+                    raise ValueError("name is required")
+                if _is_blank_value(create_patch.get("unit_type")) or not is_resolved_quantity(create_patch.get("qty_per_serving")):
+                    raise ValueError("unit_type and qty_per_serving are required")
+                if _bagging_settings_missing(create_patch):
+                    raise ValueError("bag_max_qty and bag_max_unit are required for bagging units")
+                master = _get_or_create_menu_master_without_rename(session, create_name, seed_fields=create_patch)
+                if not master:
+                    raise ValueError("failed to create menu master")
+                _update_menu_master_in_session(session, master, {**create_patch, "name": create_name})
+                if master.normalized_name not in lookup_norms:
+                    _upsert_derived_garnish_monthly_item(
+                        session,
+                        month_id=month_id,
+                        item_id=item_id,
+                        garnish_name=garnish_name,
+                        source=source,
+                        menu_master_id=master.id,
+                        master_resolution_mode=None,
+                    )
+                return {"resolved": True, "mode": "create", "menu_master_id": master.id}
+            if action == "update":
+                menu_master_id = str(body.get("menu_master_id") or "").strip()
+                master = session.get(MenuMaster, menu_master_id) if menu_master_id else None
+                if master is None:
+                    for lookup_name in garnish_master_lookup_names(garnish_name):
+                        master = _find_menu_master_by_normalized(session, _normalize_menu_name(lookup_name))
+                        if master is not None:
+                            break
+                if not master:
+                    raise ValueError("menu master not found")
+                update_body = _build_menu_master_update_body(garnish_name, seed_patch, master)
+                update_body.update(_extract_master_patch(body, _MASTER_FIELDS))
+                if "name" in body and not _is_blank_value(body.get("name")):
+                    update_body["name"] = str(body.get("name") or "").strip()
+                merged_for_validation = serialize_menu_master(master)
+                merged_for_validation.update(update_body)
+                if (
+                    _normalize_menu_unit_type(merged_for_validation.get("unit_type")) not in {"g", "cut", "count"}
+                    or not is_resolved_quantity(merged_for_validation.get("qty_per_serving"))
+                ):
+                    raise ValueError("unit_type and qty_per_serving are required")
+                if _bagging_settings_missing(merged_for_validation):
+                    raise ValueError("bag_max_qty and bag_max_unit are required for bagging units")
+                _update_menu_master_in_session(session, master, update_body)
+                if master.normalized_name not in lookup_norms:
+                    _upsert_derived_garnish_monthly_item(
+                        session,
+                        month_id=month_id,
+                        item_id=item_id,
+                        garnish_name=garnish_name,
+                        source=source,
+                        menu_master_id=master.id,
+                        master_resolution_mode=None,
+                    )
+                return {"resolved": True, "mode": "update", "menu_master_id": master.id}
+            if action == "month_only":
+                item_patch = dict(seed_patch)
+                item_patch.update(_extract_master_patch(body, _MASTER_FIELDS, allow_null=True))
+                if _is_blank_value(item_patch.get("category")):
+                    item_patch["category"] = "添え"
+                if (
+                    _normalize_menu_unit_type(item_patch.get("unit_type")) not in {"g", "cut", "count"}
+                    or not is_resolved_quantity(item_patch.get("qty_per_serving"))
+                ):
+                    raise ValueError("unit_type and qty_per_serving are required")
+                if _bagging_settings_missing(item_patch):
+                    raise ValueError("bag_max_qty and bag_max_unit are required for bagging units")
+                target_item = _upsert_derived_garnish_monthly_item(
+                    session,
+                    month_id=month_id,
+                    item_id=item_id,
+                    garnish_name=garnish_name,
+                    source=source,
+                    menu_master_id=None,
+                    master_resolution_mode="month_only",
+                    item_patch=item_patch,
+                )
+                return {
+                    "resolved": True,
+                    "mode": "month_only",
+                    "menu_master_id": target_item.menu_master_id,
+                }
+            raise ValueError("unknown action")
         if not item or item.monthly_menu_id != month_id:
             return None
         entries = (

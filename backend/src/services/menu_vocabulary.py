@@ -170,3 +170,35 @@ def format_aggregated_diet_type_label(value: object) -> str:
     if not normalized:
         return "-"
     return AGGREGATED_DIET_TYPE_LABELS.get(normalized, str(value).strip() or "-")
+
+
+GARNISH_SPLIT_RE: Final[re.Pattern[str]] = re.compile(r"\s*(?:添え|添[)）:：])\s*")
+
+
+def split_garnish_menu_name(value: object) -> tuple[str | None, str | None]:
+    if value is None:
+        return None, None
+    text = str(value).strip()
+    if not text:
+        return None, None
+    match = GARNISH_SPLIT_RE.search(text)
+    if not match:
+        return text, None
+    base = text[: match.start()].strip().strip("　")
+    garnish = text[match.end() :].strip().strip("　")
+    if not base:
+        return text, None
+    if not garnish:
+        return base, None
+    return base, garnish
+
+
+def garnish_master_lookup_names(garnish: object) -> list[str]:
+    if garnish is None:
+        return []
+    text = str(garnish).strip().strip("　")
+    if not text:
+        return []
+    if text.startswith(("添)", "添）", "添:", "添：", "添え")):
+        return [text]
+    return [text, f"添){text}"]

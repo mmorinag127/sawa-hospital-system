@@ -803,8 +803,20 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
     }}>編集</Button> },
   ];
   const selectedGarnish = splitGarnishMenuName(selectedEntry?.name);
+  const selectedGarnishIssueIndex = selectedGarnish
+    ? masterCheckState.issues.findIndex((issue) => normalizeValue(getReviewSourceName(issue)) === selectedGarnish.garnishName)
+    : -1;
+  const selectedGarnishIssue = selectedGarnishIssueIndex >= 0 ? masterCheckState.issues[selectedGarnishIssueIndex] : null;
+  const selectedGarnishIssueKey = selectedGarnishIssue
+    ? getReviewIssueKey(selectedGarnishIssue, selectedGarnishIssueIndex)
+    : null;
   const selectedGarnishItem = selectedGarnish
-    ? items.find((item) => normalizeValue(item.name) === selectedGarnish.garnishName)
+    ? items.find(
+        (item) =>
+          normalizeValue(item.name) === selectedGarnish.garnishName
+          && item.qty_per_serving != null
+          && Boolean(normalizeUnitChoice(item.unit_type)),
+      )
     : null;
 
   const loadUploadHistory = async (expectedGeneration?: number, beforeId?: string) => {
@@ -2648,6 +2660,26 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                         ? `現在、${selectedGarnish.garnishName} の月次メニュー設定があります。必要に応じてメニューマスター側も確認してください。`
                         : `現在、この月次シート内には ${selectedGarnish.garnishName} 単体の設定が見つかりません。メニューマスターに登録すると添え側の設定として使われます。`}
                     </p>
+                    {selectedGarnishIssue && selectedGarnishIssueKey ? (
+                      <div style={{ marginTop: "8px", display: "grid", gap: "8px" }}>
+                        <p>
+                          <strong>{selectedGarnish.garnishName}</strong> の一人量・単位が未登録です。下のメニューマスター差分チェックから登録できます。
+                        </p>
+                        <div>
+                          <Button
+                            className="btn compact"
+                            type="button"
+                            onClick={() => {
+                              owner.changed();
+                              setMasterCheckPage(Math.floor(selectedGarnishIssueIndex / masterCheckRowsPerPage));
+                              setSelectedMasterCheckKey(selectedGarnishIssueKey);
+                            }}
+                          >
+                            添えの量・単位を登録する
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 )}
                 {selectedItem ? (

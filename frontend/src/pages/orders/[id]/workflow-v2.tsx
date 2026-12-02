@@ -4607,6 +4607,30 @@ export default function OrderWorkflowV2Page() {
               {` (${line.unresolved_fields.join(", ")})`}
             </div>
           ))}
+          {visibleWorkflowBlockers.includes("menu_amount_unresolved") ? (() => {
+            const rawMonthSource = String(
+              effectiveWeekStart
+                || workflow?.week_start
+                || menuAmountResolution?.affected_lines?.[0]?.date
+                || "",
+            ).slice(0, 7);
+            const menuTargetMonth = /^\d{4}-\d{2}$/.test(rawMonthSource) ? rawMonthSource : "";
+            return (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginTop: "8px" }}>
+                {menuTargetMonth ? (
+                  <Link className="ghost-link" href={`/menus/${menuTargetMonth}`}>
+                    {`月次メニュー(${menuTargetMonth})で登録`}
+                  </Link>
+                ) : null}
+                <Link className="ghost-link" href="/menu-masters">
+                  メニューマスターで登録
+                </Link>
+                <Link className="ghost-link" href="/menu-rules">
+                  メニュールールで設定
+                </Link>
+              </div>
+            );
+          })() : null}
         </div>
       ) : null}
 

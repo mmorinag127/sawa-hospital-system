@@ -11,7 +11,11 @@ from src.db import session_scope
 from src.models.order import Order, OrderLine
 from src.models.order_version import OrderVersion
 from src.services import menu_service, sheet_week_service
-from src.services.menu_vocabulary import monthly_entry_diet_priority
+from src.services.menu_vocabulary import (
+    garnish_master_lookup_names,
+    monthly_entry_diet_priority,
+    split_garnish_menu_name,
+)
 from src.services.workflow_attempt_guard_service import selected_version_snapshot
 from src.services.ocr_job_service import get_recorded_order_job_bindings, recorded_order_job_fields
 
@@ -288,6 +292,60 @@ def _resolve_menu_amounts(order: Order) -> tuple[dict, dict]:
             "unit_type": unit,
         }
         meta[_line_menu_identity(line)] = value
+    garnish_lines = []
+    for line in order.lines or []:
+        name, daypart, diet, menu_date = _line_menu_identity(line)
+        if not name or _line_menu_identity_missing_fields(line):
+            continue
+        _, garnish_name = split_garnish_menu_name(name)
+        if garnish_name:
+            garnish_lines.append((line, garnish_name, daypart, diet, menu_date))
+    if garnish_lines:
+        if shared_rules is None:
+            shared_rules = menu_service.menu_rule_service.list_active_rules()
+        all_lookup_names = list(
+            dict.fromkeys(
+                lookup_name
+                for _, garnish_name, *_ in garnish_lines
+                for lookup_name in garnish_master_lookup_names(garnish_name)
+            )
+        )
+        with menu_service._menu_read_session() as read_session:
+            defaults_cache, _ = menu_service.resolve_menu_defaults_in_session(
+                read_session,
+                all_lookup_names,
+                order.facility_code,
+            )
+            for line, garnish_name, daypart, diet, menu_date in garnish_lines:
+                garnish_fields = []
+                try:
+                    resolved_garnish = menu_service.resolve_garnish_amount_in_session(
+                        read_session,
+                        garnish_name,
+                        monthly_items=items,
+                        daypart=daypart,
+                        diet_type=diet,
+                        facility_id=order.facility_code,
+                        active_rules=shared_rules,
+                        defaults_cache=defaults_cache,
+                    )
+                except ValueError:
+                    garnish_fields = ["menu_identity"]
+                else:
+                    if resolved_garnish is None:
+                        garnish_fields = ["qty_per_serving", "unit_type"]
+                if garnish_fields:
+                    affected.append(
+                        {
+                            "line_id": getattr(line, "line_id", None),
+                            "date": menu_date.isoformat() if menu_date else None,
+                            "daypart": daypart,
+                            "menu_name": garnish_name,
+                            "diet_type": diet,
+                            "area_id": getattr(line, "area_id", None),
+                            "unresolved_fields": garnish_fields,
+                        }
+                    )
     if affected:
         resolution.update(status="unresolved", blocker=MENU_AMOUNT_UNRESOLVED, message=MENU_AMOUNT_MESSAGE)
     return meta, resolution

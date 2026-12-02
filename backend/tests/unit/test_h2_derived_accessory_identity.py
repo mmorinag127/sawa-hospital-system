@@ -1,15 +1,23 @@
 """Synthetic components; recognition double, not customer/operator OCR proof."""
 from copy import deepcopy
+from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
 
 from src.db import session_scope
 from src.models.order_output_artifact import OrderBaggingResult
-from src.models.order import OrderMenuSnapshot
-from src.models.menu import MenuMaster
-from src.services import output_builder, order_workflow_v2_service as workflow
-from tests.helpers.newnarrowbaggingfixture import accepted_bagging_order
+from src.models.order import Order, OrderMenuSnapshot
+from src.models.order_sheet_draft import OrderSheetDraft
+from src.models.menu import MenuMaster, MenuRule, MonthlyMenu, MonthlyMenuEntry, MonthlyMenuItem
+from src.services import (
+    menu_service,
+    order_serialization_service as serialization,
+    order_workflow_v2_service as workflow,
+    output_builder,
+)
+from tests.helpers.newnarrowbaggingfixture import accepted_bagging_order, selected_bagging_order
 
 
 def test_repeated_enrichment_validates_parent_without_adopting_parent_identity():
@@ -78,14 +86,56 @@ def test_owned_receipt_components_keep_distinct_names_and_source_accounting(isol
 
 
 def test_missing_accessory_amount_stops_owned_bagging_before_receipt(isolated_formal_schema, monkeypatch, tmp_path):
-    with pytest.raises(AssertionError, match="bagging_output_enrichment_failed"):
-        accepted_bagging_order(monkeypatch, tmp_path, [{
-            "date": "2026-10-07", "daypart": "昼", "menu_name": "親　添)未設定ソース",
-            "diet_type": "regular", "area_id": "2F", "quantity_original": 5,
-            "bag_type": "normal",
-        }], menu_qty_per_serving=2, menu_unit_type="count")
+    registered, sheet = selected_bagging_order(monkeypatch, tmp_path, [{
+        "date": "2026-10-07", "daypart": "昼", "menu_name": "親　添)未設定ソース",
+        "diet_type": "regular", "area_id": "2F", "quantity_original": 5,
+        "bag_type": "normal",
+    }], menu_qty_per_serving=2, menu_unit_type="count")
+    current, error = workflow.get_workflow_readonly(registered["id"])
+    assert error is None, error
+    saved, error = workflow.save_sheet(order_id=registered["id"], sheet=sheet, expected_revision=current["revision"])
+    assert error is None, error
+    with session_scope() as session:
+        order = session.get(Order, registered["id"])
+        draft = session.get(OrderSheetDraft, saved["saved_sheet"]["saved_sheet_id"])
+        candidate = workflow._build_materialization_candidate_for_saved_sheet(session=session, order=order, saved_sheet=draft)
+        resolution = workflow.candidate_menu_amount_resolution(order, candidate)
+    assert resolution["status"] == "unresolved"
+    assert resolution["blocker"] == "menu_amount_unresolved"
+    assert [row["menu_name"] for row in resolution["affected_lines"]] == ["未設定ソース"]
+    assert resolution["affected_lines"][0]["unresolved_fields"] == ["qty_per_serving", "unit_type"]
+
+    result, error = workflow.run_bagging(registered["id"], expected_revision=saved["workflow"]["revision"])
+    assert result is None
+    assert error == "menu_amount_unresolved"
     with session_scope() as session:
         assert session.execute(select(OrderBaggingResult)).scalars().all() == []
+        parent_item = session.execute(
+            select(MonthlyMenuItem).where(
+                MonthlyMenuItem.monthly_menu_id == "2026-10",
+                MonthlyMenuItem.name == "親　添)未設定ソース",
+            )
+        ).scalars().first()
+        assert parent_item is not None
+        garnish_item_id = f"MMI_GARNISH_{parent_item.id}"
+
+    resolved_check = menu_service.resolve_menu_master_check(
+        "2026-10",
+        garnish_item_id,
+        {"action": "create", "name": "未設定ソース", "unit_type": "g", "qty_per_serving": 25, "category": "添え"},
+    )
+    assert resolved_check is not None and resolved_check["resolved"] is True
+    with session_scope() as session:
+        order = session.get(Order, registered["id"])
+        draft = session.get(OrderSheetDraft, saved["saved_sheet"]["saved_sheet_id"])
+        candidate = workflow._build_materialization_candidate_for_saved_sheet(session=session, order=order, saved_sheet=draft)
+        assert workflow.candidate_menu_amount_resolution(order, candidate)["status"] == "resolved"
+    state, error = workflow.get_workflow_readonly(registered["id"])
+    assert error is None, error
+    bagged, error = workflow.run_bagging(registered["id"], expected_revision=state["revision"])
+    assert error is None, error
+    child = next(line for line in bagged["bagging_result"]["materialization_candidate"]["output_lines"] if line["menu_name"] == "未設定ソース")
+    assert (child["menu_category"], child["menu_qty_per_serving"], child["menu_unit_type"], child["quantity_original"]) == ("添え", 25.0, "g", 5)
 
 
 @pytest.mark.parametrize("exact", [False, True])
@@ -189,3 +239,247 @@ def test_ambiguous_monthly_read_stops_actual_owned_bagging_without_new_receipt(i
     assert error == "bagging_output_enrichment_failed"
     with session_scope() as session:
         assert {row.id: (row.payload_json, row.payload_digest) for row in session.execute(select(OrderBaggingResult)).scalars()} == before
+
+
+def test_december_style_uploaded_garnishes_expose_only_unregistered_sauces_and_resolve_create_and_month_only(
+    isolated_formal_schema,
+):
+    month_id = "2026-12"
+    with session_scope() as session:
+        session.add(MonthlyMenu(id=month_id, month_start=date(2026, 12, 1), filename="2026-12.xlsm"))
+        session.add_all(
+            [
+                MenuMaster(
+                    id="MM_TOFU",
+                    name="豆腐ﾊﾝﾊﾞｰｸﾞ　添)おろしｿｰｽ",
+                    normalized_name=menu_service._normalize_menu_name("豆腐ﾊﾝﾊﾞｰｸﾞ　添)おろしｿｰｽ"),
+                    qty_per_serving=2,
+                    unit_type="count",
+                    bag_max_qty=20,
+                    bag_max_unit="count",
+                    category="主菜",
+                ),
+                MenuMaster(
+                    id="MM_AJI_TOMATO",
+                    name="ｱｼﾞのｿﾃｰ 添)ﾄﾏﾄｿｰｽ",
+                    normalized_name=menu_service._normalize_menu_name("ｱｼﾞのｿﾃｰ 添)ﾄﾏﾄｿｰｽ"),
+                    qty_per_serving=100,
+                    unit_type="g",
+                    category="主菜",
+                ),
+                MenuMaster(
+                    id="MM_AJI_ESC",
+                    name="ｱｼﾞのｿﾃｰ 添)ｴｽｶﾍﾞｯｼｭｿｰｽ",
+                    normalized_name=menu_service._normalize_menu_name("ｱｼﾞのｿﾃｰ 添)ｴｽｶﾍﾞｯｼｭｿｰｽ"),
+                    qty_per_serving=100,
+                    unit_type="g",
+                    category="主菜",
+                ),
+                MenuMaster(
+                    id="MM_ESC_SAUCE",
+                    name="添)ｴｽｶﾍﾞｯｼｭｿｰｽ",
+                    normalized_name=menu_service._normalize_menu_name("添)ｴｽｶﾍﾞｯｼｭｿｰｽ"),
+                    qty_per_serving=40,
+                    unit_type="g",
+                    category="添え",
+                ),
+                MenuMaster(
+                    id="MM_SALMON",
+                    name="ｻｰﾓﾝﾑﾆｴﾙ 添)ﾎｰﾚﾝ草",
+                    normalized_name=menu_service._normalize_menu_name("ｻｰﾓﾝﾑﾆｴﾙ 添)ﾎｰﾚﾝ草"),
+                    qty_per_serving=1,
+                    unit_type="cut",
+                    bag_max_qty=20,
+                    bag_max_unit="cut",
+                    category="主菜",
+                ),
+                MenuMaster(
+                    id="MM_SPINACH",
+                    name="ﾎｰﾚﾝ草",
+                    normalized_name=menu_service._normalize_menu_name("ﾎｰﾚﾝ草"),
+                    qty_per_serving=30,
+                    unit_type="g",
+                    category="添え",
+                ),
+            ]
+        )
+        specs = [
+            ("MMI_TOFU", "MME_TOFU", date(2026, 12, 15), "昼食", "豆腐ﾊﾝﾊﾞｰｸﾞ　添)おろしｿｰｽ", "MM_TOFU", 2, "count", 20, "count"),
+            ("MMI_TOMATO", "MME_TOMATO", date(2026, 12, 19), "夕食", "ｱｼﾞのｿﾃｰ 添)ﾄﾏﾄｿｰｽ", "MM_AJI_TOMATO", 100, "g", None, None),
+            ("MMI_ESC", "MME_ESC", date(2026, 12, 7), "昼食", "ｱｼﾞのｿﾃｰ 添)ｴｽｶﾍﾞｯｼｭｿｰｽ", "MM_AJI_ESC", 100, "g", None, None),
+            ("MMI_SALMON", "MME_SALMON", date(2026, 12, 10), "昼食", "ｻｰﾓﾝﾑﾆｴﾙ 添)ﾎｰﾚﾝ草", "MM_SALMON", 1, "cut", 20, "cut"),
+        ]
+        for item_id, entry_id, menu_date, daypart, name, master_id, qty, unit, bag_qty, bag_unit in specs:
+            session.add(
+                MonthlyMenuItem(
+                    id=item_id,
+                    monthly_menu_id=month_id,
+                    menu_master_id=master_id,
+                    name=name,
+                    daypart=daypart,
+                    category="主菜",
+                    diet_type="regular",
+                    qty_per_serving=qty,
+                    unit_type=unit,
+                    bag_max_qty=bag_qty,
+                    bag_max_unit=bag_unit,
+                )
+            )
+            session.add(
+                MonthlyMenuEntry(
+                    id=entry_id,
+                    monthly_menu_id=month_id,
+                    menu_date=menu_date,
+                    daypart=daypart,
+                    slot_index=0,
+                    name=name,
+                    category="主菜",
+                    diet_type="regular",
+                )
+            )
+        menu_service._register_month_revision(session, month_id)
+
+    summaries = menu_service.get_menu_summaries([month_id])
+    assert summaries[month_id]["item_count"] == 4
+
+    snapshot = menu_service.get_monthly_editor_snapshot(month_id)
+    unresolved_names = [issue["source_name"] for issue in snapshot["master_checks"]["issues"]]
+    assert unresolved_names == ["おろしｿｰｽ", "ﾄﾏﾄｿｰｽ"]
+    item_ids = {item["id"] for item in snapshot["items"]}
+    for issue in snapshot["master_checks"]["issues"]:
+        assert issue["item_id"] in item_ids
+
+    order_probe = SimpleNamespace(
+        week_code="2026-12@2026-12-14~2026-12-20",
+        facility_code=None,
+        lines=[
+            SimpleNamespace(
+                line_id="L1",
+                menu_name="豆腐ﾊﾝﾊﾞｰｸﾞ　添)おろしｿｰｽ",
+                daypart="昼食",
+                diet_type="regular",
+                date=date(2026, 12, 15),
+                area_id="2F",
+            ),
+            SimpleNamespace(
+                line_id="L2",
+                menu_name="ｱｼﾞのｿﾃｰ 添)ﾄﾏﾄｿｰｽ",
+                daypart="夕食",
+                diet_type="regular",
+                date=date(2026, 12, 19),
+                area_id="2F",
+            ),
+        ],
+    )
+    unresolved = serialization.menu_amount_resolution(order_probe)
+    assert unresolved["status"] == "unresolved"
+    assert [row["menu_name"] for row in unresolved["affected_lines"]] == ["おろしｿｰｽ", "ﾄﾏﾄｿｰｽ"]
+
+    oroshi_issue = next(issue for issue in snapshot["master_checks"]["issues"] if issue["source_name"] == "おろしｿｰｽ")
+    res1 = menu_service.monthly_editor_command(
+        month_id,
+        oroshi_issue["item_id"],
+        {"action": "create", "name": "おろしｿｰｽ", "unit_type": "g", "qty_per_serving": 30, "category": "添え"},
+        snapshot["revision"],
+        action="master",
+    )
+    tomato_issue = next(issue for issue in res1["snapshot"]["master_checks"]["issues"] if issue["source_name"] == "ﾄﾏﾄｿｰｽ")
+    res2 = menu_service.monthly_editor_command(
+        month_id,
+        tomato_issue["item_id"],
+        {"action": "month_only", "name": "ﾄﾏﾄｿｰｽ", "unit_type": "g", "qty_per_serving": 35, "category": "添え"},
+        res1["snapshot"]["revision"],
+        action="master",
+    )
+    assert res2["snapshot"]["master_checks"]["issues"] == []
+    assert serialization.menu_amount_resolution(order_probe)["status"] == "resolved"
+
+
+def test_monthly_import_review_surfaces_unregistered_garnish_without_polluting_non_review_upload(
+    isolated_formal_schema, monkeypatch
+):
+    with session_scope() as session:
+        session.add(
+            MenuMaster(
+                id="MM_FISH_MAIN",
+                name="白身魚ソテー　添)おろしｿｰｽ",
+                normalized_name=menu_service._normalize_menu_name("白身魚ソテー　添)おろしｿｰｽ"),
+                unit_type="g",
+                qty_per_serving=100,
+                category="主菜",
+            )
+        )
+
+    def _parsed_menu(*_args, **_kwargs):
+        return (
+            date(2026, 12, 1),
+            "常食",
+            [{"name": "白身魚ソテー　添)おろしｿｰｽ", "daypart": "昼食", "category": "主菜", "diet_type": "regular"}],
+            [{"menu_date": date(2026, 12, 15), "daypart": "昼食", "name": "白身魚ソテー　添)おろしｿｰｽ", "category": "主菜", "diet_type": "regular", "slot_index": 0}],
+        )
+
+    monkeypatch.setattr(menu_service, "_parse_monthly_menu", _parsed_menu)
+
+    menu_service.create_menu("2026-12", b"dummy", "menu.xlsx", require_menu_master_review=False)
+    with session_scope() as session:
+        assert len(session.execute(select(MenuMaster)).scalars().all()) == 1
+        assert len(session.execute(select(MonthlyMenuItem)).scalars().all()) == 1
+
+    with pytest.raises(menu_service.MenuMasterResolutionRequired) as caught:
+        menu_service.create_menu("2026-12", b"dummy", "menu.xlsx", require_menu_master_review=True)
+    assert [issue["source_name"] for issue in caught.value.issues] == ["おろしｿｰｽ"]
+
+    preview = menu_service.create_menu(
+        "2026-12",
+        b"dummy",
+        "menu.xlsx",
+        require_menu_master_review=True,
+        preview=True,
+        menu_master_resolutions=[
+            {"source_name": "おろしｿｰｽ", "action": "create", "name": "おろしｿｰｽ", "unit_type": "g", "qty_per_serving": 25}
+        ],
+    )
+    assert preview["issues"] == []
+    assert preview["item_count"] == len(preview["items"])
+
+
+def test_menu_rule_halfwidth_katakana_garnish_matches_fullwidth_pattern_end_to_end(
+    isolated_formal_schema, monkeypatch, tmp_path
+):
+    with session_scope() as session:
+        session.add(
+            MenuRule(
+                id="MRU_SAUCE_20G",
+                rule_type="menu",
+                match_type="contains",
+                menu_pattern="ソース",
+                category="添え",
+                unit_type="g",
+                qty_per_serving=20,
+                priority=10,
+                active=True,
+            )
+        )
+    registered = accepted_bagging_order(
+        monkeypatch,
+        tmp_path,
+        [
+            {
+                "date": "2026-12-15",
+                "daypart": "昼",
+                "menu_name": "豆腐ﾊﾝﾊﾞｰｸﾞ　添)おろしｿｰｽ",
+                "diet_type": "regular",
+                "area_id": "2F",
+                "quantity_original": 4,
+                "bag_type": "normal",
+            }
+        ],
+        menu_qty_per_serving=2,
+        menu_unit_type="count",
+    )
+    with session_scope() as session:
+        receipt = session.execute(select(OrderBaggingResult).where(OrderBaggingResult.order_id == registered["id"])).scalar_one()
+        candidate = deepcopy(receipt.payload_json["materialization_candidate"])
+    child = next(line for line in candidate["output_lines"] if line["menu_name"] == "おろしｿｰｽ")
+    assert (child["menu_category"], child["menu_qty_per_serving"], child["menu_unit_type"], child["quantity_original"]) == ("添え", 20.0, "g", 4)
+

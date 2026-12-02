@@ -49,7 +49,14 @@ from src.services import (
     daily_output_override_service,
     order_output_artifact_service,
 )
-from src.services.menu_vocabulary import bucket_diet_type_for_aggregation, monthly_entry_diet_priority
+from src.services.menu_vocabulary import (
+    GARNISH_SPLIT_RE,
+    bucket_diet_type_for_aggregation,
+    garnish_master_lookup_names,
+    monthly_entry_diet_priority,
+    split_garnish_menu_name,
+)
+from src.services.menu_name_normalization import _normalize_menu_name
 from src.services.storage_service import load_bytes_from_uri
 
 OUTPUT_DIR = Path(os.getenv("ORDERS_OUTPUT_DIR", "/tmp/orders-outputs"))
@@ -148,7 +155,7 @@ LEGACY_LABEL_FIELDS = {
     "notice",
 }
 
-_GARNISH_SPLIT_RE = re.compile(r"\s*(?:添え|添[)）:：])\s*")
+_GARNISH_SPLIT_RE = GARNISH_SPLIT_RE
 
 DAILY_LABEL_SHEET_MAX_ROWS = {
     "メニュー": 603,
@@ -872,6 +879,10 @@ def _build_menu_name_aliases(value: object) -> list[str]:
         base = text[:match.start()].strip().strip("　")
         if base and base not in aliases:
             aliases.append(base)
+        elif not base:
+            garnish = text[match.end():].strip().strip("　")
+            if garnish and garnish not in aliases:
+                aliases.append(garnish)
     return aliases
 
 
@@ -1492,13 +1503,14 @@ def _apply_menu_master_defaults(
     sources: dict | None = None,
 ) -> list[dict]:
     menu_names = [str(line.get("menu_name") or "").strip() for line in lines if str(line.get("menu_name") or "").strip()]
-    garnish_master_names = {
-        name: f"添){name}"
+    garnish_lookup_map = {
+        name: garnish_master_lookup_names(name)
         for line in lines
         if line.get("_derived_accessory_kind") == "garnish"
         and (name := str(line.get("menu_name") or "").strip())
     }
-    menu_names.extend(garnish_master_names.values())
+    for candidates in garnish_lookup_map.values():
+        menu_names.extend(candidates)
     defaults = _read_captured_menu_defaults(menu_names, facility_id, sources)
     if not defaults:
         return lines
@@ -1506,8 +1518,12 @@ def _apply_menu_master_defaults(
     for line in lines:
         name = str(line.get("menu_name") or "").strip()
         payload = defaults.get(name) or {}
-        if not payload and line.get("_derived_accessory_kind") == "garnish":
-            payload = defaults.get(garnish_master_names.get(name, "")) or {}
+        if line.get("_derived_accessory_kind") == "garnish":
+            candidates = [defaults.get(candidate) or {} for candidate in garnish_lookup_map.get(name, [name])]
+            payload = next(
+                (item for item in candidates if item.get("qty_per_serving") is not None and item.get("unit_type")),
+                next((item for item in candidates if item), {}),
+            )
         if not payload:
             enriched.append(line)
             continue
@@ -2232,25 +2248,14 @@ def _workflow_v2_materialization_candidate(
 def _normalize_rule_text(value: str | None) -> str:
     if not value:
         return ""
+    normalized = _normalize_menu_name(str(value))
+    if normalized:
+        return normalized.lower()
     return re.sub(r"\s+", "", str(value)).lower()
 
 
 def _split_garnish_name(value: str | None) -> tuple[str | None, str | None]:
-    if not value:
-        return None, None
-    text = str(value).strip()
-    if not text:
-        return None, None
-    match = _GARNISH_SPLIT_RE.search(text)
-    if not match:
-        return text, None
-    base = text[: match.start()].strip().strip("　")
-    garnish = text[match.end() :].strip().strip("　")
-    if not base:
-        return text, None
-    if not garnish:
-        return base, None
-    return base, garnish
+    return split_garnish_menu_name(value)
 
 
 def _apply_garnish_lines(lines: list[dict]) -> list[dict]:

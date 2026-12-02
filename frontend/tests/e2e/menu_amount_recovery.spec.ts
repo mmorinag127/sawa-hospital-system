@@ -45,11 +45,16 @@ for (const latestResolved of [false, true]) {
       await expect(bagging).toBeEnabled();
       await expect(confirm).toBeEnabled();
       await expect(page.locator(".notice.error").filter({ hasText: "月次メニューの一人量" })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "メニューマスターで登録" })).toHaveCount(0);
     } else {
       await expect(bagging).toBeDisabled();
       await expect(confirm).toBeDisabled();
-      await expect(page.locator(".notice.error").filter({ hasText: "月次メニューの一人量" })).toBeVisible();
+      const notice = page.locator(".notice.error").filter({ hasText: "月次メニューの一人量" });
+      await expect(notice).toBeVisible();
       await expect(page.getByText(/2099-06-07.*Latest Dish.*explicit-area/)).toBeVisible();
+      await expect(notice.getByRole("link", { name: "月次メニュー(2099-06)で登録" })).toHaveAttribute("href", /\/menus\/2099-06$/);
+      await expect(notice.getByRole("link", { name: "メニューマスターで登録" })).toHaveAttribute("href", /\/menu-masters$/);
+      await expect(notice.getByRole("link", { name: "メニュールールで設定" })).toHaveAttribute("href", /\/menu-rules$/);
     }
     expect(posts).toEqual([]);
   });

@@ -85,6 +85,7 @@
     "backend/src/services/order_form_service.py": ["generated-display-storage-and-deferred-workbooks"],
     "backend/src/services/total_service.py": ["generated-display-storage-and-deferred-workbooks"],
     "backend/src/services/menu_service.py": ["scaling-storage-and-history", "upload-route-contracts"],
+    "backend/src/services/menu_vocabulary.py": ["scaling-storage-and-history", "upload-route-contracts", "generated-display-storage-and-deferred-workbooks", "page-read-results-and-response-ownership"],
     "backend/src/services/canonical_facility_store.py": ["generated-display-storage-and-deferred-workbooks"],
     "backend/src/services/shipping_service.py": ["revision-history-and-output-isolation"],
     "backend/src/services/shipping_status_store.py": ["revision-history-and-output-isolation"],
