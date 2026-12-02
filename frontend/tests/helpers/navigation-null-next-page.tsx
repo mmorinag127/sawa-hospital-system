@@ -8,7 +8,12 @@ import { useH1EditorOwner } from '../../src/hooks/useH1EditorOwner';
 const rawPush = typeof window === 'undefined' ? null : history.pushState.bind(history);
 const rawReplace = typeof window === 'undefined' ? null : history.replaceState.bind(history);
 function H1({ dirty }: { dirty: boolean }) { useH1LeaveGuard(dirty, ['/allowed']); return null; }
-function Menu({ dirty }: { dirty: boolean }) { useMenuMasterLeaveGuard({ dirty }); return null; }
+function Menu({ dirty }: { dirty: boolean }) {
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useMenuMasterLeaveGuard({ dirty, isDirty: () => dirtyRef.current });
+  return null;
+}
 
 export default function Editor() {
   const router = useRouter();
