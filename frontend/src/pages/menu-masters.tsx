@@ -146,6 +146,7 @@ function Screen({ authenticated }: { authenticated: boolean }) {
   const [selected, setSelected] = useState<MenuMaster | null>(null);
   const [editDirty, setEditDirty] = useState(false);
   const [newDirty, setNewDirty] = useState(false);
+  const newDirtyRef = useRef(false);
   const editor = useRef({ generation: 0, id: null as string | null, dirty: false, active: true });
   const cursors = useRef({scope:"",offsets:new Map<number,string>()});
   useEffect(() => {
@@ -163,7 +164,12 @@ function Screen({ authenticated }: { authenticated: boolean }) {
   };
   const owns = (owner: { generation: number; id: string | null }) =>
     editor.current.active && owner.generation === editor.current.generation && owner.id === editor.current.id;
-  useMenuMasterLeaveGuard({ dirty: editDirty || newDirty });
+  const changeNewDirty = useCallback((dirty: boolean) => {
+    newDirtyRef.current = dirty;
+    setNewDirty(dirty);
+  }, []);
+  const isDirty = useCallback(() => editor.current.dirty || newDirtyRef.current, []);
+  useMenuMasterLeaveGuard({ dirty: editDirty || newDirty, isDirty });
   const urlState = useMemo(() => {
     if (!router.isReady)
       return { ok: false as const, error: "一覧を準備しています。" };
@@ -366,7 +372,7 @@ function Screen({ authenticated }: { authenticated: boolean }) {
             label="メニューマスターを追加"
             defaultValues={blank}
             classifyError={classify}
-            onDirtyChange={setNewDirty}
+            onDirtyChange={changeNewDirty}
             onSave={async (values) => {
               const owner = { ...editor.current };
               const saved = await create.mutateAsync(values);
