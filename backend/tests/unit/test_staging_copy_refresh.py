@@ -681,6 +681,19 @@ def test_copy_workflow_verifies_signature_audience_and_expiry(monkeypatch):
         auth._claims(valid.rsplit(b'.', 1)[0] + b'.AA')
 
 
+@pytest.mark.parametrize('dedicated,timeout', [(True, None), (False, 1200)])
+def test_copy_process_uses_cloud_task_deadline_only_in_dedicated_job(dedicated, timeout, monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    waits = []
+    monkeypatch.setattr(engine, 'job_runtime', lambda: dedicated)
+    monkeypatch.setattr(engine.subprocess, 'Popen', lambda *a, **k:
+                        nullcontext(SimpleNamespace(wait=lambda *, timeout: waits.append(timeout) or 0)))
+    engine._run(['pg_restore'], config={'password': 'fixture', 'user': 'fixture'}, port=5432, stage='restore')
+    assert waits == [timeout]
+
+
 REAL_READ_REGISTRY = data.read_registry
 
 

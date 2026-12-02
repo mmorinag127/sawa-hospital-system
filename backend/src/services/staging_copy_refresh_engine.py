@@ -159,7 +159,14 @@ def _pg_tool(name, major):
     return str(binary)
 
 
+def _record_timing(stage, started):
+    if job_runtime():
+        print(json.dumps({"event": "staging_copy_timing", "stage": stage,
+                          "seconds": round(time.monotonic() - started, 3)}), flush=True)
+
+
 def _run(command, *, config, port, readonly=False, stage):
+    started = time.monotonic()
     environment = {**os.environ, "PGPASSWORD": config["password"], "PGHOST": "127.0.0.1", "PGPORT": str(port), "PGUSER": config["user"]}
     environment.pop("PGOPTIONS", None)
     if readonly:
@@ -167,7 +174,8 @@ def _run(command, *, config, port, readonly=False, stage):
     with subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL, start_new_session=True) as process:
         try:
-            status = process.wait(timeout=5400 if job_runtime() else 1200)
+            # The Cloud Run task owns the deadline in the dedicated job.
+            status = process.wait(timeout=None if job_runtime() else 1200)
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -176,6 +184,7 @@ def _run(command, *, config, port, readonly=False, stage):
             raise RefreshError(f"refresh_database_{stage}_timeout") from None
     if status:
         raise RefreshError(f"refresh_database_{stage}_failed")
+    _record_timing(stage, started)
 
 
 def _references(value):
@@ -357,7 +366,15 @@ class _SortedReferences:
                 yield bytes.fromhex(line.rstrip("\n")).decode("utf-8", "surrogatepass")
 
 
-def fingerprints(connection, directory, local_receipts=None):
+def fingerprints(connection, directory, local_receipts=None, *, collect_references=True):
+    started = time.monotonic()
+    if not collect_references:
+        if local_receipts is not None:
+            raise ValueError("Local receipts require source reference collection")
+        result = _fingerprints(connection, directory, None, None)
+        _record_timing("destination_fingerprint", started)
+        return result, ()
+
     with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=directory,
                                      prefix="references-", delete=False) as references:
         path = Path(references.name)
@@ -374,6 +391,7 @@ def fingerprints(connection, directory, local_receipts=None):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+    _record_timing("source_fingerprint", started)
     return result, _SortedReferences(path)
 
 
@@ -392,12 +410,13 @@ def _fingerprints(connection, directory, references, local_receipts):
         with raw_path.open("w", encoding="utf-8", newline="\n") as output:
             for row in _copy_raw_rows(connection, schema, table, directory / (str(index) + '.copy')):
                 output.write(row + "\n")
-                decoded = json.loads(row)
-                for reference in _references(decoded):
-                    # Hex preserves string ordering without newline/NUL delimiter ambiguity.
-                    references.write(reference.encode("utf-8", "surrogatepass").hex() + "\n")
-                if local_receipts is not None:
-                    _collect_local_receipts(decoded, local_receipts)
+                if references is not None:
+                    decoded = json.loads(row)
+                    for reference in _references(decoded):
+                        # Hex preserves string ordering without newline/NUL delimiter ambiguity.
+                        references.write(reference.encode("utf-8", "surrogatepass").hex() + "\n")
+                    if local_receipts is not None:
+                        _collect_local_receipts(decoded, local_receipts)
                 count += 1
         subprocess.run(["sort", "-S", "16M", "-T", str(directory), "-o", str(raw_path), str(raw_path)],
                        env={**os.environ, "LC_ALL": "C"}, check=True, timeout=300, capture_output=True)
@@ -480,7 +499,7 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             _run([*restore, "--single-transaction", str(dump)],
                  config=destination, port=destination_port, stage="restore")
         with closing(_connect(destination, destination_port, database=target)) as copied:
-            after, _ = fingerprints(copied, directory)
+            after, _ = fingerprints(copied, directory, collect_references=False)
             if before != after or _heads(copied) != original_heads:
                 raise RefreshError("refresh_database_verification_failed")
             copied.rollback()
@@ -503,7 +522,7 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             finally:
                 verification.dispose()
             with closing(_connect(destination, destination_port, database=target)) as copied:
-                after, _ = fingerprints(copied, directory)
+                after, _ = fingerprints(copied, directory, collect_references=False)
                 if _heads(copied) != sorted(expected_heads):
                     raise RefreshError("refresh_copy_upgrade_head_mismatch")
                 copied.rollback()

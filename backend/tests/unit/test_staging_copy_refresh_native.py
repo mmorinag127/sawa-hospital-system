@@ -119,7 +119,7 @@ def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_p
     for database in before:
         with psycopg2.connect(**{**parsed, "dbname": database}) as conn:
             conn.set_session(readonly=True)
-            assert engine.fingerprints(conn, tmp_path)[0] == before[database]
+            assert engine.fingerprints(conn, tmp_path, collect_references=False) == (before[database], ())
     # Existing copy target and the Test database can never be overwritten.
     with pytest.raises(RefreshError, match="already_exists"):
         engine.clone_database(source, destination, "sawa_replay_abc123", tmp_path, ["refresh_fixture_head"])
