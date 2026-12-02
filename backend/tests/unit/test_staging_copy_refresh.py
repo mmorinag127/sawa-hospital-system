@@ -404,10 +404,12 @@ def build_environment(control,storage,monkeypatch):
     monkeypatch.setattr(engine,'runtime_source',runtime)
     monkeypatch.setattr(engine,'runtime_environment',lambda *args: ({}, 'producer-revision-pinned'))
     targets=[]
-    def clone(source,destination,target,directory,heads):
+    def clone(source,destination,target,directory,heads,*,references_callback):
         targets.append((source['instance'],destination['database'],target))
         assert target.startswith('sawa_replay_') and target!='business'
-        return {'public.quantities':{'rows':2,'sha256':'a'*64}},{'gs://fixture-prod/original.pdf'},{}
+        references = {'gs://fixture-prod/original.pdf'}
+        references_callback(references)
+        return {'public.quantities':{'rows':2,'sha256':'a'*64}},references,{}
     monkeypatch.setattr(engine,'clone_database',clone)
     service.request_refresh(RID)
     job=service.claim(RID,1)
@@ -692,6 +694,33 @@ def test_copy_process_uses_cloud_task_deadline_only_in_dedicated_job(dedicated, 
                         nullcontext(SimpleNamespace(wait=lambda *, timeout: waits.append(timeout) or 0)))
     engine._run(['pg_restore'], config={'password': 'fixture', 'user': 'fixture'}, port=5432, stage='restore')
     assert waits == [timeout]
+
+
+def test_legacy_canonical_scratch_is_not_an_original_and_raw_history_is_retained():
+    from copy import deepcopy
+    root = "/tmp/hakodate_canonical_ORDexample_234xyz/"
+    records, overlay = root + "records.json", root + "overlay.png"
+    source_pdf = "gs://fixture-prod-raw/original.pdf?generation=4"
+    durable_sheet = "gs://fixture-prod-raw/review.png?generation=5"
+    payload = {
+        "hakodate_canonical_pipeline": {"outputs": {
+            "records": records, "overlay_png": overlay, "sheet_review_base": durable_sheet,
+            "unclassified": root + "unclassified.json",
+        }},
+        "hakodate_ocr_evidence_records": [
+            {"raw_payload_ref": records, "selected_pdf": source_pdf},
+            {"raw_payload_ref": root + "unmatched.json"},
+        ],
+        "selected_pdf_receipt": {"uri": source_pdf},
+    }
+    originals = deepcopy(payload)
+    assert set(engine._references({"history": payload})) == {
+        durable_sheet, source_pdf, root + "unclassified.json", root + "unmatched.json",
+    }
+    assert payload == originals
+    assert records in set(engine._references({"history": payload, "original": records}))
+    payload["hakodate_canonical_pipeline"]["artifact_packet"] = {"outputs": {"records": {"uri": records}}}
+    assert {records, overlay} <= set(engine._references(payload))
 
 
 REAL_READ_REGISTRY = data.read_registry

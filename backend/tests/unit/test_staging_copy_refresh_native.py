@@ -124,6 +124,16 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
 
 def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_previous_copy(native, tmp_path, monkeypatch):
     source, destination, parsed = native
+    rejected = "sawa_replay_1e1ec7ed"
+    def reject(references):
+        assert list(references) == ["gs://fixture-prod/original.pdf?generation=3"]
+        raise RefreshError("reference_preflight_rejected")
+    with pytest.raises(RefreshError, match="reference_preflight_rejected"):
+        engine.clone_database(source, destination, rejected, tmp_path, ["refresh_fixture_head"],
+                              references_callback=reject)
+    with psycopg2.connect(**{**parsed, "dbname": "postgres"}) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT 1 FROM pg_database WHERE datname=%s", (rejected,))
+        assert cursor.fetchone() is None
     before = {}
     for database in ("refresh_test", "refresh_current_copy"):
         with psycopg2.connect(**{**parsed, "dbname": database}) as conn:

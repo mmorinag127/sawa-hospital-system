@@ -202,9 +202,46 @@ def _run(command, *, config, port, readonly=False, stage):
     _record_timing(stage, started)
 
 
+_LEGACY_CANONICAL_SCRATCH = re.compile(r"^/tmp/hakodate_canonical_[^/]+/")
+
+
+def _legacy_canonical_scratch(value):
+    pipeline = value.get("hakodate_canonical_pipeline")
+    if not isinstance(pipeline, dict) or pipeline.get("artifact_packet") is not None:
+        return {}
+    outputs = pipeline.get("outputs")
+    if not isinstance(outputs, dict):
+        return {}
+    from src.services.canonical_ocr_artifact_service import REQUIRED_OUTPUTS
+    # Before artifact packets existed, these fields pointed to the producer's
+    # TemporaryDirectory. Keep their raw values, but do not treat them as originals.
+    return {key: path for key in REQUIRED_OUTPUTS
+            if isinstance(path := outputs.get(key), str)
+            and _LEGACY_CANONICAL_SCRATCH.match(path) and datasets.local_source_reference(path)}
+
+
 def _references(value):
     if isinstance(value, dict):
-        for item in value.values():
+        scratch = _legacy_canonical_scratch(value)
+        for key, item in value.items():
+            if scratch and key == "hakodate_canonical_pipeline":
+                for field, content in item.items():
+                    if field == "outputs":
+                        for output, path in content.items():
+                            if output not in scratch:
+                                yield from _references(path)
+                    else:
+                        yield from _references(content)
+                continue
+            if scratch.get("records") and key == "hakodate_ocr_evidence_records" and isinstance(item, list):
+                for record in item:
+                    if isinstance(record, dict) and record.get("raw_payload_ref") == scratch["records"]:
+                        for field, content in record.items():
+                            if field != "raw_payload_ref":
+                                yield from _references(content)
+                    else:
+                        yield from _references(record)
+                continue
             yield from _references(item)
     elif isinstance(value, list):
         for item in value:
@@ -453,7 +490,7 @@ def _heads(connection):
         return [row[0] for row in cursor.fetchall()]
 
 
-def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None):
+def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None):
     if not re.fullmatch(r"sawa_replay_[a-f0-9_]{1,40}", target) or target == destination["database"]:
         raise RefreshError("refresh_destination_not_isolated")
     if source["instance"].split(":")[0] != destination["instance"].split(":")[0]:
@@ -471,6 +508,8 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             exported_snapshot = cursor.fetchone()[0]
         local_receipts = _SnapshotMap(directory)
         before, references = fingerprints(original, directory, local_receipts)
+        if references_callback is not None:
+            references_callback(references)
         if snapshot_callback is not None:
             snapshot_callback(exported_snapshot)
         if _heads(original) != original_heads:
@@ -585,13 +624,7 @@ class ObjectCopier:
             self.copy(reference)
         return entry["uri"]
 
-    def copy(self, original, *, required=False):
-        if original in self.objects:
-            return self.objects[original]["uri"]
-        if original in self.missing_at_source:
-            if required:
-                raise RefreshError("refresh_required_setting_missing_at_source")
-            return None
+    def _source_location(self, original):
         if original in self.aliases and not datasets.local_source_reference(original):
             raise RefreshError("refresh_alias_original_not_local")
         alias = self.aliases.get(original, original)
@@ -629,6 +662,22 @@ class ObjectCopier:
             raise RefreshError("refresh_local_source_generation_required")
         if generation is not None and not re.fullmatch(r"[1-9][0-9]*", generation):
             raise RefreshError("refresh_object_generation_invalid")
+        return parsed, generation, configured_receipt
+
+    def preflight(self, references):
+        started = time.monotonic()
+        for reference in references:
+            self._source_location(reference)
+        _record_timing("source_reference_preflight", started)
+
+    def copy(self, original, *, required=False):
+        if original in self.objects:
+            return self.objects[original]["uri"]
+        if original in self.missing_at_source:
+            if required:
+                raise RefreshError("refresh_required_setting_missing_at_source")
+            return None
+        parsed, generation, configured_receipt = self._source_location(original)
         blob = self.client.bucket(parsed.netloc).blob(unquote(parsed.path.lstrip("/")), generation=int(generation) if generation else None)
         from google.api_core.exceptions import NotFound
         try:
@@ -718,17 +767,22 @@ def build_snapshot(job, config, progress):
                 raise RefreshError("refresh_destination_runtime_bucket_mismatch")
             directory = Path(temporary) / name
             directory.mkdir(mode=0o700)
+            destination_bucket = client.bucket(entry["destination_bucket"])
+            copier = ObjectCopier(client, destination_bucket, "stg-replay/" + job["dataset"] + "/" + job["attempt"] + "/" + name,
+                                  entry["source_buckets"], entry["local_objects"],
+                                  source_environment={'TEMPLATE_BUCKET': source_environment.get('TEMPLATE_BUCKET')}, directory=directory)
             migration = {}
             exported_settings = {}
-            clone_options = {}
+            clone_options = {"references_callback": copier.preflight}
             if "source_migration_heads" in entry:
                 from src.services.staging_copy_migration import upgrade_hospital, upgrade_shift
-                clone_options = {"source_heads": entry["source_migration_heads"], "receipt": migration,
-                    "upgrade": upgrade_hospital if name == "order" else
-                        lambda *args: upgrade_shift(entry["destination_service"], job, *args)}
+                clone_options.update(source_heads=entry["source_migration_heads"], receipt=migration,
+                    upgrade=upgrade_hospital if name == "order" else
+                        lambda *args: upgrade_shift(entry["destination_service"], job, *args))
             if entry.get("settings_mode") == "runtime_export":
                 clone_options["snapshot_callback"] = lambda snapshot: exported_settings.update(export_runtime_settings(source_revision, snapshot))
             tables, references, local_receipts = clone_database(source, destination, target, directory, entry["expected_migration_heads"], **clone_options)
+            copier.local_receipts = local_receipts
             progress("copying_files_and_settings", name)
             if entry.get("settings_mode") == "runtime_export":
                 settings_source = exported_settings["settings"]
@@ -740,10 +794,6 @@ def build_snapshot(job, config, progress):
                 raise RefreshError("refresh_settings_source_invalid")
             if name == "order" and not {"FACILITY_MASTER_URI", "INGEST_POLICY_URI", "OCR_PIPELINE_STATE_URI"} <= set(settings_source):
                 raise RefreshError("refresh_order_settings_incomplete")
-            destination_bucket = client.bucket(entry["destination_bucket"])
-            copier = ObjectCopier(client, destination_bucket, "stg-replay/" + job["dataset"] + "/" + job["attempt"] + "/" + name,
-                                  entry["source_buckets"], entry["local_objects"], local_receipts,
-                                  source_environment={'TEMPLATE_BUCKET': source_environment.get('TEMPLATE_BUCKET')}, directory=directory)
             settings = {}
             with copier.objects.collecting(), copier.missing_at_source.collecting():
                 for key, setting in settings_source.items():
