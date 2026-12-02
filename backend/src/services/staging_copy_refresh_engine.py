@@ -233,9 +233,10 @@ def _references(value):
                     else:
                         yield from _references(content)
                 continue
-            if scratch.get("records") and key == "hakodate_ocr_evidence_records" and isinstance(item, list):
+            if scratch and key == "hakodate_ocr_evidence_records" and isinstance(item, list):
+                scratch_records = tuple(scratch[field] for field in ("records", "ocr_regions") if field in scratch)
                 for record in item:
-                    if isinstance(record, dict) and record.get("raw_payload_ref") == scratch["records"]:
+                    if isinstance(record, dict) and record.get("raw_payload_ref") in scratch_records:
                         for field, content in record.items():
                             if field != "raw_payload_ref":
                                 yield from _references(content)

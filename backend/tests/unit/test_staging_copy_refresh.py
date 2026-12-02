@@ -699,16 +699,18 @@ def test_copy_process_uses_cloud_task_deadline_only_in_dedicated_job(dedicated, 
 def test_legacy_canonical_scratch_is_not_an_original_and_raw_history_is_retained():
     from copy import deepcopy
     root = "/tmp/hakodate_canonical_ORDexample_234xyz/"
-    records, overlay = root + "records.json", root + "overlay.png"
+    records, overlay, regions = root + "records.json", root + "overlay.png", root + "ocr_regions.json"
     source_pdf = "gs://fixture-prod-raw/original.pdf?generation=4"
     durable_sheet = "gs://fixture-prod-raw/review.png?generation=5"
     payload = {
         "hakodate_canonical_pipeline": {"outputs": {
             "records": records, "overlay_png": overlay, "sheet_review_base": durable_sheet,
+            "ocr_regions": regions,
             "unclassified": root + "unclassified.json",
         }},
         "hakodate_ocr_evidence_records": [
             {"raw_payload_ref": records, "selected_pdf": source_pdf},
+            {"raw_payload_ref": regions},
             {"raw_payload_ref": root + "unmatched.json"},
         ],
         "selected_pdf_receipt": {"uri": source_pdf},
