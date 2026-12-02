@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import sqlite3
 import struct
@@ -158,14 +159,23 @@ def _pg_tool(name, major):
     return str(binary)
 
 
-def _run(command, *, config, port, readonly=False):
+def _run(command, *, config, port, readonly=False, stage):
     environment = {**os.environ, "PGPASSWORD": config["password"], "PGHOST": "127.0.0.1", "PGPORT": str(port), "PGUSER": config["user"]}
     environment.pop("PGOPTIONS", None)
     if readonly:
         environment["PGOPTIONS"] = "-c default_transaction_read_only=on"
-    result = subprocess.run(command, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=1200)
-    if result.returncode:
-        raise RefreshError("refresh_database_snapshot_command_failed")
+    with subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL, start_new_session=True) as process:
+        try:
+            status = process.wait(timeout=1200)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise RefreshError(f"refresh_database_{stage}_timeout") from None
+    if status:
+        raise RefreshError(f"refresh_database_{stage}_failed")
 
 
 def _references(value):
@@ -434,7 +444,8 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
         major = original.server_version // 10000
         dump_tool, restore_tool = _pg_tool("pg_dump", major), _pg_tool("pg_restore", major)
         _run([dump_tool, "--dbname=" + source["database"], "--format=custom", "--no-owner", "--no-privileges",
-              "--snapshot=" + exported_snapshot, "--file=" + str(dump)], config=source, port=source_port, readonly=True)
+              "--snapshot=" + exported_snapshot, "--file=" + str(dump)], config=source, port=source_port,
+             readonly=True, stage="dump")
         original.rollback()
     with _proxy(destination) as destination_port:
         admin = _connect(destination, destination_port, database="postgres", readonly=False)
@@ -449,9 +460,10 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
                 cursor.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(target)))
         finally:
             admin.close()
-        restore = [restore_tool, "--dbname=" + target, "--no-owner", "--no-privileges", "--single-transaction", "--exit-on-error"]
+        restore = [restore_tool, "--dbname=" + target, "--no-owner", "--no-privileges", "--exit-on-error"]
         if "0039" in original_heads:
-            _run([*restore, "--section=pre-data", str(dump)], config=destination, port=destination_port)
+            _run([*restore, "--single-transaction", "--section=pre-data", str(dump)],
+                 config=destination, port=destination_port, stage="restore_schema")
             # pg_restore clears search_path before COPY evaluates the generated column.
             with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
                 with restored.cursor() as cursor:
@@ -460,10 +472,13 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
                         "SET search_path TO pg_catalog, public, pg_temp"
                     )
                 restored.commit()
-            _run([*restore, "--section=data", "--section=post-data", str(dump)],
-                 config=destination, port=destination_port)
+            # Only a fresh, unpublished database can reach this point. A failed
+            # parallel restore cannot pass the fingerprint check or be published.
+            _run([*restore, "--jobs=2", "--section=data", "--section=post-data", str(dump)],
+                 config=destination, port=destination_port, stage="restore_data")
         else:
-            _run([*restore, str(dump)], config=destination, port=destination_port)
+            _run([*restore, "--single-transaction", str(dump)],
+                 config=destination, port=destination_port, stage="restore")
         with closing(_connect(destination, destination_port, database=target)) as copied:
             after, _ = fingerprints(copied, directory)
             if before != after or _heads(copied) != original_heads:
