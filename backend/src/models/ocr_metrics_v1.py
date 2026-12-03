@@ -4,14 +4,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
 
-PROGRESS_KEYS = frozenset({
-    "processing_stage", "result_state", "stage_updated_at", "progress_step",
-    "progress_total", "progress_label", "next_recovery_at", "auto_recovery_count",
-    "ocr_slot_wait_started_at", "ocr_slot_acquired_at", "ocr_slot_wait_seconds",
-    "awaiting_output_since", "ocr_started_at", "ocr_finished_at", "ocr_elapsed_seconds",
-    "elapsed_seconds", "run_started_at", "run_finished_at",
-})
-
+from src.ocr_display_sql import PROGRESS_KEYS
 
 def split_metrics(value):
     if not isinstance(value, dict):

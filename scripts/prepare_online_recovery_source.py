@@ -18,6 +18,7 @@ OVERLAYS = (
     'backend/src/maintenance/formal_migration_schema.py',
     'backend/src/maintenance/online_recovery_schema.py',
     'backend/src/models/ocr_display_projection_v2.py',
+    'backend/src/ocr_display_sql.py',
 )
 
 

@@ -74,6 +74,32 @@ def test_unlinked_migration_jobs_require_archive_identity_and_no_references(monk
         cohort._require_unlinked_ocr_jobs_are_unreferenced(cursor, [("workflow_ocr_deliveries", "job_id")], {"job"})
 
 
+def test_projection_restore_initializes_without_application_db():
+    import os
+    import subprocess
+    import sys
+
+    environment = {key: value for key, value in os.environ.items()
+                   if not key.startswith(("DB_", "DATABASE_", "ALEMBIC_DB", "PG"))}
+    environment.update(APP_ENV="stg", CLOUD_RUN_JOB="staging-copy-refresh-stg")
+    result = subprocess.run([sys.executable, "-c", """
+import sys
+from src.ocr_display_sql import projection_ddl
+from src.services.staging_copy_refresh_engine import _prepare_projection_restore
+class Cursor:
+    statements = []
+    def execute(self, statement, params=None):
+        self.statements.append(statement)
+    def fetchone(self):
+        return projection_ddl().split("$function$")[1], "original definition"
+cursor = Cursor()
+assert _prepare_projection_restore(cursor) == "original definition"
+assert projection_ddl(selective_restore=True) in cursor.statements
+assert "src.db" not in sys.modules
+"""], cwd=Path(__file__).resolve().parents[2], env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 @pytest.mark.parametrize('rows', [[], ['{}'], ['{"raw":"Ⅲ\\n\\t\\\\","empty":""}', '{"raw":null}']])
 def test_copy_stream_keeps_exact_json_bytes(rows, monkeypatch, tmp_path):
     payload = b'PGCOPY\n\xff\r\n\x00' + b'\x00' * 8

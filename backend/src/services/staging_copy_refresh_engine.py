@@ -166,7 +166,7 @@ def _record_timing(stage, started):
 
 
 def _prepare_projection_restore(cursor):
-    from src.models.ocr_display_projection_v2 import projection_ddl
+    from src.ocr_display_sql import projection_ddl
 
     function = "public.sawa_ocr_display_projection_v2(json, json)"
     set_path = f"ALTER FUNCTION {function} SET search_path TO pg_catalog, public, pg_temp"
