@@ -104,27 +104,61 @@ def _normalize_reflected_index_aliases(shape, dialect):
     return normalized
 
 
+_PG_CHECK_CAST_ALIASES = {
+    ("user_system_access", "ck_user_system_access_system_key"): (
+        "system_key", ("hospital", "shift", "school-lunch"),
+    ),
+    ("facility_template_versions", "ck_facility_template_versions_status"): (
+        "status", ("draft", "active", "archived", "invalid", "repair_blocked"),
+    ),
+    ("menu_editor_revision_column_ownership", "ck_menu_editor_revision_column_ownership_value"): (
+        "ownership", ("0030", "preexisting"),
+    ),
+}
+
+
 def _normalize_reflected_catalog_aliases(shape, dialect):
     normalized = _normalize_reflected_index_aliases(shape, dialect)
     if dialect != "postgresql" or "checks" not in normalized:
         return normalized
-    # pg_dump/restore can distribute an array cast over its elements. These
-    # exact spellings have the same three permitted values, including NULL.
-    reviewed = "system_key::text = ANY (ARRAY['hospital'::character varying, 'shift'::character varying, 'school-lunch'::character varying]::text[])"
-    restored = "system_key::text = ANY (ARRAY['hospital'::character varying::text, 'shift'::character varying::text, 'school-lunch'::character varying::text])"
-    reviewed_native = "CHECK (((system_key)::text = ANY ((ARRAY['hospital'::character varying, 'shift'::character varying, 'school-lunch'::character varying])::text[])))"
-    restored_native = "CHECK (((system_key)::text = ANY (ARRAY[('hospital'::character varying)::text, ('shift'::character varying)::text, ('school-lunch'::character varying)::text])))"
-    name = "ck_user_system_access_system_key"
-    normalized = dict(normalized)
-    normalized["checks"] = _ordered([
-        {**item, "sqltext": reviewed} if item.get("name") == name and item.get("sqltext") == restored else item
-        for item in normalized["checks"]])
-    normalized["native"] = _ordered([
-        {**item, "definition": reviewed_native}
-        if item.get("table_name") == "user_system_access" and item.get("constraint_name") == name
-        and item.get("definition") == restored_native else item
-        for item in normalized["native"]])
-    return normalized
+    # pg_restore redistributes these exact casts without changing allowed values.
+    checks = {}
+    native = {}
+    for (table, name), (column, values) in _PG_CHECK_CAST_ALIASES.items():
+        members = [f"'{value}'::character varying" for value in values]
+        literals = ", ".join(members)
+        casts = ", ".join(f"{member}::text" for member in members)
+        native_casts = ", ".join(f"({member})::text" for member in members)
+        checks[(name, f"{column}::text = ANY (ARRAY[{casts}])")] = (
+            f"{column}::text = ANY (ARRAY[{literals}]::text[])"
+        )
+        native[(table, name, f"CHECK ((({column})::text = ANY (ARRAY[{native_casts}])))")] = (
+            f"CHECK ((({column})::text = ANY ((ARRAY[{literals}])::text[])))"
+        )
+
+    def normalize_native(item):
+        key = (item.get("table_name"), item.get("constraint_name"), item.get("definition"))
+        if key in native:
+            return {**item, "definition": native[key]}
+        function = item.get("display_projection_function")
+        if item.get("table_name") == "ocr_jobs" and function and function.get("proname") == "sawa_ocr_display_projection_v2":
+            # Strip only the exact trusted restore search path, not other settings or SQL.
+            header, separator, body = function["definition"].partition("AS $function$\n")
+            restore_path = " SET search_path TO 'pg_catalog', 'public', 'pg_temp'\n"
+            if separator and header.endswith(restore_path):
+                return {**item, "display_projection_function": {
+                    **function, "definition": header.removesuffix(restore_path) + separator + body,
+                }}
+        return item
+
+    return {
+        **normalized,
+        "checks": _ordered([
+            {**item, "sqltext": checks.get((item.get("name"), item.get("sqltext")), item["sqltext"])}
+            for item in normalized["checks"]
+        ]),
+        "native": _ordered([normalize_native(item) for item in normalized["native"]]),
+    }
 
 
 def table_shapes(snapshot, dialect):

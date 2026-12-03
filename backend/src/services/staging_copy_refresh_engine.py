@@ -502,7 +502,7 @@ def _heads(connection):
         return [row[0] for row in cursor.fetchall()]
 
 
-def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None, exclude_may_cohort=False):
+def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None, exclude_may_cohort=False, verify_catalog=None):
     if not re.fullmatch(r"sawa_replay_[a-f0-9_]{1,40}", target) or target == destination["database"]:
         raise RefreshError("refresh_destination_not_isolated")
     if source["instance"].split(":")[0] != destination["instance"].split(":")[0]:
@@ -611,6 +611,16 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             if receipt is not None:
                 receipt.update(proof, source_tables=before, source_heads=original_heads, target_heads=sorted(expected_heads))
             before = after
+        if verify_catalog is not None:
+            from sqlalchemy import create_engine
+
+            verification = create_engine("postgresql+psycopg2://", hide_parameters=True,
+                creator=lambda: _connect(destination, destination_port, database=target))
+            try:
+                with verification.connect() as connection:
+                    verify_catalog(connection)
+            finally:
+                verification.dispose()
     dump.unlink()
     return before, references, local_receipts
 
@@ -800,6 +810,10 @@ def build_snapshot(job, config, progress):
             migration = {}
             exported_settings = {}
             clone_options = {"references_callback": copier.preflight}
+            if name == "order":
+                from src.maintenance.formal_migration_schema import require_formal_head
+
+                clone_options["verify_catalog"] = require_formal_head
             if entry.get("exclude_may_cohort"):
                 clone_options["exclude_may_cohort"] = True
             if "source_migration_heads" in entry:

@@ -161,7 +161,16 @@ def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_p
         with psycopg2.connect(**{**parsed, "dbname": database}) as conn:
             conn.set_session(readonly=True)
             before[database] = engine.fingerprints(conn, tmp_path)[0]
-    tables, refs, local_receipts = engine.clone_database(source, destination, "sawa_replay_abc123", tmp_path, ["refresh_fixture_head"])
+    verified = []
+
+    def verify_catalog(connection):
+        assert connection.exec_driver_sql("SHOW transaction_read_only").scalar_one() == "on"
+        assert connection.exec_driver_sql("SELECT count(*) FROM quantities").scalar_one() == 2
+        verified.append(connection.exec_driver_sql("SELECT current_database()").scalar_one())
+
+    tables, refs, local_receipts = engine.clone_database(source, destination, "sawa_replay_abc123", tmp_path,
+        ["refresh_fixture_head"], verify_catalog=verify_catalog)
+    assert verified == ["sawa_replay_abc123"]
     assert "auxiliary.preserved" in tables and "public.quantities" in tables
     # The disk-backed references must remain repeatable after cloning.
     for _ in range(2):
