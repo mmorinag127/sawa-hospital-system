@@ -93,6 +93,7 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
             ('{"job_id":1,"job_id":2,"selected_version_input":null,"workflow_attempt_id":"a"}', '{}'),
             ('{"selected_pdf_receipt":{"z":[1,3e-1]},"progress_label":"old"}', '{"progress_label":null}'),
             ('{"nonworkflow_execution":{"selected_version_input":null}}', '{}'),
+            (r'{"error_user_message":"\u4e0d\u660e","job_id":"\u0041","progress_label":"a\u0020b"}', '{}'),
         ])
         cursor.execute("""INSERT INTO ocr_jobs(metrics, progress_metrics)
                           VALUES (json_build_object('unused', repeat('x', 8*1024*1024), 'job_id', 'big'), '{}')""")
@@ -102,11 +103,12 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
     prepare = engine._prepare_projection_restore
 
     def capture(cursor):
-        definition = prepare(cursor)
-        definitions.append(definition)
+        prepare(cursor)
         cursor.execute("SELECT pg_get_functiondef('public.sawa_ocr_display_projection_v2(json,json)'::regprocedure)")
-        assert "json_to_record" in cursor.fetchone()[0]
-        return definition
+        definition = cursor.fetchone()[0]
+        assert "json_to_record" not in definition
+        assert "json_each(raw_metrics)" in definition
+        definitions.append(definition)
 
     monkeypatch.setattr(engine, "_prepare_projection_restore", capture)
     target = "sawa_replay_ac0039"

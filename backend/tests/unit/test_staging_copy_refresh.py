@@ -84,17 +84,15 @@ def test_projection_restore_initializes_without_application_db():
     environment.update(APP_ENV="stg", CLOUD_RUN_JOB="staging-copy-refresh-stg")
     result = subprocess.run([sys.executable, "-c", """
 import sys
-from src.ocr_display_sql import projection_ddl
 from src.services.staging_copy_refresh_engine import _prepare_projection_restore
 class Cursor:
     statements = []
     def execute(self, statement, params=None):
         self.statements.append(statement)
-    def fetchone(self):
-        return projection_ddl().split("$function$")[1], "original definition"
 cursor = Cursor()
-assert _prepare_projection_restore(cursor) == "original definition"
-assert projection_ddl(selective_restore=True) in cursor.statements
+_prepare_projection_restore(cursor)
+assert len(cursor.statements) == 1
+assert cursor.statements[0].endswith("SET search_path TO pg_catalog, public, pg_temp")
 assert "src.db" not in sys.modules
 """], cwd=Path(__file__).resolve().parents[2], env=environment, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

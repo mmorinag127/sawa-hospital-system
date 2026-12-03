@@ -81,7 +81,7 @@ $keys$;
 """ + projection_ddl()
 
 
-def projection_ddl(*, selective_restore=False):
+def projection_ddl():
     body = expression("postgresql", progress_keys=PROGRESS_KEYS)
     def keys(values):
         return "ARRAY[" + ",".join("'" + value + "'" for value in values) + "]::text[]"
@@ -91,23 +91,7 @@ def projection_ddl(*, selective_restore=False):
     fields = (*JOB_KEYS, "selected_version_input", "nonworkflow_execution")
     top_keys = keys(fields)
     metrics_source = f"json_each(raw_metrics) e WHERE e.key = ANY({top_keys})"
-    function_name = FUNCTION
-    if selective_restore:
-        # json_each materializes unused raw OCR JSON. Typed extraction retains
-        # the selected values as JSON without spelling or numeric conversion.
-        columns = ", ".join(f"{field} json" for field in fields)
-        values = ", ".join(
-            "COALESCE(r.selected_version_input, raw_metrics -> 'selected_version_input')"
-            if field == "selected_version_input" else f"r.{field}"
-            for field in fields
-        )
-        metrics_source = (
-            f"json_to_record(raw_metrics) AS r({columns}) "
-            f"CROSS JOIN LATERAL unnest({top_keys}, ARRAY[{values}]) AS e(key, value) "
-            "WHERE e.value IS NOT NULL"
-        )
-        function_name = f"public.{FUNCTION}"
-    return f"""CREATE OR REPLACE FUNCTION {function_name}(raw_metrics json, raw_progress json)
+    return f"""CREATE OR REPLACE FUNCTION {FUNCTION}(raw_metrics json, raw_progress json)
 RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $function$
 DECLARE
     metrics json;
