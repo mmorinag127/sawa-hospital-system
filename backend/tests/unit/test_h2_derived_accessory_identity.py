@@ -442,6 +442,22 @@ def test_monthly_import_review_surfaces_unregistered_garnish_without_polluting_n
     assert preview["issues"] == []
     assert preview["item_count"] == len(preview["items"])
 
+    components = {"source_name": "おろしｿｰｽ", "action": "create",
+                  "garnish_component_grams": {"daikon": 55, "ponzu": 6}}
+    menu_service.create_menu("2026-12", b"dummy", "menu.xlsx",
+                             require_menu_master_review=True, menu_master_resolutions=[components])
+    menu_service.create_menu("2026-12", b"dummy", "menu.xlsx", require_menu_master_review=True,
+                             menu_master_resolutions=[{**components, "garnish_component_grams": {"other": 65}}])
+    with session_scope() as session:
+        result = menu_service.resolve_garnish_amount_in_session(session, "おろしｿｰｽ")
+        assert (result["qty_per_serving"], result["unit_type"]) == (61, "g")
+
+
+@pytest.mark.parametrize("components", [{}, {"": 1}, {"valid": True}, {"valid": -1}, {"valid": float("nan")}])
+def test_garnish_component_grams_reject_invalid_values(components):
+    with pytest.raises(ValueError):
+        menu_service._sum_garnish_component_grams(components)
+
 
 def test_menu_rule_halfwidth_katakana_garnish_matches_fullwidth_pattern_end_to_end(
     isolated_formal_schema, monkeypatch, tmp_path

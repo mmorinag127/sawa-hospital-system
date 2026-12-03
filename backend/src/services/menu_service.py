@@ -6,6 +6,7 @@ import json
 import math
 import os
 from datetime import date, datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from difflib import SequenceMatcher
 import re
@@ -2548,10 +2549,29 @@ def _validate_import_resolution(value):
         if key in value and value[key] is not None and not isinstance(value[key], str):
             raise ValueError("saved resolution identity is unresolved")
     _validate_import_fields(value, editable=True)
+    if "garnish_component_grams" in value:
+        if action not in {"create", "update"} or any(key in value for key in ("qty_per_serving", "unit_type")):
+            raise ValueError("garnish component grams cannot be combined with another amount")
+        _sum_garnish_component_grams(value["garnish_component_grams"])
+        return
     if action == "create" and (not isinstance(value.get("unit_type"), str)
         or not value["unit_type"].strip() or "qty_per_serving" not in value
         or isinstance(value["qty_per_serving"], bool) or _coerce_float(value["qty_per_serving"]) is None):
         raise ValueError("saved create resolution fields are unresolved")
+
+
+def _sum_garnish_component_grams(components):
+    if not isinstance(components, dict) or not components:
+        raise ValueError("named garnish components in grams are required")
+    amounts = []
+    for name, raw in components.items():
+        if not isinstance(name, str) or not name.strip() or type(raw) not in (int, float) or not math.isfinite(raw) or raw <= 0:
+            raise ValueError("each garnish component needs a name and positive grams")
+        amounts.append(Decimal(str(raw)))
+    total = float(sum(amounts))
+    if not math.isfinite(total):
+        raise ValueError("garnish component total is not finite")
+    return total
 
 
 def _validate_import_review_nested(review):
@@ -2987,6 +3007,14 @@ def create_menu(
                 except ValueError:
                     already_resolved = None
                 if explicit_res is not None:
+                    if "garnish_component_grams" in explicit_res:
+                        if already_resolved is not None:
+                            continue
+                        explicit_res = {
+                            **explicit_res,
+                            "unit_type": "g",
+                            "qty_per_serving": _sum_garnish_component_grams(explicit_res["garnish_component_grams"]),
+                        }
                     garnish_plan = _build_upload_menu_master_plan(
                         session,
                         garnish_name,
