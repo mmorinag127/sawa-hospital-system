@@ -54,6 +54,26 @@ def test_missing_legacy_menu_archive_requires_exact_audit_and_staging_replay(mon
             assert not menu_service._replay_menu_archive_missing(upload_id, metadata)
 
 
+def test_unlinked_migration_jobs_require_archive_identity_and_no_references(monkeypatch):
+    import hashlib
+    from src.services import staging_copy_may_cohort as cohort
+
+    cursor = SimpleNamespace(execute=lambda *args: None)
+    rows = [("job", "gs://stg/input/one", "gs://stg/output/one", "done")]
+    digest = hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+    monkeypatch.setitem(cohort._ARCHIVE_IDENTITIES, "unlinked_ocr_jobs", (1, digest))
+    cursor.fetchall = lambda: rows
+    assert cohort._read_unlinked_ocr_jobs(cursor) == {"job"}
+    rows[0] = (*rows[0][:3], "failed")
+    with pytest.raises(ValueError, match="refresh_may_cohort_identity_changed:unlinked_ocr_jobs"):
+        cohort._read_unlinked_ocr_jobs(cursor)
+    cursor.fetchone = lambda: (False,)
+    cohort._require_unlinked_ocr_jobs_are_unreferenced(cursor, [("workflow_ocr_deliveries", "job_id")], {"job"})
+    cursor.fetchone = lambda: (True,)
+    with pytest.raises(ValueError, match="unlinked_job_referenced:workflow_ocr_deliveries"):
+        cohort._require_unlinked_ocr_jobs_are_unreferenced(cursor, [("workflow_ocr_deliveries", "job_id")], {"job"})
+
+
 @pytest.mark.parametrize('rows', [[], ['{}'], ['{"raw":"Ⅲ\\n\\t\\\\","empty":""}', '{"raw":null}']])
 def test_copy_stream_keeps_exact_json_bytes(rows, monkeypatch, tmp_path):
     payload = b'PGCOPY\n\xff\r\n\x00' + b'\x00' * 8
