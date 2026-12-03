@@ -92,10 +92,12 @@ def source_configuration():
             required = {"source_service", "destination_service", "settings_keys", "expected_migration_heads", "source_buckets", "local_objects", "destination_bucket"}
             if name == "order":
                 required.add("producer_service")
-            if (not required <= set(entry) or set(entry) - required - {"source_migration_heads", "settings_mode"} or not isinstance(entry["expected_migration_heads"], list)
+            if (not required <= set(entry) or set(entry) - required - {"source_migration_heads", "settings_mode", "exclude_may_cohort"} or not isinstance(entry["expected_migration_heads"], list)
                     or not entry["expected_migration_heads"] or not isinstance(entry["source_buckets"], list)
                     or not entry["source_buckets"]
                     or any(not isinstance(head, str) or not re.fullmatch(r"[A-Za-z0-9_]+", head) for head in entry["expected_migration_heads"])):
+                raise ValueError()
+            if "exclude_may_cohort" in entry and (name != "order" or entry["exclude_may_cohort"] is not True):
                 raise ValueError()
             if "settings_mode" in entry and (name != "order" or entry["settings_mode"] != "runtime_export"
                     or entry["source_service"] != "projects/sawahospitalsystem/locations/asia-northeast2/services/worker-prod"):

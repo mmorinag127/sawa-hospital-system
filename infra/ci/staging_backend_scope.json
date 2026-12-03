@@ -95,6 +95,7 @@
     "backend/src/api/worker.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_copy_refresh_service.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_copy_refresh_engine.py": ["scaling-storage-and-history"],
+    "backend/src/services/staging_copy_may_cohort.py": ["scaling-storage-and-history"],
     "backend/src/models/ocr_display_projection_v2.py": ["scaling-storage-and-history", "page-read-results-and-response-ownership"],
     "backend/src/staging_copy_job.py": ["scaling-storage-and-history"],
     "backend/src/staging_data.py": ["scaling-storage-and-history"],

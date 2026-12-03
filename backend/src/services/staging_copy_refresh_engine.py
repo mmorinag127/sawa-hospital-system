@@ -285,11 +285,12 @@ def _collect_local_receipts(value, receipts):
             _collect_local_receipts(item, receipts)
 
 
-def _copy_raw_rows(connection, schema, table, path):
+def _copy_raw_rows(connection, schema, table, path, exclude=None):
     """Stream exact row JSON without one database round trip per row."""
     try:
         with path.open('wb') as output, connection.cursor() as cursor:
-            statement = sql.SQL('COPY (SELECT row_to_json(t)::text FROM {} t) TO STDOUT WITH (FORMAT binary)').format(sql.Identifier(schema, table))
+            where = sql.SQL(" WHERE NOT ({})").format(exclude) if exclude is not None else sql.SQL("")
+            statement = sql.SQL('COPY (SELECT row_to_json(t)::text FROM {} t{}) TO STDOUT WITH (FORMAT binary)').format(sql.Identifier(schema, table), where)
             cursor.copy_expert(statement.as_string(connection), output)
         with path.open('rb') as source:
             def read_exact(length):
@@ -419,7 +420,7 @@ class _SortedReferences:
                 yield bytes.fromhex(line.rstrip("\n")).decode("utf-8", "surrogatepass")
 
 
-def fingerprints(connection, directory, local_receipts=None, *, collect_references=True):
+def fingerprints(connection, directory, local_receipts=None, *, collect_references=True, exclusions=None):
     started = time.monotonic()
     if not collect_references:
         if local_receipts is not None:
@@ -434,7 +435,7 @@ def fingerprints(connection, directory, local_receipts=None, *, collect_referenc
         try:
             collecting = local_receipts.collecting() if isinstance(local_receipts, _SnapshotMap) else nullcontext()
             with collecting:
-                result = _fingerprints(connection, directory, references, local_receipts)
+                result = _fingerprints(connection, directory, references, local_receipts, exclusions)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -448,7 +449,7 @@ def fingerprints(connection, directory, local_receipts=None, *, collect_referenc
     return result, _SortedReferences(path)
 
 
-def _fingerprints(connection, directory, references, local_receipts):
+def _fingerprints(connection, directory, references, local_receipts, exclusions=None):
     """Full raw rows sorted on disk: bounded memory even for large OCR JSON."""
     result = {}
     with connection.cursor() as cursor:
@@ -461,7 +462,10 @@ def _fingerprints(connection, directory, references, local_receipts):
         raw_path = directory / (str(index) + ".rows")
         count = 0
         with raw_path.open("w", encoding="utf-8", newline="\n") as output:
-            for row in _copy_raw_rows(connection, schema, table, directory / (str(index) + '.copy')):
+            excluded = (exclusions or {}).get((schema, table))
+            args = (connection, schema, table, directory / (str(index) + '.copy'))
+            stream = _copy_raw_rows(*args) if excluded is None else _copy_raw_rows(*args, exclude=excluded)
+            for row in stream:
                 output.write(row + "\n")
                 if references is not None:
                     decoded = json.loads(row)
@@ -491,12 +495,16 @@ def _heads(connection):
         return [row[0] for row in cursor.fetchall()]
 
 
-def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None):
+def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None, exclude_may_cohort=False):
     if not re.fullmatch(r"sawa_replay_[a-f0-9_]{1,40}", target) or target == destination["database"]:
         raise RefreshError("refresh_destination_not_isolated")
     if source["instance"].split(":")[0] != destination["instance"].split(":")[0]:
         raise RefreshError("refresh_database_project_mismatch")
     original_heads = sorted(expected_heads if source_heads is None else source_heads)
+    if exclude_may_cohort and (original_heads != ["0039"]
+            or source["instance"] != "sawahospitalsystem:asia-northeast2:orders-prod"
+            or destination["instance"] != "sawahospitalsystem:asia-northeast2:orders-stg"):
+        raise RefreshError("refresh_may_cohort_copy_scope_invalid")
     if original_heads != sorted(expected_heads) and upgrade is None:
         raise RefreshError("refresh_copy_upgrade_required")
     dump = directory / "snapshot.dump"
@@ -508,7 +516,11 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             cursor.execute("SELECT pg_export_snapshot()")
             exported_snapshot = cursor.fetchone()[0]
         local_receipts = _SnapshotMap(directory)
-        before, references = fingerprints(original, directory, local_receipts)
+        exclusions = None
+        if exclude_may_cohort:
+            from src.services.staging_copy_may_cohort import read_exclusion_predicates
+            exclusions = read_exclusion_predicates(original)
+        before, references = fingerprints(original, directory, local_receipts, exclusions=exclusions)
         if references_callback is not None:
             references_callback(references)
         if snapshot_callback is not None:
@@ -545,8 +557,16 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
                 restored.commit()
             # Only a fresh, unpublished database can reach this point. A failed
             # parallel restore cannot pass the fingerprint check or be published.
-            _run([*restore, "--jobs=2", "--section=data", "--section=post-data", str(dump)],
-                 config=destination, port=destination_port, stage="restore_data")
+            sections = ["--section=data"] if exclusions else ["--section=data", "--section=post-data"]
+            _run([*restore, "--jobs=2", *sections, str(dump)], config=destination, port=destination_port, stage="restore_data")
+            if exclusions:
+                with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
+                    with restored.cursor() as cursor:
+                        for (schema, table), predicate in exclusions.items():
+                            cursor.execute(sql.SQL("DELETE FROM {} WHERE {}").format(sql.Identifier(schema, table), predicate))
+                    restored.commit()
+                _run([*restore, "--jobs=2", "--section=post-data", str(dump)],
+                     config=destination, port=destination_port, stage="restore_constraints")
             if projection_definition:
                 with closing(_connect(destination, destination_port, database=target, readonly=False)) as restored:
                     with restored.cursor() as cursor:
@@ -775,6 +795,8 @@ def build_snapshot(job, config, progress):
             migration = {}
             exported_settings = {}
             clone_options = {"references_callback": copier.preflight}
+            if entry.get("exclude_may_cohort"):
+                clone_options["exclude_may_cohort"] = True
             if "source_migration_heads" in entry:
                 from src.services.staging_copy_migration import upgrade_hospital, upgrade_shift
                 clone_options.update(source_heads=entry["source_migration_heads"], receipt=migration,

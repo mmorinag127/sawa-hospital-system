@@ -121,6 +121,26 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
         cursor.execute("SELECT pg_get_functiondef('public.sawa_ocr_display_projection_v2(json,json)'::regprocedure)")
         assert cursor.fetchone()[0] == definitions[0]
 
+    from src.services import staging_copy_may_cohort
+    def fixture_exclusions(connection):
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW transaction_read_only")
+            assert cursor.fetchone() == ("on",)
+        return {("public", "quantities"): sql.SQL("value = '--'")}
+    monkeypatch.setattr(staging_copy_may_cohort, "read_exclusion_predicates", fixture_exclusions)
+    scoped_source = dict(source, instance="sawahospitalsystem:asia-northeast2:orders-prod")
+    scoped_destination = dict(destination, instance="sawahospitalsystem:asia-northeast2:orders-stg")
+    scoped_target = "sawa_replay_ac0040"
+    tables, _, _ = engine.clone_database(scoped_source, scoped_destination, scoped_target, tmp_path,
+                                        ["0039"], exclude_may_cohort=True)
+    assert tables["public.quantities"]["rows"] == 1
+    with psycopg2.connect(**{**parsed, "dbname": scoped_target}) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT value FROM quantity_view")
+        assert cursor.fetchall() == [("",)]
+    with psycopg2.connect(**{**parsed, "dbname": source["database"]}) as conn, conn.cursor() as cursor:
+        cursor.execute("SELECT value FROM quantity_view ORDER BY value COLLATE \"C\"")
+        assert cursor.fetchall() == [("",), ("--",)]
+
 
 def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_previous_copy(native, tmp_path, monkeypatch):
     source, destination, parsed = native
