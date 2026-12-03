@@ -449,6 +449,23 @@ def fingerprints(connection, directory, local_receipts=None, *, collect_referenc
     return result, _SortedReferences(path)
 
 
+def _copy_reference_row(schema, table, row):
+    if (schema, table) == ("public", "audit_logs"):
+        metadata = row.get("metadata")
+        if isinstance(metadata, dict):
+            reference = metadata.get("output_ref")
+            if (row.get("action") == "ocr_job_started" and isinstance(reference, str)
+                    and reference.startswith("gs://sawahospitalsystem-stg-raw/output/")):
+                # The start event records a destination, not a completed OCR artifact.
+                return {**row, "metadata": {k: v for k, v in metadata.items() if k != "output_ref"}}
+            if row.get("action") == "menu_upload":
+                from src.services.staging_legacy_menu_archive import missing_legacy_menu_archive
+
+                if missing_legacy_menu_archive(row.get("id"), metadata):
+                    return {**row, "metadata": {k: v for k, v in metadata.items() if k != "file_uri"}}
+    return row
+
+
 def _fingerprints(connection, directory, references, local_receipts, exclusions=None):
     """Full raw rows sorted on disk: bounded memory even for large OCR JSON."""
     result = {}
@@ -469,7 +486,7 @@ def _fingerprints(connection, directory, references, local_receipts, exclusions=
                 output.write(row + "\n")
                 if references is not None:
                     decoded = json.loads(row)
-                    for reference in _references(decoded):
+                    for reference in _references(_copy_reference_row(schema, table, decoded)):
                         # Hex preserves string ordering without newline/NUL delimiter ambiguity.
                         references.write(reference.encode("utf-8", "surrogatepass").hex() + "\n")
                     if local_receipts is not None:

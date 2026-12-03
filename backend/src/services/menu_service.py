@@ -49,6 +49,8 @@ from src.services.menu_vocabulary import (
 )
 from src.services.menu_name_normalization import _MENU_TRANSLATION, _normalize_menu_name
 from src.services.storage_service import load_bytes_from_uri
+from src import staging_data
+from src.services.staging_legacy_menu_archive import missing_legacy_menu_archive
 
 
 def parse_menu_date(value: object) -> date | None:
@@ -3219,6 +3221,7 @@ def list_menu_uploads(month_id: str, *, before_id=None) -> dict:
         for log in logs[:25]:
             metadata = dict(log.metadata_json or {})
             file_uri = str(metadata.get("file_uri") or "").strip()
+            archive_missing = _replay_menu_archive_missing(log.id, metadata)
             entry = {
                 "id": log.id,
                 "month_id": month_id,
@@ -3228,10 +3231,10 @@ def list_menu_uploads(month_id: str, *, before_id=None) -> dict:
                 "item_count": metadata.get("item_count"),
                 "replaced": bool(metadata.get("replaced")),
                 "actor": log.actor,
-                "download_available": bool(file_uri),
+                "download_available": bool(file_uri) and not archive_missing,
                 "scope_override": metadata.get("scope_override"),
             }
-            archive_error = metadata.get("archive_error")
+            archive_error = "legacy_archive_missing" if archive_missing else metadata.get("archive_error")
             if archive_error:
                 entry["archive_error"] = archive_error
             items.append(entry)
@@ -3279,6 +3282,11 @@ def _latest_unscoped_uploads(session, month_ids):
     return {row.target: row for row in session.execute(select(ranked).where(ranked.c.rank == 1))}
 
 
+def _replay_menu_archive_missing(upload_id, metadata):
+    return (staging_data.staging_runtime() and staging_data.current_dataset() != "test"
+            and missing_legacy_menu_archive(upload_id, metadata))
+
+
 def get_menu_upload_download(month_id: str, upload_id: str) -> dict | None:
     ensure_menu_schema()
     with session_scope() as session:
@@ -3293,7 +3301,7 @@ def get_menu_upload_download(month_id: str, upload_id: str) -> dict | None:
             return None
         metadata = dict(log.metadata_json or {})
         file_uri = str(metadata.get("file_uri") or "").strip()
-        if not file_uri:
+        if not file_uri or _replay_menu_archive_missing(upload_id, metadata):
             return {
                 "filename": metadata.get("filename") or "monthly-menu.xlsx",
                 "media_type": "application/octet-stream",

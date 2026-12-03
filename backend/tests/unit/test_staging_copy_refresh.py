@@ -14,9 +14,44 @@ from src import staging_data as data
 from src.services import staging_copy_refresh_service as service
 from src.services import staging_copy_refresh_engine as engine
 
+
+def test_legacy_ocr_start_destination_is_not_a_required_copy_reference():
+    old = "gs://sawahospitalsystem-stg-raw/output/old.json"
+    other = "gs://fixture-prod/output/actual.json"
+    row = {"action": "ocr_job_started", "metadata": {"output_ref": old, "other": other}}
+    project = engine._copy_reference_row
+    assert list(engine._references(project("public", "audit_logs", row))) == [other]
+    assert row["metadata"]["output_ref"] == old
+    assert old in engine._references(project("public", "order_documents", row))
+    assert old in engine._references(project("public", "audit_logs", {**row, "action": "menu_upload"}))
+    current = {**row, "metadata": {"output_ref": other}}
+    assert list(engine._references(project("public", "audit_logs", current))) == [other]
+
 OLD = "replay-original"
 RID = "a" * 32
 DIGEST = "b" * 64
+
+
+def test_missing_legacy_menu_archive_requires_exact_audit_and_staging_replay(monkeypatch):
+    from src.services import menu_service
+    from src.services.staging_legacy_menu_archive import _MISSING
+
+    for upload_id, (uri, digest) in _MISSING.items():
+        metadata = {"file_uri": uri, "content_sha256": digest}
+        row = {"id": upload_id, "action": "menu_upload", "metadata": metadata}
+        assert not list(engine._references(engine._copy_reference_row("public", "audit_logs", row)))
+        assert uri in engine._references(engine._copy_reference_row("public", "order_documents", row))
+        assert uri in engine._references(engine._copy_reference_row("public", "audit_logs", {**row, "id": "new"}))
+        assert row["metadata"]["file_uri"] == uri
+        monkeypatch.setenv("K_SERVICE", "worker-stg")
+        monkeypatch.setenv("APP_ENV", "stg")
+        assert not menu_service._replay_menu_archive_missing(upload_id, metadata)
+        with monkeypatch.context() as selected:
+            selected.setattr(data, "current_dataset", lambda: OLD)
+            assert menu_service._replay_menu_archive_missing(upload_id, metadata)
+            assert not menu_service._replay_menu_archive_missing(upload_id, {**metadata, "content_sha256": "changed"})
+            monkeypatch.setenv("K_SERVICE", "worker-prod")
+            assert not menu_service._replay_menu_archive_missing(upload_id, metadata)
 
 
 @pytest.mark.parametrize('rows', [[], ['{}'], ['{"raw":"Ⅲ\\n\\t\\\\","empty":""}', '{"raw":null}']])

@@ -1611,7 +1611,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
     { id: "scope", label: "適用先", render: (upload) => formatScopeLabel(upload.scope_override) },
     { id: "count", label: "件数", align: "right", render: (upload) => upload.item_count ?? "-" },
     { id: "kind", label: "更新種別", render: (upload) => upload.replaced ? "置換" : "新規" },
-    { id: "download", label: "", render: (upload) => upload.download_available ? <Button className="btn" type="button" onClick={() => handleDownloadUpload(upload)} disabled={downloadingUploadId === upload.id}>{downloadingUploadId === upload.id ? "取得中..." : "ダウンロード"}</Button> : <span className="history-note">{upload.archive_error ? "保存失敗" : "履歴のみ"}</span> },
+    { id: "download", label: "", render: (upload) => upload.download_available ? <Button className="btn" type="button" onClick={() => handleDownloadUpload(upload)} disabled={downloadingUploadId === upload.id}>{downloadingUploadId === upload.id ? "取得中..." : "ダウンロード"}</Button> : <span className="history-note">{upload.archive_error === "legacy_archive_missing" ? "原本なし" : upload.archive_error ? "保存失敗" : "履歴のみ"}</span> },
   ];
   const masterCheckColumns: readonly TableColumn<MenuMasterReviewIssue>[] = [
     { id: "name", label: "献立名", render: (issue) => getReviewSourceName(issue) },
