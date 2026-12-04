@@ -11,6 +11,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import production_online_release as release
+import prod_image_protection as protection
 import prepare_online_recovery_source as recovery
 import production_deploy_supplement as supplement
 import local_hospital_test_runner as runner
@@ -86,6 +87,47 @@ def test_online_workflow_preserves_approval_and_never_calls_maintenance():
     assert 'online_projection_only=True' in source
     assert 'backup_id' in source and 'rollback_failures' in source
     assert 'downgrade' not in source
+    online_rollout = next(step["run"] for step in online["steps"]
+                          if step.get("name") == "Verify and roll out without maintenance")
+    assert online_rollout.index("prod_image_protection.py --serving") < online_rollout.index("production_online_release.py")
+    normal = [step.get("name") for step in jobs["production-approval"]["steps"]]
+    assert normal.index("Protect production rollback and rollout images") < normal.index(
+        "Preserve original hospital and enter maintenance before feature rollout")
+
+
+def test_production_images_are_verified_before_tags_are_added(monkeypatch):
+    image = "registry/backend@sha256:" + "a" * 64
+    tag = "registry/backend:prod-release-protected-" + "a" * 64
+    policy = {"cleanupPolicies": {"keep-explicit-prod-release": {
+        "action": "KEEP", "condition": {"tagState": "TAGGED", "tagPrefixes": ["prod-release-protected-"]},
+    }}}
+    monkeypatch.setattr(protection, "cloud", lambda *args: policy)
+    mutation = Mock()
+    monkeypatch.setattr(protection.subprocess, "run", mutation)
+
+    def resolve(value):
+        if value == "missing":
+            raise RuntimeError("manifest missing")
+        assert value in {image, tag}
+        return image
+
+    monkeypatch.setattr(protection, "resolve_image_digest", resolve)
+    with pytest.raises(RuntimeError, match="manifest missing"):
+        protection.protect_images([image, "missing"])
+    mutation.assert_not_called()
+    protection.protect_images([image, image])
+    mutation.assert_called_once_with(
+        ["gcloud", "artifacts", "docker", "tags", "add", image, tag,
+         "--project=sawahospitalsystem", "--quiet"], check=True)
+    monkeypatch.setattr(protection, "resolve_image_digest",
+                        lambda value: image if value == image else image[:-1] + "b")
+    with pytest.raises(RuntimeError, match="tag mismatch"):
+        protection.protect_images([image])
+    policy["cleanupPolicies"].clear()
+    mutation.reset_mock()
+    with pytest.raises(RuntimeError, match="retention policy"):
+        protection.protect_images([image])
+    mutation.assert_not_called()
 
 
 def test_signed_version6_base_is_fully_validated_not_supplement_chained(monkeypatch):

@@ -463,6 +463,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          uv run --project backend --extra dev --frozen python scripts/prod_image_protection.py --serving \
+            "$ONLINE_BACKEND_IMAGE" "$ONLINE_FRONTEND_IMAGE" "$ONLINE_AGENT_IMAGE" "$ONLINE_RECOVERY_IMAGE"
           curl -fsSL -o "$RUNNER_TEMP/online-proxy" \
             "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v${CLOUD_SQL_PROXY_VERSION}/cloud-sql-proxy.linux.amd64"
           echo "${CLOUD_SQL_PROXY_SHA256}  $RUNNER_TEMP/online-proxy" | sha256sum -c -
@@ -671,6 +673,17 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_PROD }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_PROD }}
       - uses: google-github-actions/setup-gcloud@v3
+      - name: Protect production rollback and rollout images
+        if: ${{ !inputs.maintenance_resume_run && !inputs.migrated_continuation }}
+        env:
+          BACKEND_IMAGE: ${{ needs.build-backend.outputs.image }}
+          FRONTEND_IMAGE: ${{ needs.build-frontend.outputs.image }}
+          AGENT_IMAGE: ${{ needs.build-agent.outputs.image }}
+          PRODUCER_IMAGE: ${{ needs.build-backend.outputs.producer_image }}
+          MAINTENANCE_IMAGE: ${{ needs.build-frontend.outputs.maintenance_image }}
+        run: |
+          uv run --project backend --extra dev --frozen python scripts/prod_image_protection.py --serving \
+            "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "$AGENT_IMAGE" "$PRODUCER_IMAGE" "$MAINTENANCE_IMAGE"
       - name: Preserve original hospital and enter maintenance before feature rollout
         env:
           GH_TOKEN: ${{ github.token }}
