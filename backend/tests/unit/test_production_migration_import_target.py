@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
 from run_prod_schema_adoption import migration_import_target
@@ -20,8 +21,8 @@ def test_import_target_uses_verified_connection_and_restores_environment(monkeyp
         with engine.connect() as connection:
             try:
                 with migration_import_target(connection):
-                    assert explicit_database_uri() == 'sqlite:///:memory:'
-                    assert explicit_database_uri(migration=True) == 'sqlite:///:memory:'
+                    assert make_url(explicit_database_uri()) == connection.engine.url
+                    assert make_url(explicit_database_uri(migration=True)) == connection.engine.url
                     assert 'DB_HOST' not in os.environ
                     if failure:
                         raise RuntimeError('injected migration failure')

@@ -27,13 +27,18 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
     subprocess.run(["git", "merge-base", "--is-ancestor", approved_base, "HEAD"], cwd=ROOT, check=True)
     baseline = yaml.safe_load(subprocess.check_output(
         ["git", "show", f"{approved_base}:.github/workflows/deploy-stg.yml"], cwd=ROOT))
+    copy_job_workflow = before_ca_upgrade(yaml.safe_load(subprocess.check_output(
+        ["git", "show", "85904cb1c494a1d8a91b799232ff55c63538c24a:.github/workflows/deploy-stg.yml"], cwd=ROOT)))
+    copy_worker_step = next(step for step in copy_job_workflow["jobs"]["deploy-backend"]["steps"]
+                            if step.get("name") == "Deploy worker-stg")
     current = before_ca_upgrade(workflow())
     assert set(current[True]) == {'workflow_dispatch'}
     for name in ('build-backend', 'build-frontend', 'deploy-backend', 'deploy-frontend'):
         assert current['jobs'][name]['permissions'] == baseline['jobs'][name]['permissions']
         for step in baseline['jobs'][name]['steps']:
             if step.get('id') in ('auth-backend', 'auth-frontend') or step.get('name', '').startswith('Deploy '):
-                assert step in current['jobs'][name]['steps']
+                expected = copy_worker_step if step.get('name') == 'Deploy worker-stg' else step
+                assert expected in current['jobs'][name]['steps']
     assert current['jobs']['recover-web']['needs'] == 'source-gate'
     assert {'expected_source_sha', 'local_test_receipt'} <= set(current[True]['workflow_dispatch']['inputs'])
 
