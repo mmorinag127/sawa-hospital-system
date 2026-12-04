@@ -5,9 +5,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from contextlib import closing
 import subprocess
 import sys
 import time
+import psycopg2
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "backend"), str(ROOT / "backend/tests/integration")]
@@ -16,6 +18,7 @@ from live_schema_adoption_support import owned_postgres, target
 from run_stg_schema_adoption import upgrade_connection
 from hospital_snapshot_fingerprints import fingerprints
 from src import staging_copy_schema as preservation
+from src.services.staging_copy_refresh_engine import _prepare_projection_restore
 from hospital_production_preflight import migration_source_digest
 from local_receipt_signing import sign
 
@@ -35,12 +38,23 @@ def restore_owned(directory, dump):
     env = {key: value for key, value in os.environ.items() if not key.startswith("PG")}
     env.update(PGHOST=str(directory / "socket"), PGPORT="55495",
                PGUSER="adoption_test", PGDATABASE="postgres")
+    command = [str(Path(os.environ["OWNED_POSTGRES_PG_BIN"]) / "pg_restore"),
+               "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl",
+               "--dbname=postgres"]
     with (directory / "restore.log").open("w") as log:
-        subprocess.run([
-            str(Path(os.environ["OWNED_POSTGRES_PG_BIN"]) / "pg_restore"),
-            "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl",
-            "--dbname=postgres", str(dump),
-        ], env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+        def restore(section):
+            subprocess.run([*command, "--section=" + section, str(dump)], env=env,
+                           stdout=log, stderr=subprocess.STDOUT, check=True)
+
+        restore("pre-data")
+        with closing(psycopg2.connect(host=env["PGHOST"], port=env["PGPORT"],
+                                     user=env["PGUSER"], dbname=env["PGDATABASE"])) as db:
+            with db, db.cursor() as cursor:
+                cursor.execute("SELECT to_regprocedure('public.sawa_ocr_display_projection_v2(json,json)')")
+                if cursor.fetchone()[0] is not None:
+                    _prepare_projection_restore(cursor)
+        restore("data")
+        restore("post-data")
     return env
 
 
