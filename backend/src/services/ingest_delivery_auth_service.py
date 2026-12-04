@@ -48,7 +48,11 @@ def verified_delivery_claims(authorization, audience):
         # authentication failures; transport/configuration/unknown failures are not.
         invalid = type(exc) in {ValueError, auth_exceptions.GoogleAuthError} or isinstance(
             exc, (auth_exceptions.MalformedError, auth_exceptions.InvalidValue))
-        if isinstance(exc, TypeError):
+        # New google-auth versions wrap verifier TypeError in InvalidValue.
+        if isinstance(exc, TypeError) or (
+            isinstance(exc, auth_exceptions.InvalidValue) and isinstance(exc.__cause__, TypeError)
+        ):
+            invalid = False
             try:
                 # Unverified metadata can prove a malformed header, never an identity.
                 header = jwt.decode_header(authorization[7:].strip())
