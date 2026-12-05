@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from hospital_production_preflight import cloud, require_rollback_compatibility
+from hospital_production_preflight import cloud, require_rollback_compatibility, revision_images
 from hospital_release_context import PROJECT, REGION, require_context
 
 
@@ -35,6 +35,7 @@ def main():
     meta = rev["metadata"]
     if (meta["uid"] != target["uid"] or meta.get("deletionTimestamp")
             or meta["labels"]["serving.knative.dev/service"] != service
+            or revision_images(rev) != target["images"]
             or not any(c["type"] == "Ready" and c["status"] == "True" for c in rev["status"]["conditions"])):
         raise RuntimeError("recorded rollback revision not available")
     # This release-controlled result must come from the old runtime against the

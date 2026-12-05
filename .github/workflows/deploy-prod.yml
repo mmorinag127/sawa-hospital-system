@@ -26,6 +26,9 @@ on:
         description: "Enter DEPLOY_PRODUCTION"
         required: true
         type: string
+      verify_rebuilt_candidate:
+        description: "Signed rebuilt candidate receipt JSON; verification only, no rollout or restore"
+        type: string
       maintenance_resume_run:
         description: "Explicit failed pre-migration maintenance run to continue; preserve original evidence"
         required: false
@@ -156,11 +159,18 @@ jobs:
           ROLLBACK_RUN: ${{ inputs.rollback_run }}
           MAINTENANCE_RESUME_RUN: ${{ inputs.maintenance_resume_run }}
           MIGRATED_CONTINUATION: ${{ inputs.migrated_continuation }}
+          VERIFY_REBUILT_CANDIDATE: ${{ inputs.verify_rebuilt_candidate != '' }}
+          RECOVERY_RUN: ${{ inputs.recovery_run }}
+          DATABASE_RECOVERY_CONFIRMATION: ${{ inputs.database_recovery_confirmation }}
         run: |
           set -euo pipefail
           test "$EVENT_NAME" = "workflow_dispatch"
           test "$ACTOR" = "$OWNER"
           test "$PRODUCTION_CONFIRMATION" = "DEPLOY_PRODUCTION"
+          if [[ "$VERIFY_REBUILT_CANDIDATE" == true ]]; then
+            test "$ONLINE_RELEASE" = false
+            test -z "$ROLLBACK_RUN$MAINTENANCE_RESUME_RUN$MIGRATED_CONTINUATION$RECOVERY_RUN$DATABASE_RECOVERY_CONFIRMATION"
+          fi
           if [[ "$ONLINE_RELEASE" == true ]]; then
             test -n "$ONLINE_EXPECTED_LIVE"
             test -z "$ROLLBACK_RUN$MAINTENANCE_RESUME_RUN$MIGRATED_CONTINUATION"
@@ -209,8 +219,55 @@ jobs:
             --expected-source-sha "$EXPECTED_SOURCE_SHA" \
             --expected-definition-sha256 "$(sha256sum scripts/local_hospital_test_manifest.json | awk '{print $1}')"
 
+  verify-rebuilt-candidate:
+    if: inputs.verify_rebuilt_candidate != ''
+    needs: source-gate
+    environment: production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Update TLS trust stores
+        shell: bash
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID" = ubuntu
+          case "$VERSION_ID" in
+            22.04|24.04|26.04|26.10) minimum="20260816ubuntu0.${VERSION_ID}.1" ;;
+            *) echo "Unsupported Ubuntu CA baseline" >&2; exit 1 ;;
+          esac
+          sudo apt-get update
+          sudo apt-get install --only-upgrade -y ca-certificates
+          actual="$(dpkg-query -W -f='${Version}' ca-certificates)"
+          dpkg --compare-versions "$actual" ge "$minimum"
+          printf 'ca-certificates=%s\n' "$actual"
+          printf '%s\n' 'SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt' \
+            'SSL_CERT_DIR=/etc/ssl/certs' \
+            'PIP_CERT=/etc/ssl/certs/ca-certificates.crt' >> "$GITHUB_ENV"
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          version: '0.13.4'
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_PROD }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_PROD }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Verify signed candidate and live immutable identifiers without mutation
+        env:
+          REBUILT_RECEIPT: ${{ inputs.verify_rebuilt_candidate }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          receipt="$RUNNER_TEMP/rebuilt-rollback-receipt.json"
+          (umask 077; printf '%s' "$REBUILT_RECEIPT" > "$receipt")
+          uv run --project backend --extra dev --frozen python scripts/verify_rebuilt_rollback_candidate.py "$receipt"
+
   build-backend:
-    if: inputs.rollback_run == ''
+    if: inputs.verify_rebuilt_candidate == '' && inputs.rollback_run == ''
     needs: source-gate
     runs-on: ubuntu-latest
     permissions:
@@ -335,7 +392,7 @@ jobs:
           if-no-files-found: error
 
   build-frontend:
-    if: inputs.rollback_run == ''
+    if: inputs.verify_rebuilt_candidate == '' && inputs.rollback_run == ''
     needs: source-gate
     runs-on: ubuntu-latest
     permissions:
@@ -407,7 +464,7 @@ jobs:
           fi
 
   online-production:
-    if: inputs.online_release && inputs.rollback_run == ''
+    if: inputs.verify_rebuilt_candidate == '' && inputs.online_release && inputs.rollback_run == ''
     needs: [source-gate, build-backend, build-frontend, build-agent]
     runs-on: ubuntu-latest
     environment: production
@@ -487,7 +544,7 @@ jobs:
           if-no-files-found: warn
 
   rollback-traffic:
-    if: inputs.rollback_run != ''
+    if: inputs.verify_rebuilt_candidate == '' && inputs.rollback_run != ''
     needs: source-gate
     environment: production
     runs-on: ubuntu-latest
@@ -623,7 +680,7 @@ jobs:
           if-no-files-found: warn
 
   production-approval:
-    if: ${{ !inputs.online_release }}
+    if: ${{ inputs.verify_rebuilt_candidate == '' && !inputs.online_release }}
     needs:
       - source-gate
       - build-backend

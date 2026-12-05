@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import restore_hospital_traffic as rollback
 
 
-@pytest.mark.parametrize("case", ["restore", "wrong-uid", "drift", "incompatible", "not-ready", "wrong-traffic"])
+@pytest.mark.parametrize("case", ["restore", "wrong-uid", "wrong-image", "drift", "incompatible", "not-ready", "wrong-traffic"])
 def test_retained_revision_protocol(case, monkeypatch, tmp_path):
     target = {"revision": "worker-prod-before", "uid": "original", "images": ["digest"]}
     record = {"run": "17", "sha": "release", "ref": "refs/heads/release/prod-example",
@@ -23,6 +23,7 @@ def test_retained_revision_protocol(case, monkeypatch, tmp_path):
     monkeypatch.setattr(rollback, "cloud", lambda *args: {
         "metadata": {"uid": "other" if case == "wrong-uid" else "original",
                      "labels": {"serving.knative.dev/service": "worker-prod"}},
+        "spec": {"containers": [{"image": "other" if case == "wrong-image" else "digest"}]},
         "status": {"conditions": [{"type": "Ready", "status": "False" if case == "not-ready" else "True"}]}})
     monkeypatch.setattr(rollback, "require_rollback_compatibility",
                         Mock(side_effect=RuntimeError() if case == "incompatible" else None))

@@ -1,0 +1,82 @@
+"""Check isolated candidate evidence without authorizing a production mutation."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+
+from hospital_production_preflight import cloud, migration_source_digest, revision_images, require_database_restore_rehearsal
+from hospital_release_context import REGION
+from local_receipt_signing import verify_signed
+from prod_image_protection import SERVICES, TAG_PREFIX
+from registry_image_digest import IMAGE, resolve_image_digest
+
+ROOT = Path(__file__).resolve().parents[1]
+EVIDENCE = ROOT / "docs/release-evidence/database-restore-rehearsal.json"
+OBSERVATIONS = (
+    "worker_catalog_orders_and_http_health",
+    "web_worker_agent_portal_session",
+    "agent_db_backed_configuration",
+)
+
+
+def current_originals():
+    result = {}
+    for service in SERVICES:
+        descriptor = cloud("run", "services", "describe", service, "--region=" + REGION)
+        live = [row for row in descriptor["status"]["traffic"] if row.get("percent")]
+        if len(live) != 1 or live[0]["percent"] != 100:
+            raise ValueError("single serving revision required: " + service)
+        name = live[0]["revisionName"]
+        revision = cloud("run", "revisions", "describe", name, "--region=" + REGION)
+        metadata = revision["metadata"]
+        if (metadata["labels"]["serving.knative.dev/service"] != service or metadata.get("deletionTimestamp")
+                or not any(row["type"] == "Ready" and row["status"] == "True"
+                           for row in revision["status"]["conditions"])):
+            raise ValueError("original revision is not ready: " + service)
+        result[service] = dict(revision=name, uid=metadata["uid"], images=revision_images(revision))
+    return result
+
+
+def verify_candidate(envelope):
+    payload = verify_signed(envelope)
+    require_database_restore_rehearsal()
+    db = verify_signed(json.loads(EVIDENCE.read_text()))
+    if (payload["kind"] != "isolated-rebuilt-candidate-evidence-v1"
+            or not re.fullmatch(r"[0-9a-f]{40}", payload["source_revision"])
+            or payload["migration_source_sha256"] != migration_source_digest(ROOT)
+            or payload["snapshot_sha256"] != db["dump_sha256"]
+            or any(not re.fullmatch(r"[0-9a-f]{64}", payload["observations"][key]) for key in OBSERVATIONS)):
+        raise ValueError("candidate evidence is not bound to the verified restore")
+    originals = current_originals()
+    if payload["originals"] != originals:
+        raise ValueError("serving production originals changed")
+    images = payload["candidate_images"]
+    if (set(images) != {"frontend", "backend", "agent-runtime", "ocr-pipeline"}
+            or [images["ocr-pipeline"]] != originals["ocr-pipeline-prod"]["images"]
+            or any(images[key] in originals[service]["images"] for key, service in (
+                ("backend", "worker-prod"), ("frontend", "web-prod"), ("agent-runtime", "web-prod")))):
+        raise ValueError("candidate roles or original references do not match")
+    repo = cloud("artifacts", "repositories", "describe", "backend", "--location=" + REGION)
+    policy = repo.get("cleanupPolicies", {}).get("keep-explicit-prod-release", {})
+    if policy.get("action") != "KEEP" or policy.get("condition") != {
+        "tagState": "TAGGED", "tagPrefixes": [TAG_PREFIX],
+    }:
+        raise ValueError("candidate retention policy is missing")
+    for role, image in images.items():
+        match = IMAGE.fullmatch(image)
+        if not match or match[1] != role or not match[3]:
+            raise ValueError("candidate role requires its immutable registry digest")
+        repository, digest = image.split("@sha256:", 1)
+        if (resolve_image_digest(image) != image
+                or resolve_image_digest(repository + ":" + TAG_PREFIX + digest) != image):
+            raise ValueError("candidate registry digest or protection tag differs")
+    return images
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", type=Path)
+    args = parser.parse_args()
+    verify_candidate(json.loads(args.receipt.read_text()))
+    print("Isolated rebuilt candidate evidence verified; no traffic or database changed")

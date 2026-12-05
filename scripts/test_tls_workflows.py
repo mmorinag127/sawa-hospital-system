@@ -59,6 +59,28 @@ class TLSWorkflowTests(unittest.TestCase):
         self.assertIn(probe, dockerfile)
         self.assertGreater(dockerfile.index(probe), dockerfile.rindex("/bin/pip install"))
 
+    def test_production_candidate_verification_cannot_reach_mutation_jobs(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/deploy-prod.yml").read_text())
+        jobs = workflow["jobs"]
+
+        def reachable(name):
+            job = jobs[name]
+            if "inputs.verify_rebuilt_candidate == ''" in job.get("if", ""):
+                return False
+            dependencies = job.get("needs", [])
+            if isinstance(dependencies, str):
+                dependencies = [dependencies]
+            return all(reachable(dependency) for dependency in dependencies)
+
+        self.assertEqual({name for name in jobs if reachable(name)}, {
+            "source-gate", "verify-rebuilt-candidate",
+        })
+        steps = jobs["verify-rebuilt-candidate"]["steps"]
+        self.assertEqual(jobs["verify-rebuilt-candidate"]["environment"], "production")
+        commands = "\n".join(step.get("run", "") for step in steps)
+        self.assertIn("verify_rebuilt_rollback_candidate.py", commands)
+        self.assertNotIn("gcloud run", commands)
+
     def test_all_hospital_grpc_runtimes_use_os_roots(self):
         expected = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/etc/ssl/certs/ca-certificates.crt"
         for path in ("backend/Dockerfile.base", "ocr_pipeline/Dockerfile", "agent_runtime/Dockerfile"):
