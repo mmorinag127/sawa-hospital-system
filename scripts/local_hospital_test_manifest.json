@@ -4,6 +4,8 @@
     "infra/terraform/tests/test_secret_manager_iam_migration.py",
     "scripts/test_tls_trust.py",
     "scripts/test_tls_workflows.py",
+    "scripts/test_archive_production_images.py",
+    "scripts/test_verify_rebuilt_rollback_candidate.py",
     "infra/terraform/tests/test_ci_backend_parallel.py",
     "scripts/test_runtime_cv_dependency_alignment.py",
     "scripts/test_modernization_image_ci.py",
