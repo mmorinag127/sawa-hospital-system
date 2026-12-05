@@ -122,6 +122,75 @@ def test_finish_never_restores_database_or_enables_services(context, monkeypatch
     assert receipt["services_still_disabled"] is True
 
 
+@pytest.mark.parametrize("scenario", ["success", "unpaused", "candidate-failed"])
+def test_rebuilt_continuation_stays_disabled(context, monkeypatch, tmp_path, scenario):
+    import verify_rebuilt_rollback_candidate as candidate
+
+    _, record, services, calls, original_cloud = context
+    monkeypatch.setenv("DATABASE_RECOVERY_CONFIRMATION", "REBUILD_RESTORED_ORDERS_PROD")
+    monkeypatch.setenv("REBUILT_RECOVERY_EVIDENCE", "{}")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    (tmp_path / "rollback").mkdir()
+    (tmp_path / "rollback/hospital-rollback.json").write_text(json.dumps({
+        "sha": record["sha"], "ref": record["ref"], "run": record["original_run"],
+        "project": recovery.PROJECT, "region": recovery.REGION,
+        "rollback_strategy": "restore_database", "services": record["services"],
+    }))
+    def plan(service, revision, images, name):
+        return {"metadata": {"name": name.split("-rebuilt-")[0]},
+                "spec": {"traffic": service["status"]["traffic"],
+                         "template": {"metadata": {"name": name},
+                                      "spec": {"containers": [{"image": "rebuilt"}]}}}}
+
+    monkeypatch.setattr(candidate, "verify_candidate", lambda envelope, **kwargs: {})
+    monkeypatch.setattr(candidate, "disabled_recovery_service", plan)
+    monkeypatch.setattr(recovery, "require_runtime_act_as", Mock())
+    staged = {}
+
+    def cloud(*args):
+        if args[:3] == ("tasks", "queues", "list"):
+            return [{"name": "projects/test/queues/hospital-ingest-prod",
+                     "state": "RUNNING" if scenario == "unpaused" else "PAUSED"}]
+        if args[:3] == ("scheduler", "jobs", "list"):
+            return []
+        if args[:3] == ("run", "services", "replace"):
+            calls.append(args)
+            description = json.loads(Path(args[3]).read_text())
+            name = description["metadata"]["name"]
+            if scenario == "candidate-failed" and name == "worker-prod":
+                raise RuntimeError("candidate failed")
+            revision = description["spec"]["template"]["metadata"]["name"]
+            assert description["spec"]["traffic"] == services[name]["status"]["traffic"]
+            assert not any(call[:3] == ("run", "services", "update-traffic") for call in calls)
+            services[name]["status"]["latestReadyRevisionName"] = revision
+            staged[revision] = name
+            return None
+        if args[:3] == ("run", "revisions", "describe") and args[3] in staged:
+            return {"metadata": {"uid": args[3], "labels": {"serving.knative.dev/service": staged[args[3]]}},
+                    "spec": {"containers": [{"image": "rebuilt"}]},
+                    "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+        if args[:3] == ("run", "services", "update-traffic"):
+            recorded = json.loads((tmp_path / "database-recovery.json").read_text())
+            target = recorded["services"][args[3]]["revision"]
+            assert "--to-revisions=" + target + "=100" in args
+            services[args[3]]["status"]["traffic"] = [{"percent": 100, "revisionName": target}]
+        return original_cloud(*args)
+
+    monkeypatch.setattr(recovery, "cloud", cloud)
+    if scenario == "success":
+        recovery.rebuild()
+        receipt = json.loads((tmp_path / "database-recovery.json").read_text())
+        assert receipt["original_services"] == record["services"]
+        assert receipt["services"]["ocr-pipeline-prod"] == record["services"]["ocr-pipeline-prod"]
+        assert receipt["traffic_restored"] and receipt["services_still_disabled"]
+        assert len(staged) == 2
+    else:
+        with pytest.raises(RuntimeError):
+            recovery.rebuild()
+        assert not any(call[:3] == ("run", "services", "update-traffic") for call in calls)
+    assert not any(call[:3] in {("sql", "backups", "restore"), ("run", "services", "update")} for call in calls)
+
+
 def test_tagged_revision_blocks_reopening(context, monkeypatch):
     _, _, services, calls, _ = context
     monkeypatch.setenv("DATABASE_RECOVERY_CONFIRMATION", "REOPEN_RESTORED_ORDERS_PROD")

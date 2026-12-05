@@ -24,6 +24,15 @@ EXPECTED_ROLES = {
     "worker-prod": {"backend"},
     "ocr-pipeline-prod": {"ocr-pipeline"},
 }
+REVISION_SERVER_ANNOTATIONS = {
+    "run.googleapis.com/client-name", "run.googleapis.com/client-version",
+    "run.googleapis.com/ingress", "run.googleapis.com/operation-id", "serving.knative.dev/creator",
+}
+REVISION_RUNTIME_ANNOTATIONS = {
+    "autoscaling.knative.dev/maxScale", "autoscaling.knative.dev/minScale",
+    "run.googleapis.com/cloudsql-instances", "run.googleapis.com/cpu-throttling",
+    "run.googleapis.com/sessionAffinity",
+}
 
 
 def candidate_containers(service, revision, images):
@@ -73,6 +82,52 @@ def candidate_service_spec(descriptor, revision, images, candidate_name):
     template["metadata"]["name"] = candidate_name
     spec["traffic"] = deepcopy(traffic)
     return spec
+
+
+def disabled_recovery_service(descriptor, revision, images, candidate_name):
+    """Recreate the recorded runtime without reopening or routing to it."""
+    metadata = descriptor["metadata"]
+    service = metadata["name"]
+    if service == "ocr-pipeline-prod":
+        raise ValueError("retained original OCR image must not be rebuilt")
+    settings = metadata["annotations"]
+    if (settings.get("run.googleapis.com/scalingMode") != "manual"
+            or str(settings.get("run.googleapis.com/manualInstanceCount")) != "0"
+            or not metadata.get("resourceVersion")):
+        raise ValueError("disabled, versioned service required")
+    original = revision["metadata"]
+    if original["labels"]["serving.knative.dev/service"] != service:
+        raise ValueError("recorded runtime belongs to a different service")
+    if (not candidate_name.startswith(service + "-") or candidate_name == original["name"]
+            or not re.fullmatch(r"[a-z][a-z0-9-]{1,61}[a-z0-9]", candidate_name)):
+        raise ValueError("new candidate revision name required")
+    annotations = original["annotations"]
+    if set(annotations) - REVISION_RUNTIME_ANNOTATIONS - REVISION_SERVER_ANNOTATIONS:
+        raise ValueError("unreviewed original revision annotations")
+    traffic = descriptor["status"]["traffic"]
+    if len(traffic) != 1 or set(traffic[0]) != {"revisionName", "percent"} or traffic[0]["percent"] != 100:
+        raise ValueError("one explicit existing traffic target required")
+    template_spec = deepcopy(revision["spec"])
+    template_spec["containers"] = candidate_containers(service, revision, images)
+    return {
+        "apiVersion": descriptor["apiVersion"], "kind": descriptor["kind"],
+        "metadata": {key: deepcopy(metadata[key]) for key in (
+            "name", "resourceVersion", "labels", "annotations",
+        ) if key in metadata},
+        "spec": {
+            **deepcopy(descriptor["spec"]),
+            "template": {
+                "metadata": {
+                    "name": candidate_name,
+                    "annotations": {key: value for key, value in annotations.items()
+                                    if key in REVISION_RUNTIME_ANNOTATIONS},
+                    "labels": {"sawa-rebuilt-recovery": "true"},
+                },
+                "spec": template_spec,
+            },
+            "traffic": deepcopy(traffic),
+        },
+    }
 
 
 def current_originals():

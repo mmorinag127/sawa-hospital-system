@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 from urllib.request import Request, urlopen
 
-from hospital_production_preflight import cloud, revision_images
+from hospital_production_preflight import cloud, require_runtime_act_as, revision_images
 from hospital_release_context import PROJECT, REGION, require_context
 
 SERVICES = ("web-prod", "worker-prod", "ocr-pipeline-prod")
@@ -328,12 +329,102 @@ def finish():
     (root / "database-recovery.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+def rebuild():
+    """Install verified recovery revisions only after a confirmed DB restore."""
+    from verify_rebuilt_rollback_candidate import disabled_recovery_service, verify_candidate
+
+    env = os.environ
+    require(require_context(env) == "prod" and
+            env.get("DATABASE_RECOVERY_CONFIRMATION") == "REBUILD_RESTORED_ORDERS_PROD",
+            "explicit rebuilt recovery confirmation required")
+    require([row.get("account") for row in cloud("auth", "list", "--filter=status:ACTIVE")] ==
+            [f"sawa-github-deploy-prod@{PROJECT}.iam.gserviceaccount.com"], "production identity required")
+    root = Path(env["RUNNER_TEMP"])
+    result = json.loads((root / "recovery/database-recovery.json").read_text())
+    original = json.loads((root / "rollback/hospital-rollback.json").read_text())
+    require(all(result.get(key) == value for key, value in {
+        "sha": env["GITHUB_SHA"], "ref": env["GITHUB_REF"], "run": env["RECOVERY_RUN"],
+        "original_run": env["ORIGINAL_RUN"], "instance": INSTANCE, "database_restored": True,
+    }.items()), "confirmed database restoration receipt required")
+    require(all(original.get(key) == value for key, value in {
+        "sha": env["GITHUB_SHA"], "ref": env["GITHUB_REF"], "run": env["ORIGINAL_RUN"],
+        "project": PROJECT, "region": REGION, "rollback_strategy": "restore_database",
+        "services": result["services"],
+    }.items()), "original immutable rollback receipt required")
+    assert_disabled()
+    assert_database_inventory()
+    for service, resource, names in (("tasks", "queues", QUEUES), ("scheduler", "jobs", JOBS)):
+        require(all(row.get("state") == "PAUSED" for row in
+                    cloud(service, resource, "list", "--location=" + REGION)
+                    if row["name"].split("/")[-1] in names),
+                "recovery transports must remain paused")
+    backup_record(result["baseline_backup"])
+    backup_record(result["post_update_backup"])
+    instance = cloud("sql", "instances", "describe", INSTANCE)
+    require(instance.get("state") == "RUNNABLE" and
+            instance.get("settings", {}).get("backupConfiguration") == result["original_backup_configuration"],
+            "restored database or backup policy changed")
+    evidence = json.loads(env["REBUILT_RECOVERY_EVIDENCE"])
+    images = verify_candidate(evidence, recorded_originals=result["services"])
+    planned = {}
+    previous = {}
+    targets = dict(result["services"])
+    for name in SERVICES:
+        current = cloud("run", "services", "describe", name, "--region=" + REGION)
+        former = serving({"status": {"traffic": result["original_traffic"][name]}})
+        require(serving(current) in {former, targets[name]["revision"]}, "unexpected recovery traffic")
+        previous[name] = current["status"]["traffic"]
+        if name == "ocr-pipeline-prod":
+            check_target(name, targets[name])
+            continue
+        revision = cloud("run", "revisions", "describe", targets[name]["revision"], "--region=" + REGION)
+        require(revision["metadata"]["uid"] == targets[name]["uid"] and
+                revision_images(revision) == targets[name]["images"], "original runtime changed before planning")
+        candidate_name = f"{name}-rebuilt-r{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+        planned[name] = disabled_recovery_service(current, revision, images, candidate_name)
+    assert_current({name: serving({"status": {"traffic": traffic}}) for name, traffic in previous.items()})
+    require_runtime_act_as(planned)
+    with tempfile.TemporaryDirectory(dir=root) as directory:
+        for name, specification in planned.items():
+            assert_disabled()
+            path = Path(directory) / (name + ".json")
+            path.write_text(json.dumps(specification))
+            candidate_name = specification["spec"]["template"]["metadata"]["name"]
+            cloud("run", "services", "replace", str(path), "--region=" + REGION, "--quiet")
+            status = cloud("run", "services", "describe", name, "--region=" + REGION)["status"]
+            require(status["traffic"] == previous[name] and status["latestReadyRevisionName"] == candidate_name,
+                    "candidate not ready or existing traffic changed")
+            candidate = cloud("run", "revisions", "describe", candidate_name, "--region=" + REGION)
+            target = dict(revision=candidate_name, uid=candidate["metadata"]["uid"],
+                          images=[item["image"] for item in specification["spec"]["template"]["spec"]["containers"]],
+                          scaling="auto")
+            check_target(name, target)
+            targets[name] = target
+    assert_disabled()
+    output = root / "database-recovery.json"
+    result.update(run=env["GITHUB_RUN_ID"], continued_from=env["RECOVERY_RUN"],
+                  original_services=result["services"], services=targets, original_traffic=previous,
+                  traffic_restored=False, services_still_disabled=True)
+    output.write_text(json.dumps(result, indent=2) + "\n")
+    for name in SERVICES:
+        check_target(name, targets[name])
+        cloud("run", "services", "update-traffic", name, "--region=" + REGION,
+              "--to-revisions=" + targets[name]["revision"] + "=100", "--quiet")
+        require(serving(cloud("run", "services", "describe", name, "--region=" + REGION)) ==
+                targets[name]["revision"], "rebuilt recovery traffic not confirmed")
+    assert_disabled()
+    result["traffic_restored"] = True
+    output.write_text(json.dumps(result, indent=2) + "\n")
+
+
 if __name__ == "__main__":
     try:
         if os.environ.get("DATABASE_RECOVERY_CONFIRMATION") == "REOPEN_RESTORED_ORDERS_PROD":
             reopen()
         elif os.environ.get("DATABASE_RECOVERY_CONFIRMATION") == "FINISH_RESTORED_ORDERS_PROD":
             finish()
+        elif os.environ.get("DATABASE_RECOVERY_CONFIRMATION") == "REBUILD_RESTORED_ORDERS_PROD":
+            rebuild()
         else:
             run()
     except Exception:

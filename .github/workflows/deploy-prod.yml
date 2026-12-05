@@ -64,6 +64,9 @@ on:
       database_recovery_confirmation:
         description: "RESTORE_ORDERS_PROD_DATABASE or, after verification, REOPEN_RESTORED_ORDERS_PROD"
         type: string
+      rebuilt_recovery_evidence:
+        description: "Signed candidate evidence for REBUILD_RESTORED_ORDERS_PROD only"
+        type: string
       recovery_run:
         description: "Reopening only: completed database recovery run ID"
         type: string
@@ -162,11 +165,22 @@ jobs:
           VERIFY_REBUILT_CANDIDATE: ${{ inputs.verify_rebuilt_candidate != '' }}
           RECOVERY_RUN: ${{ inputs.recovery_run }}
           DATABASE_RECOVERY_CONFIRMATION: ${{ inputs.database_recovery_confirmation }}
+          HAS_REBUILT_RECOVERY_EVIDENCE: ${{ inputs.rebuilt_recovery_evidence != '' }}
+          ROLLBACK_MODE: ${{ inputs.rollback_mode }}
         run: |
           set -euo pipefail
           test "$EVENT_NAME" = "workflow_dispatch"
           test "$ACTOR" = "$OWNER"
           test "$PRODUCTION_CONFIRMATION" = "DEPLOY_PRODUCTION"
+          if [[ "$DATABASE_RECOVERY_CONFIRMATION" == REBUILD_RESTORED_ORDERS_PROD ]]; then
+            test "$ROLLBACK_MODE" = database
+            test "$HAS_REBUILT_RECOVERY_EVIDENCE" = true
+            [[ "$ROLLBACK_RUN" =~ ^[1-9][0-9]*$ && "$RECOVERY_RUN" =~ ^[1-9][0-9]*$ ]]
+            test "$ONLINE_RELEASE" = false
+            test -z "$MAINTENANCE_RESUME_RUN$MIGRATED_CONTINUATION"
+          else
+            test "$HAS_REBUILT_RECOVERY_EVIDENCE" = false
+          fi
           if [[ "$VERIFY_REBUILT_CANDIDATE" == true ]]; then
             test "$ONLINE_RELEASE" = false
             test -z "$ROLLBACK_RUN$MAINTENANCE_RESUME_RUN$MIGRATED_CONTINUATION$RECOVERY_RUN$DATABASE_RECOVERY_CONFIRMATION"
@@ -639,7 +653,8 @@ jobs:
               .event == "workflow_dispatch" and .head_sha == $sha and .head_branch == $branch and
               .actor.login == $owner and .triggering_actor.login == $owner and .status == "completed" and
               (if $confirmation == "REOPEN_RESTORED_ORDERS_PROD" then .conclusion == "success"
-               else $confirmation == "FINISH_RESTORED_ORDERS_PROD" end) and
+               else ($confirmation == "FINISH_RESTORED_ORDERS_PROD" or
+                     $confirmation == "REBUILD_RESTORED_ORDERS_PROD") end) and
               .path == ".github/workflows/deploy-prod.yml"' >/dev/null
       - uses: actions/download-artifact@v4
         if: inputs.rollback_mode == 'database' && inputs.recovery_run != ''
@@ -655,9 +670,10 @@ jobs:
           DATABASE_RECOVERY_CONFIRMATION: ${{ inputs.database_recovery_confirmation }}
           CURRENT_REVISIONS_JSON: ${{ inputs.current_revisions_json }}
           RECOVERY_RUN: ${{ inputs.recovery_run }}
+          REBUILT_RECOVERY_EVIDENCE: ${{ inputs.rebuilt_recovery_evidence }}
         run: |
           set -euo pipefail
-          if [[ "$DATABASE_RECOVERY_CONFIRMATION" == REOPEN_RESTORED_ORDERS_PROD || "$DATABASE_RECOVERY_CONFIRMATION" == FINISH_RESTORED_ORDERS_PROD ]]; then
+          if [[ "$DATABASE_RECOVERY_CONFIRMATION" == REOPEN_RESTORED_ORDERS_PROD || "$DATABASE_RECOVERY_CONFIRMATION" == FINISH_RESTORED_ORDERS_PROD || "$DATABASE_RECOVERY_CONFIRMATION" == REBUILD_RESTORED_ORDERS_PROD ]]; then
             uv run --project backend --extra dev --frozen python scripts/restore_hospital_database.py
             exit 0
           fi
