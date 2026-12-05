@@ -502,7 +502,7 @@ def _heads(connection):
         return [row[0] for row in cursor.fetchall()]
 
 
-def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None, exclude_may_cohort=False, verify_catalog=None):
+def clone_database(source, destination, target, directory, expected_heads, *, source_heads=None, upgrade=None, receipt=None, snapshot_callback=None, references_callback=None, exclude_may_cohort=False, verify_catalog=None, verify_same_head=False):
     if not re.fullmatch(r"sawa_replay_[a-f0-9_]{1,40}", target) or target == destination["database"]:
         raise RefreshError("refresh_destination_not_isolated")
     if source["instance"].split(":")[0] != destination["instance"].split(":")[0]:
@@ -512,7 +512,8 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
             or source["instance"] != "sawahospitalsystem:asia-northeast2:orders-prod"
             or destination["instance"] != "sawahospitalsystem:asia-northeast2:orders-stg"):
         raise RefreshError("refresh_may_cohort_copy_scope_invalid")
-    if original_heads != sorted(expected_heads) and upgrade is None:
+    needs_upgrade_proof = verify_same_head or original_heads != sorted(expected_heads)
+    if needs_upgrade_proof and upgrade is None:
         raise RefreshError("refresh_copy_upgrade_required")
     dump = directory / "snapshot.dump"
     with _proxy(source) as source_port, closing(_connect(source, source_port)) as original:
@@ -585,7 +586,7 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
                     print(json.dumps({"event": "staging_copy_fingerprint_mismatch", "tables": changed}), flush=True)
                 raise RefreshError("refresh_database_verification_failed")
             copied.rollback()
-        if original_heads != sorted(expected_heads):
+        if needs_upgrade_proof:
             from sqlalchemy import create_engine
             from sqlalchemy.engine import URL
             from src import staging_copy_schema as preservation
@@ -816,11 +817,13 @@ def build_snapshot(job, config, progress):
                 clone_options["verify_catalog"] = require_formal_head
             if entry.get("exclude_may_cohort"):
                 clone_options["exclude_may_cohort"] = True
-            if "source_migration_heads" in entry:
+            if "source_migration_heads" in entry or name == "shift":
                 from src.services.staging_copy_migration import upgrade_hospital, upgrade_shift
-                clone_options.update(source_heads=entry["source_migration_heads"], receipt=migration,
+                clone_options.update(source_heads=entry.get("source_migration_heads"), receipt=migration,
                     upgrade=upgrade_hospital if name == "order" else
                         lambda *args: upgrade_shift(entry["destination_service"], job, *args))
+                if name == "shift":
+                    clone_options["verify_same_head"] = True
             if entry.get("settings_mode") == "runtime_export":
                 clone_options["snapshot_callback"] = lambda snapshot: exported_settings.update(export_runtime_settings(source_revision, snapshot))
             tables, references, local_receipts = clone_database(source, destination, target, directory, entry["expected_migration_heads"], **clone_options)

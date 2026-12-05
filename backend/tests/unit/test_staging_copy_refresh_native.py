@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg2
 import pytest
+from sqlalchemy import create_engine
 from psycopg2 import sql
 
 from src.services import staging_copy_refresh_engine as engine
@@ -168,8 +169,26 @@ def test_real_snapshot_preserves_raw_values_extra_schema_sequence_and_test_and_p
         assert connection.exec_driver_sql("SELECT count(*) FROM quantities").scalar_one() == 2
         verified.append(connection.exec_driver_sql("SELECT current_database()").scalar_one())
 
+    checked = []
+
+    def verify_shift_copy(config, port, target, tables, source_heads, target_heads):
+        from src import staging_copy_schema as preservation
+
+        assert source_heads == target_heads == ["refresh_fixture_head"]
+        database = create_engine("postgresql+psycopg2://", creator=lambda: engine._connect(
+            config, port, database=target
+        ))
+        try:
+            with database.connect() as connection:
+                _, preserved = preservation.preserve_before(connection, tables)
+        finally:
+            database.dispose()
+        checked.append(target)
+        return {"existing_values_preserved": True, "preserved_tables": preserved}
+
     tables, refs, local_receipts = engine.clone_database(source, destination, "sawa_replay_abc123", tmp_path,
-        ["refresh_fixture_head"], verify_catalog=verify_catalog)
+        ["refresh_fixture_head"], verify_catalog=verify_catalog, upgrade=verify_shift_copy, verify_same_head=True)
+    assert checked == ["sawa_replay_abc123"]
     assert verified == ["sawa_replay_abc123"]
     assert "auxiliary.preserved" in tables and "public.quantities" in tables
     # The disk-backed references must remain repeatable after cloning.

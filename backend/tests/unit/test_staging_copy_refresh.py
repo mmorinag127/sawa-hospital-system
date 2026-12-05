@@ -483,10 +483,13 @@ def build_environment(control,storage,monkeypatch):
     monkeypatch.setattr(engine,'runtime_source',runtime)
     monkeypatch.setattr(engine,'runtime_environment',lambda *args: ({}, 'producer-revision-pinned'))
     targets=[]
-    def clone(source,destination,target,directory,heads,*,references_callback,verify_catalog=None):
+    def clone(source,destination,target,directory,heads,*,references_callback,verify_catalog=None, **options):
         from src.maintenance.formal_migration_schema import require_formal_head
 
         assert verify_catalog is (require_formal_head if directory.name == "order" else None)
+        assert options.get("verify_same_head", False) == (directory.name == "shift")
+        if directory.name == "shift":
+            assert callable(options["upgrade"])
         targets.append((source['instance'],destination['database'],target))
         assert target.startswith('sawa_replay_') and target!='business'
         references = {'gs://fixture-prod/original.pdf'}
