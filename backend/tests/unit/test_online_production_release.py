@@ -96,14 +96,22 @@ def test_online_workflow_preserves_approval_and_never_calls_maintenance():
 
 
 def test_production_images_are_verified_before_tags_are_added(monkeypatch):
-    image = "registry/backend@sha256:" + "a" * 64
-    tag = "registry/backend:prod-release-protected-" + "a" * 64
+    repo = "asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend"
+    image = repo + "@sha256:" + "a" * 64
+    tag_id = protection.TAG_PREFIX + "a" * 64
+    tag = repo + ":" + tag_id
+    package = "projects/sawahospitalsystem/locations/asia-northeast2/repositories/backend/packages/backend"
+    version = package + "/versions/sha256:" + "a" * 64
+    name = package + "/tags/" + tag_id
     policy = {"cleanupPolicies": {"keep-explicit-prod-release": {
         "action": "KEEP", "condition": {"tagState": "TAGGED", "tagPrefixes": ["prod-release-protected-"]},
     }}}
     monkeypatch.setattr(protection, "cloud", lambda *args: policy)
+    monkeypatch.setattr(protection, "_access_token", lambda: "fixture")
     mutation = Mock()
-    monkeypatch.setattr(protection.subprocess, "run", mutation)
+    monkeypatch.setattr(protection, "create_protected_tag", mutation)
+    match = Mock(side_effect=[False, True])
+    monkeypatch.setattr(protection, "protected_tag_matches", match)
 
     def resolve(value):
         if value == "missing":
@@ -116,9 +124,13 @@ def test_production_images_are_verified_before_tags_are_added(monkeypatch):
         protection.protect_images([image, "missing"])
     mutation.assert_not_called()
     protection.protect_images([image, image])
-    mutation.assert_called_once_with(
-        ["gcloud", "artifacts", "docker", "tags", "add", image, tag,
-         "--project=sawahospitalsystem", "--quiet"], check=True)
+    mutation.assert_called_once_with(package, tag_id, version, "fixture")
+    assert match.call_count == 2
+    mutation.reset_mock()
+    match.side_effect = None
+    match.return_value = True
+    protection.protect_images([image])
+    mutation.assert_not_called()
     monkeypatch.setattr(protection, "resolve_image_digest",
                         lambda value: image if value == image else image[:-1] + "b")
     with pytest.raises(RuntimeError, match="tag mismatch"):
@@ -128,6 +140,49 @@ def test_production_images_are_verified_before_tags_are_added(monkeypatch):
     with pytest.raises(RuntimeError, match="retention policy"):
         protection.protect_images([image])
     mutation.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "payload", "result"),
+    [
+        (404, {}, False),
+        (200, {"name": "name", "version": "version"}, True),
+        (200, {"name": "name", "version": "other"}, None),
+        (403, {}, None),
+        (503, {}, None),
+    ],
+)
+def test_production_protection_tag_lookup_fails_closed(monkeypatch, status, payload, result):
+    monkeypatch.setattr(protection, "read_http", lambda *args: (status, json.dumps(payload).encode()))
+    if result is None:
+        with pytest.raises(RuntimeError, match="protection tag"):
+            protection.protected_tag_matches("name", "version", "fixture")
+    else:
+        assert protection.protected_tag_matches("name", "version", "fixture") is result
+
+
+def test_production_protection_tag_conflict_requires_matching_readback(monkeypatch):
+    image = "asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend@sha256:" + "a" * 64
+    monkeypatch.setattr(protection, "resolve_image_digest", lambda _: image)
+    monkeypatch.setattr(protection, "_access_token", lambda: "fixture")
+    monkeypatch.setattr(protection, "cloud", lambda *args: {"cleanupPolicies": {
+        "keep-explicit-prod-release": {
+            "action": "KEEP", "condition": {"tagState": "TAGGED", "tagPrefixes": [protection.TAG_PREFIX]},
+        },
+    }})
+    responses = iter([(404, b""), (200, b'{"name":"other","version":"other"}')])
+    monkeypatch.setattr(protection, "read_http", lambda *args: next(responses))
+    requests = []
+
+    def conflict(request, timeout):
+        requests.append(request)
+        raise protection.HTTPError(request.full_url, 409, "Already exists", None, None)
+
+    monkeypatch.setattr(protection, "build_opener", lambda _: Mock(open=conflict))
+    with pytest.raises(RuntimeError, match="tag mismatch"):
+        protection.protect_images([image])
+    assert [request.get_method() for request in requests] == ["POST"]
+    assert "?tagId=prod-release-protected-" in requests[0].full_url
 
 
 def test_signed_version6_base_is_fully_validated_not_supplement_chained(monkeypatch):
