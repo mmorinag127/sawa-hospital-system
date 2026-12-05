@@ -6,9 +6,28 @@ import unittest
 from unittest.mock import patch
 
 import archive_production_images as target
+import capture_production_archive_receipt as capture
 
 
 class ProductionArchiveTests(unittest.TestCase):
+    def test_capture_requires_the_exact_serving_set(self):
+        expected = ["frontend", "backend", "ocr", "agent"]
+        with patch.object(capture, "resolve_image_digest", side_effect=lambda item: item):
+            result = capture.capture(expected, reversed(expected), run="12", attempt="1", sha="a" * 40)
+            self.assertEqual(result["images"], sorted(expected))
+            with self.assertRaisesRegex(ValueError, "differ"):
+                capture.capture(expected, [*expected[:-1], "different"], run="12", attempt="1", sha="a" * 40)
+
+    def test_archive_uses_only_the_named_release_attempt_artifact(self):
+        def download(command, **kwargs):
+            self.assertEqual(command[:4], ["gh", "run", "download", "12"])
+            self.assertIn("production-image-archive-12-2", command)
+            path = Path(command[-1]) / "production-image-archive.json"
+            path.write_text(json.dumps(dict(schema=1, run="12", attempt=1, sha="a" * 40, images=[])))
+        with patch.object(target.subprocess, "run", side_effect=download):
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                target.deployed_image_receipt("12", 2, "a" * 40)
+
     def test_corrupt_layer_with_same_size_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -52,8 +71,8 @@ class ProductionArchiveTests(unittest.TestCase):
             "run_attempt": 1,
         }
         with patch.object(target.subprocess, "check_output", return_value=json.dumps(run)), patch.object(
-            target, "serving_images",
-        ) as serving:
+            target, "deployed_image_receipt",
+        ) as receipt:
             with self.assertRaisesRegex(ValueError, "approved source SHA"):
                 target.archive_release(123, Path("/unused"), expected_sha="a" * 40)
-            serving.assert_not_called()
+            receipt.assert_not_called()

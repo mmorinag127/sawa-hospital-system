@@ -11,7 +11,6 @@ import tempfile
 
 from registry_image_digest import IMAGE, resolve_image_digest
 from staging_db_target import _access_token
-from prod_image_protection import serving_images
 
 COMPONENTS = {"frontend", "backend", "ocr-pipeline", "agent-runtime"}
 REPO = "mmorinag127/sawa-hospital-system"
@@ -71,6 +70,20 @@ def archive(images, destination):
         bundle.rename(destination)
 
 
+def deployed_image_receipt(run, attempt, sha):
+    with tempfile.TemporaryDirectory() as temporary:
+        receipt = Path(temporary) / "production-image-archive.json"
+        subprocess.run([
+            "gh", "run", "download", run, "--repo", REPO,
+            "--name", f"production-image-archive-{run}-{attempt}", "--dir", temporary,
+        ], check=True)
+        payload = json.loads(receipt.read_text())
+    expected = {"schema": 1, "run": run, "attempt": attempt, "sha": sha}
+    if any(payload.get(key) != value for key, value in expected.items()):
+        raise ValueError("archive receipt does not match the successful production run")
+    return payload["images"]
+
+
 def archive_release(run_id, destination, *, expected_sha=None):
     repo = REPO
     run = str(run_id)
@@ -93,7 +106,7 @@ def archive_release(run_id, destination, *, expected_sha=None):
     if (after["run_attempt"] != before["run_attempt"] or after["head_sha"] != before["head_sha"]
             or after["conclusion"] != "success"):
         raise ValueError("production release attempt changed or did not succeed")
-    archive(list(serving_images(release=(run, after["run_attempt"]))), destination)
+    archive(deployed_image_receipt(run, after["run_attempt"], after["head_sha"]), destination)
 
 
 def dispatch_and_archive(branch, inputs, destination):

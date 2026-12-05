@@ -31,16 +31,12 @@ def protect_images(images):
             raise RuntimeError("production image protection tag mismatch")
 
 
-def serving_images(*, release=None):
+def serving_images():
     for service in SERVICES:
         descriptor = cloud("run", "services", "describe", service, "--region=" + REGION)
         live = [row for row in descriptor["status"]["traffic"] if row.get("percent")]
         if len(live) != 1 or live[0]["percent"] != 100:
             raise RuntimeError("a single serving production revision is required: " + service)
-        if release is not None and service in ("web-prod", "worker-prod"):
-            run, attempt = release
-            if live[0]["revisionName"] != f"{service}-r{run}-{attempt}-candidate":
-                raise RuntimeError("serving revision does not belong to requested release: " + service)
         revision = cloud("run", "revisions", "describe", live[0]["revisionName"], "--region=" + REGION)
         if revision["metadata"].get("labels", {}).get("serving.knative.dev/service") != service:
             raise RuntimeError("production image service mismatch: " + service)

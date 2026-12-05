@@ -536,6 +536,17 @@ jobs:
             sleep 1
           done
           uv run --project backend --extra dev --frozen python scripts/production_online_release.py
+      - name: Record exact deployed image digests for Mac archive
+        env:
+          ARCHIVE_WEB_IMAGE: ${{ needs.build-frontend.outputs.image }}
+          ARCHIVE_WORKER_IMAGE: ${{ needs.build-backend.outputs.image }}
+          ARCHIVE_AGENT_IMAGE: ${{ needs.build-agent.outputs.image }}
+        run: uv run --project backend --extra dev --frozen python scripts/capture_production_archive_receipt.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-image-archive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-image-archive.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1178,6 +1189,18 @@ jobs:
           name: hospital-delivery-activation-failure-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/hospital-activation-failure.json
           if-no-files-found: ignore
+      - name: Record exact deployed image digests for Mac archive
+        env:
+          ARCHIVE_WEB_IMAGE: ${{ needs.build-frontend.outputs.image }}
+          ARCHIVE_WORKER_IMAGE: ${{ needs.build-backend.outputs.image }}
+          ARCHIVE_AGENT_IMAGE: ${{ needs.build-agent.outputs.image }}
+          ARCHIVE_PRODUCER_IMAGE: ${{ needs.build-backend.outputs.producer_image }}
+        run: uv run --project backend --extra dev --frozen python scripts/capture_production_archive_receipt.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-image-archive-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/production-image-archive.json
+          if-no-files-found: error
 
   build-agent:
     needs: [source-gate, build-backend]
