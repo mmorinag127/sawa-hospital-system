@@ -93,7 +93,7 @@ def current_originals():
     return result
 
 
-def verify_candidate(envelope):
+def verify_candidate(envelope, *, recorded_originals=None):
     payload = verify_signed(envelope)
     require_database_restore_rehearsal()
     db = verify_signed(json.loads(EVIDENCE.read_text()))
@@ -103,9 +103,15 @@ def verify_candidate(envelope):
             or payload["snapshot_sha256"] != db["dump_sha256"]
             or any(not re.fullmatch(r"[0-9a-f]{64}", payload["observations"][key]) for key in OBSERVATIONS)):
         raise ValueError("candidate evidence is not bound to the verified restore")
-    originals = current_originals()
+    if recorded_originals is None:
+        originals = current_originals()
+    else:
+        if set(recorded_originals) != set(SERVICES):
+            raise ValueError("restore record does not contain the complete original service set")
+        originals = {name: {key: target[key] for key in ("revision", "uid", "images")}
+                     for name, target in recorded_originals.items()}
     if payload["originals"] != originals:
-        raise ValueError("serving production originals changed")
+        raise ValueError("production originals do not match candidate evidence")
     images = payload["candidate_images"]
     if (set(images) != {"frontend", "backend", "agent-runtime", "ocr-pipeline"}
             or [images["ocr-pipeline"]] != originals["ocr-pipeline-prod"]["images"]
@@ -128,10 +134,16 @@ def verify_candidate(envelope):
             raise ValueError("candidate registry digest or protection tag differs")
     for service, original in originals.items():
         revision = cloud("run", "revisions", "describe", original["revision"], "--region=" + REGION)
-        if revision["metadata"]["uid"] != original["uid"] or revision_images(revision) != original["images"]:
+        metadata = revision["metadata"]
+        if (metadata["uid"] != original["uid"] or metadata.get("deletionTimestamp")
+                or metadata["labels"]["serving.knative.dev/service"] != service
+                or revision_images(revision) != original["images"]):
             raise ValueError("original revision changed before candidate planning")
-        descriptor = cloud("run", "services", "describe", service, "--region=" + REGION)
-        candidate_service_spec(descriptor, revision, images, service + "-rebuilt-validation")
+        if recorded_originals is None:
+            descriptor = cloud("run", "services", "describe", service, "--region=" + REGION)
+            candidate_service_spec(descriptor, revision, images, service + "-rebuilt-validation")
+        else:
+            candidate_containers(service, revision, images)
     return images
 
 

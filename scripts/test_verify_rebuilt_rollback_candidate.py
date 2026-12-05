@@ -1,11 +1,33 @@
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
 
 from registry_image_digest import PREFIX
+import verify_rebuilt_rollback_candidate as verifier
 from verify_rebuilt_rollback_candidate import candidate_containers, candidate_service_spec
 
 
 class RebuiltCandidateSpecTests(unittest.TestCase):
+    def test_recovery_record_must_match_signed_originals_before_cloud_access(self):
+        originals = {name: {"revision": name + "-old", "uid": "original", "images": ["original-image"]}
+                     for name in verifier.SERVICES}
+        payload = {
+            "kind": "isolated-rebuilt-candidate-evidence-v1",
+            "source_revision": "a" * 40,
+            "migration_source_sha256": "migration",
+            "snapshot_sha256": "dump",
+            "observations": dict.fromkeys(verifier.OBSERVATIONS, "a" * 64),
+            "originals": originals,
+        }
+        recorded = deepcopy(originals)
+        recorded["worker-prod"]["uid"] = "different"
+        with patch.object(verifier, "verify_signed", side_effect=[payload, {"dump_sha256": "dump"}]), patch.object(
+            verifier, "migration_source_digest", return_value="migration",
+        ), patch.object(verifier, "require_database_restore_rehearsal"), patch.object(verifier, "cloud") as cloud:
+            with self.assertRaisesRegex(ValueError, "originals do not match"):
+                verifier.verify_candidate({}, recorded_originals=recorded)
+            cloud.assert_not_called()
+
     def test_candidate_service_keeps_all_original_traffic(self):
         target = "worker-prod"
         old = target + "-original"
