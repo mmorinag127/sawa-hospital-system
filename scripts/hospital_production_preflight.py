@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from hospital_release_context import PROJECT, REGION, require_context
-from local_receipt_signing import verify_signed
+from local_receipt_signing import canonical, verify_signed
 
 
 def cloud(*args):
@@ -222,6 +222,15 @@ def run(capture_only=False):
     receipt = {"run": os.environ["GITHUB_RUN_ID"], "sha": os.environ["GITHUB_SHA"],
                "ref": os.environ["GITHUB_REF"], "project": PROJECT, "region": REGION,
                "services": rollback, "rollback_strategy": strategy}
+    evidence = os.environ.get("REBUILT_RETENTION_EVIDENCE", "")
+    if evidence:
+        if strategy != "restore_database":
+            raise RuntimeError("rebuilt retention requires database restore strategy")
+        from verify_rebuilt_rollback_candidate import verify_candidate
+
+        envelope = json.loads(evidence)
+        verify_candidate(envelope, recorded_originals=rollback)
+        receipt["rebuilt_retention_evidence_sha256"] = hashlib.sha256(canonical(envelope)).hexdigest()
     if maintenance and maintenance.get('resume_origin'):
         receipt['resume_origin'] = maintenance['resume_origin']
     (Path(os.environ["RUNNER_TEMP"]) / "hospital-rollback.json").write_text(json.dumps(receipt))

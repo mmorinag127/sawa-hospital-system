@@ -1,5 +1,6 @@
 """Owner-dispatched database recovery; keep services disabled on any failure."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ from urllib.request import Request, urlopen
 
 from hospital_production_preflight import cloud, require_runtime_act_as, revision_images
 from hospital_release_context import PROJECT, REGION, require_context
+from local_receipt_signing import canonical
 
 SERVICES = ("web-prod", "worker-prod", "ocr-pipeline-prod")
 INSTANCE = "orders-prod"
@@ -365,6 +367,8 @@ def rebuild():
             instance.get("settings", {}).get("backupConfiguration") == result["original_backup_configuration"],
             "restored database or backup policy changed")
     evidence = json.loads(env["REBUILT_RECOVERY_EVIDENCE"])
+    require(original.get("rebuilt_retention_evidence_sha256") ==
+            hashlib.sha256(canonical(evidence)).hexdigest(), "candidate differs from the approved release record")
     images = verify_candidate(evidence, recorded_originals=result["services"])
     planned = {}
     previous = {}

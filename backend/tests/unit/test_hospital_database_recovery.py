@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -122,7 +123,7 @@ def test_finish_never_restores_database_or_enables_services(context, monkeypatch
     assert receipt["services_still_disabled"] is True
 
 
-@pytest.mark.parametrize("scenario", ["success", "unpaused", "candidate-failed"])
+@pytest.mark.parametrize("scenario", ["success", "unpaused", "candidate-failed", "different-receipt"])
 def test_rebuilt_continuation_stays_disabled(context, monkeypatch, tmp_path, scenario):
     import verify_rebuilt_rollback_candidate as candidate
 
@@ -135,6 +136,9 @@ def test_rebuilt_continuation_stays_disabled(context, monkeypatch, tmp_path, sce
         "sha": record["sha"], "ref": record["ref"], "run": record["original_run"],
         "project": recovery.PROJECT, "region": recovery.REGION,
         "rollback_strategy": "restore_database", "services": record["services"],
+        "rebuilt_retention_evidence_sha256": hashlib.sha256(
+            recovery.canonical({"unexpected": True} if scenario == "different-receipt" else {}),
+        ).hexdigest(),
     }))
     def plan(service, revision, images, name):
         return {"metadata": {"name": name.split("-rebuilt-")[0]},

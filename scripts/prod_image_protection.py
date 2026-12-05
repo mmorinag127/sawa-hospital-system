@@ -1,6 +1,7 @@
 """Protect the exact production rollback and candidate images before rollout."""
 
 import argparse
+import json
 import os
 import subprocess
 
@@ -56,7 +57,15 @@ def main():
             or [entry["account"] for entry in cloud("auth", "list", "--filter=status:ACTIVE")]
             != [f"sawa-github-deploy-prod@{PROJECT}.iam.gserviceaccount.com"]):
         raise RuntimeError("exact production release identity required")
-    originals = list(serving_images()) if args.serving else []
+    evidence = os.environ.get("REBUILT_RETENTION_EVIDENCE", "")
+    if evidence:
+        if not args.serving or os.environ.get("ROLLBACK_STRATEGY") != "restore_database":
+            raise RuntimeError("rebuilt retention requires an explicit database restore release")
+        from verify_rebuilt_rollback_candidate import verify_candidate
+
+        originals = list(verify_candidate(json.loads(evidence)).values())
+    else:
+        originals = list(serving_images()) if args.serving else []
     protect_images([*originals, *args.images])
     print("Production image manifests and retention tags verified")
 

@@ -67,6 +67,9 @@ on:
       rebuilt_recovery_evidence:
         description: "Signed candidate evidence for REBUILD_RESTORED_ORDERS_PROD only"
         type: string
+      rebuilt_retention_evidence:
+        description: "Signed rebuilt candidate evidence for a fresh restore_database rollout only"
+        type: string
       recovery_run:
         description: "Reopening only: completed database recovery run ID"
         type: string
@@ -86,6 +89,7 @@ env:
   SAWA_LOCAL_TEST_PUBLIC_KEY: ${{ vars.SAWA_LOCAL_TEST_PUBLIC_KEY }}
   PRODUCTION_CONFIRMATION: ${{ inputs.production_confirmation }}
   ROLLBACK_STRATEGY: ${{ inputs.rollback_strategy }}
+  REBUILT_RETENTION_EVIDENCE: ${{ inputs.rebuilt_retention_evidence }}
   PROD_AGENT_RUNTIME_CONFIG: ${{ vars.PROD_AGENT_RUNTIME_CONFIG }}
   NODE_OPTIONS: --use-openssl-ca
   CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: /etc/ssl/certs/ca-certificates.crt
@@ -167,11 +171,18 @@ jobs:
           DATABASE_RECOVERY_CONFIRMATION: ${{ inputs.database_recovery_confirmation }}
           HAS_REBUILT_RECOVERY_EVIDENCE: ${{ inputs.rebuilt_recovery_evidence != '' }}
           ROLLBACK_MODE: ${{ inputs.rollback_mode }}
+          HAS_REBUILT_RETENTION_EVIDENCE: ${{ inputs.rebuilt_retention_evidence != '' }}
         run: |
           set -euo pipefail
           test "$EVENT_NAME" = "workflow_dispatch"
           test "$ACTOR" = "$OWNER"
           test "$PRODUCTION_CONFIRMATION" = "DEPLOY_PRODUCTION"
+          if [[ "$HAS_REBUILT_RETENTION_EVIDENCE" == true ]]; then
+            test "$ROLLBACK_STRATEGY" = restore_database
+            test "$ONLINE_RELEASE" = false
+            test "$VERIFY_REBUILT_CANDIDATE" = false
+            test -z "$ROLLBACK_RUN$MAINTENANCE_RESUME_RUN$MIGRATED_CONTINUATION$RECOVERY_RUN$DATABASE_RECOVERY_CONFIRMATION"
+          fi
           if [[ "$DATABASE_RECOVERY_CONFIRMATION" == REBUILD_RESTORED_ORDERS_PROD ]]; then
             test "$ROLLBACK_MODE" = database
             test "$HAS_REBUILT_RECOVERY_EVIDENCE" = true
