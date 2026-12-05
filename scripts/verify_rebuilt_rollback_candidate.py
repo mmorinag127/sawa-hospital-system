@@ -44,6 +44,37 @@ def candidate_containers(service, revision, images):
     return containers
 
 
+def candidate_service_spec(descriptor, revision, images, candidate_name):
+    """Build a new revision template while leaving the serving revision at 100%."""
+    service = descriptor["metadata"]["name"]
+    original = revision["metadata"]["name"]
+    if (not candidate_name.startswith(service + "-") or candidate_name == original
+            or not re.fullmatch(r"[a-z][a-z0-9-]{1,61}[a-z0-9]", candidate_name)):
+        raise ValueError("new candidate revision name required")
+    if descriptor["status"]["latestReadyRevisionName"] != original:
+        raise ValueError("service template does not identify the original revision")
+    traffic = descriptor["status"]["traffic"]
+    if traffic != [{"percent": 100, "revisionName": original}]:
+        raise ValueError("exact original traffic without candidate tags required")
+    spec = deepcopy(descriptor["spec"])
+    template = spec["template"]
+    target = deepcopy(revision["spec"])
+    original_containers = template["spec"]["containers"]
+    if len(original_containers) == len(target["containers"]) == 1 and "name" not in original_containers[0]:
+        target["containers"][0].pop("name", None)
+    if target != template["spec"] or any(
+        revision["metadata"]["annotations"].get(key) != value
+        for key, value in template["metadata"].get("annotations", {}).items()
+    ):
+        raise ValueError("service runtime template drifted from original revision")
+    rebuilt = candidate_containers(service, revision, images)
+    for container, transformed in zip(original_containers, rebuilt, strict=True):
+        container["image"] = transformed["image"]
+    template["metadata"]["name"] = candidate_name
+    spec["traffic"] = deepcopy(traffic)
+    return spec
+
+
 def current_originals():
     result = {}
     for service in SERVICES:
@@ -99,7 +130,8 @@ def verify_candidate(envelope):
         revision = cloud("run", "revisions", "describe", original["revision"], "--region=" + REGION)
         if revision["metadata"]["uid"] != original["uid"] or revision_images(revision) != original["images"]:
             raise ValueError("original revision changed before candidate planning")
-        candidate_containers(service, revision, images)
+        descriptor = cloud("run", "services", "describe", service, "--region=" + REGION)
+        candidate_service_spec(descriptor, revision, images, service + "-rebuilt-validation")
     return images
 
 
