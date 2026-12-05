@@ -1,6 +1,7 @@
 """Check isolated candidate evidence without authorizing a production mutation."""
 
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 import re
@@ -18,6 +19,29 @@ OBSERVATIONS = (
     "web_worker_agent_portal_session",
     "agent_db_backed_configuration",
 )
+EXPECTED_ROLES = {
+    "web-prod": {"frontend", "agent-runtime"},
+    "worker-prod": {"backend"},
+    "ocr-pipeline-prod": {"ocr-pipeline"},
+}
+
+
+def candidate_containers(service, revision, images):
+    """Replace only container images from a verified immutable revision."""
+    containers = deepcopy(revision["spec"]["containers"])
+    if len(containers) != len(EXPECTED_ROLES[service]):
+        raise ValueError("unexpected original container count: " + service)
+    seen = set()
+    for container in containers:
+        original = IMAGE.fullmatch(container["image"])
+        if not original or original[1] not in EXPECTED_ROLES[service] or original[1] in seen:
+            raise ValueError("unexpected original container role: " + service)
+        role = original[1]
+        if role == "agent-runtime" and container.get("name") != role:
+            raise ValueError("original agent container identity differs")
+        seen.add(role)
+        container["image"] = images[role]
+    return containers
 
 
 def current_originals():
@@ -71,6 +95,11 @@ def verify_candidate(envelope):
         if (resolve_image_digest(image) != image
                 or resolve_image_digest(repository + ":" + TAG_PREFIX + digest) != image):
             raise ValueError("candidate registry digest or protection tag differs")
+    for service, original in originals.items():
+        revision = cloud("run", "revisions", "describe", original["revision"], "--region=" + REGION)
+        if revision["metadata"]["uid"] != original["uid"] or revision_images(revision) != original["images"]:
+            raise ValueError("original revision changed before candidate planning")
+        candidate_containers(service, revision, images)
     return images
 
 
