@@ -626,14 +626,14 @@ def hold_on_failure():
 
 
 def resume_writer(name, expected_image):
-    if expected_image and '@sha256:' not in expected_image and ':' in expected_image.rsplit('/', 1)[-1]:
-        from registry_image_digest import resolve_image_digest
-        expected_image = resolve_image_digest(expected_image)
     _, record = load()
     require(name in WRITERS and record["database_drained"], "verified maintenance required")
     service = cloud("run", "services", "describe", name, "--region=" + REGION)
     revision_name = serving(service)
     require(revision_name != record["services"][name]["revision"], "never reopen original writer on migrated DB")
+    if expected_image and ('@sha256:' in expected_image or ':' in expected_image.rsplit('/', 1)[-1]):
+        from registry_image_digest import resolve_image_digest
+        expected_image = resolve_image_digest(expected_image)
     revision = cloud("run", "revisions", "describe", revision_name, "--region=" + REGION)
     images = [item["image"] for item in revision["spec"]["containers"]]
     require(expected_image and (expected_image in images or expected_image in revision_images(revision)),

@@ -279,6 +279,39 @@ def test_writer_tag_resolves_to_exact_serving_digest_before_reopening(monkeypatc
     assert len(updates) == 1 and '--scaling=auto' in updates[0]
 
 
+@pytest.mark.parametrize('mismatch', [False, True])
+def test_writer_oci_index_digest_resolves_to_platform_digest_before_reopening(monkeypatch, tmp_path, mismatch):
+    from types import SimpleNamespace
+    record_fixture(monkeypatch, tmp_path)
+    index_image = 'registry/ocr-pipeline@sha256:' + 'a' * 64
+    child_digest = 'registry/ocr-pipeline@sha256:' + 'b' * 64
+    other_digest = 'registry/ocr-pipeline@sha256:' + 'd' * 64
+    resolve = Mock(return_value=child_digest)
+    monkeypatch.setitem(sys.modules, 'registry_image_digest', SimpleNamespace(resolve_image_digest=resolve))
+    updates = []
+    def cloud(*args):
+        if args[1] == 'revisions':
+            actual_digest = other_digest if mismatch else child_digest
+            return {'status': {'imageDigest': actual_digest},
+                    'spec': {'containers': [{'image': actual_digest, 'env': [{'name': 'SAWA_RELEASE_READ_ONLY', 'value': '1'}]}]}}
+        if args[2] == 'update':
+            updates.append(args)
+            return {}
+        service = descriptor('new-producer')
+        service['metadata']['annotations'] = {'run.googleapis.com/scalingMode': 'automatic' if updates else 'manual', 'run.googleapis.com/manualInstanceCount': '0'}
+        return service
+    monkeypatch.setattr(maintenance, 'cloud', cloud)
+    if mismatch:
+        with pytest.raises(RuntimeError, match='new writer image mismatch'):
+            maintenance.resume_writer('ocr-pipeline-prod', index_image)
+        resolve.assert_called_once_with(index_image)
+        assert not updates
+    else:
+        maintenance.resume_writer('ocr-pipeline-prod', index_image)
+        resolve.assert_called_once_with(index_image)
+        assert len(updates) == 1 and '--scaling=auto' in updates[0]
+
+
 def test_writer_resume_uses_locked_backend_dependency_runtime():
     root = Path(__file__).resolve().parents[3]
     worker = (root / 'scripts/deploy_worker_prod_with_checks.sh').read_text()

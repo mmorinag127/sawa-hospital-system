@@ -125,3 +125,110 @@ def test_runtime_repair_requires_original_full_receipt(monkeypatch, version):
     else:
         subject.verify_runtime_repair_receipt('a' * 40)
         assert validated == [True]
+
+
+@pytest.mark.parametrize('case', [
+    'stopped-original-worker',
+    'running-original-worker',
+    'frontend-failed-original-worker',
+    'new-worker-without-readonly',
+])
+def test_migrated_continuation_allows_only_stopped_undeployed_original_writer(monkeypatch, tmp_path, case):
+    old_image = 'registry/backend@sha256:' + 'a' * 64
+    new_producer_image = 'registry/ocr-pipeline@sha256:' + 'c' * 64
+    new_worker_image = 'registry/backend@sha256:' + 'd' * 64
+    e = {'GITHUB_RUN_ID': '222', 'GITHUB_REPOSITORY': 'owner/repo', 'GITHUB_SHA': 'b' * 40,
+         'GITHUB_REF': 'refs/heads/release/prod-new'}
+    for key, value in e.items():
+        monkeypatch.setenv(key, value)
+    path = tmp_path / 'hospital-maintenance.json'
+    monkeypatch.setattr(subject, 'context', lambda: path)
+    record = {
+        'run': '111',
+        'sha': 'a' * 40,
+        'services': {
+            'web-prod': {'revision': 'old-web', 'uid': 'old-web-uid', 'images': ['old-web-image']},
+            'worker-prod': {'revision': 'old-worker', 'uid': 'old-worker-uid', 'images': [old_image]},
+            'ocr-pipeline-prod': {'revision': 'old-ocr', 'uid': 'old-ocr-uid', 'images': ['old-ocr-image']},
+        },
+        'database_drained': True,
+        'portal_bootstrap_complete': True,
+        'reopened': False,
+    }
+    rollback = {'run': '111', 'sha': 'a' * 40, 'services': copy.deepcopy(record['services'])}
+    backup = {'id': '77', 'instance': 'orders-prod', 'status': 'SUCCESSFUL', 'description': 'release-' + 'a' * 40 + '-111'}
+    run = {'event': 'workflow_dispatch', 'status': 'completed', 'conclusion': 'failure',
+           'path': '.github/workflows/deploy-prod.yml', 'actor': {'login': 'owner'},
+           'triggering_actor': {'login': 'owner'}, 'head_branch': 'release/prod-old', 'head_sha': 'a' * 40, 'run_attempt': 1}
+    frontend_failed = case == 'frontend-failed-original-worker'
+    def output(command, **kwargs):
+        if command[0] == 'git':
+            return ''
+        if '/jobs?' in command[-1]:
+            page = {'jobs': [
+                {'name': 'prod-db-bootstrap-gate', 'conclusion': 'success'},
+                {'name': 'deploy-backend', 'conclusion': 'success' if frontend_failed else 'failure'},
+                {'name': 'deploy-frontend', 'conclusion': 'failure' if frontend_failed else 'skipped'},
+            ]}
+            return json.dumps([page] if '--slurp' in command else page)
+        return json.dumps(run)
+    monkeypatch.setattr(subject.subprocess, 'check_output', output)
+    def execute(command, **kwargs):
+        if command[0] == 'gh':
+            root = Path(command[command.index('--dir') + 1])
+            for name, value in [('hospital-maintenance.json', record), ('hospital-rollback.json', rollback), ('orders-prod-recovery-point.json', backup)]:
+                (root / name).write_text(json.dumps(value))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(subject.subprocess, 'run', execute)
+    worker_writer = (
+        {'revision': 'new-worker', 'uid': 'new-worker-uid', 'images': [new_worker_image]}
+        if case == 'new-worker-without-readonly'
+        else {'revision': 'old-worker', 'uid': 'old-worker-uid', 'images': [old_image]}
+    )
+    proof = {
+        'run': '111',
+        'writers': {
+            'worker-prod': worker_writer,
+            'ocr-pipeline-prod': {'revision': 'new-ocr', 'uid': 'new-ocr-uid', 'images': [new_producer_image]},
+        },
+    }
+    def cloud(*args):
+        assert args[2] == 'describe'
+        if args[0] == 'sql':
+            return backup
+        if args[1] == 'services':
+            name = args[3]
+            if name == 'worker-prod':
+                annotations = (
+                    {'run.googleapis.com/scalingMode': 'automatic'}
+                    if case == 'running-original-worker'
+                    else {'run.googleapis.com/scalingMode': 'manual', 'run.googleapis.com/manualInstanceCount': '0'}
+                )
+                return {'metadata': {'annotations': annotations}, 'status': {'traffic': [{'percent': 100, 'revisionName': worker_writer['revision']}]}}
+            return {'metadata': {'annotations': {'run.googleapis.com/scalingMode': 'manual', 'run.googleapis.com/manualInstanceCount': '0'}},
+                    'status': {'traffic': [{'percent': 100, 'revisionName': 'new-ocr'}]}}
+        rev = args[3]
+        if rev == 'old-web':
+            return {'metadata': {'uid': 'old-web-uid'}, 'spec': {'containers': [{'image': 'old-web-image'}]}}
+        if rev == 'old-ocr':
+            return {'metadata': {'uid': 'old-ocr-uid'}, 'spec': {'containers': [{'image': 'old-ocr-image'}]}}
+        if rev == 'old-worker':
+            return {'metadata': {'uid': 'old-worker-uid'}, 'spec': {'containers': [{'image': old_image, 'env': []}]}}
+        if rev == 'new-worker':
+            return {'metadata': {'uid': 'new-worker-uid'}, 'spec': {'containers': [{'image': new_worker_image, 'env': []}]}}
+        return {'metadata': {'uid': 'new-ocr-uid'}, 'spec': {'containers': [{'image': new_producer_image, 'env': [{'name': 'SAWA_RELEASE_READ_ONLY', 'value': '1'}]}]}}
+    monkeypatch.setattr(subject, 'cloud', cloud)
+    mutations = []
+    monkeypatch.setattr(subject, 'verify_display', lambda: mutations.append('display'))
+    def stop(targets):
+        assert targets == {'worker-prod': 'old-worker', 'ocr-pipeline-prod': 'new-ocr'}
+        mutations.append('stop')
+    monkeypatch.setattr(subject, 'stop_writers', stop)
+    if case == 'stopped-original-worker':
+        subject.resume(proof)
+        assert mutations == ['display', 'stop']
+        assert path.exists()
+    else:
+        with pytest.raises(RuntimeError, match='writer is not read-only'):
+            subject.resume(proof)
+        assert not mutations and not path.exists()

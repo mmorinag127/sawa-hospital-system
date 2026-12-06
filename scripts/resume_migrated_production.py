@@ -109,8 +109,19 @@ def resume(proof):
         require(serving(service) == expected['revision'], 'writer traffic changed')
         revision = cloud('run', 'revisions', 'describe', expected['revision'], '--region=asia-northeast2')
         require(revision['metadata']['uid'] == expected['uid'] and revision_images(revision) == expected['images'], 'writer immutable identity changed')
-        require(all(any(v.get('name') == 'SAWA_RELEASE_READ_ONLY' and v.get('value') == '1' for v in c.get('env', []))
-                    for c in revision['spec']['containers']), 'writer is not read-only')
+        original_writer = record['services'][name]
+        annotations = service.get('metadata', {}).get('annotations', {})
+        is_readonly = all(any(v.get('name') == 'SAWA_RELEASE_READ_ONLY' and v.get('value') == '1' for v in c.get('env', []))
+                          for c in revision['spec']['containers'])
+        is_stopped_original = (
+            not frontend_failed
+            and expected['revision'] == original_writer['revision']
+            and expected['uid'] == original_writer['uid']
+            and expected['images'] == original_writer['images']
+            and annotations.get('run.googleapis.com/scalingMode') == 'manual'
+            and str(annotations.get('run.googleapis.com/manualInstanceCount')) == '0'
+        )
+        require(is_readonly or is_stopped_original, 'writer is not read-only')
     origin = copy.deepcopy(record)
     for key in ('candidate_revision', 'candidate_uid', 'candidate_images', 'candidate_tag', 'candidate_url',
                 'held_after_failure', 'failure_hold_unconfirmed'):
