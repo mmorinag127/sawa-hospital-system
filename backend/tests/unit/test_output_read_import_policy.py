@@ -79,7 +79,11 @@ def test_binding_rejection_precedes_serialization(imported, monkeypatch, change)
 ])
 def test_all_output_entrypoints_use_common_policy(module, function):
     root = Path(__file__).resolve().parents[2] / "src/services"
-    tree = ast.parse((root / (module + ".py")).read_text())
+    package = {"output_builder": "output"}.get(module)
+    paths = [root / (module + ".py")]
+    if package:
+        paths.extend(sorted((root / package).glob("*.py")))
+    tree = ast.parse("\n".join(path.read_text() for path in paths))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == function)
     calls = [n.func for n in ast.walk(node) if isinstance(n, ast.Call)]
     names = [n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else None for n in calls]

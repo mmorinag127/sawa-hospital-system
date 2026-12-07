@@ -68,7 +68,11 @@ def test_services_do_not_run_schema_repairs_at_import_or_read_time() -> None:
         "DROP CONSTRAINT",
     )
     offenders: list[str] = []
-    for path in sorted((ROOT / "src" / "services").glob("*.py")):
+    services = ROOT / "src" / "services"
+    paths = list(services.glob("*.py"))
+    for package in ("output", "workflow_v2", "menu"):
+        paths.extend((services / package).glob("*.py"))
+    for path in sorted(paths):
         text = path.read_text(encoding="utf-8")
         if path.name == "order_cleanup_manifest_v1.py":
             tree = ast.parse(text)

@@ -65,7 +65,7 @@ def test_review_verifier_rejects_multiple_candidates_for_own_execution(monkeypat
 
 def test_exact_evidence_retrieval_is_order_and_template_scoped_readonly():
     root = Path(__file__).resolve().parents[3]
-    service = ast.parse((root / 'backend/src/services/order_workflow_v2_service.py').read_text())
+    service = ast.parse('\n'.join(p.read_text() for p in [root / 'backend/src/services/order_workflow_v2_service.py', *sorted((root / 'backend/src/services/workflow_v2').glob('*.py'))]))
     function = next(node for node in service.body if isinstance(node, ast.FunctionDef) and node.name == 'get_ocr_result')
     source = ast.unparse(function)
     assert 'OrderOcrEvidenceRun.id == normalized_result_id' in source
