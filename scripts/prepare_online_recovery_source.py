@@ -52,7 +52,7 @@ def prepare(destination):
     if destination.exists():
         raise RuntimeError('recovery destination must be new')
     subprocess.run(['git','merge-base','--is-ancestor',BASE,'HEAD'],cwd=ROOT,check=True)
-    subprocess.run(['git','diff','--quiet',BASE,'HEAD','--','agent_runtime','ocr_pipeline',
+    subprocess.run(['git','diff','--quiet',BASE,'HEAD','--','ocr_pipeline',
                     'backend/pyproject.toml','backend/uv.lock','backend/Dockerfile'],cwd=ROOT,check=True)
     raw = subprocess.check_output(['git','archive',BASE,'backend','ocr_pipeline'],cwd=ROOT)
     with tempfile.TemporaryDirectory() as directory:

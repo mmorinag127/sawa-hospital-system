@@ -60,14 +60,7 @@ def current_database_uri(default_uri):
 
 
 @contextmanager
-def control_session_scope(control_session_local, default_engine):
+def control_session_scope(session_scope_fn):
     with staging_data.dataset_context("test"):
-        session = control_session_local(bind=default_engine)
-        try:
+        with session_scope_fn() as session:
             yield session
-            session.commit()
-        except Exception:
-            session.rollback()
-            raise
-        finally:
-            session.close()

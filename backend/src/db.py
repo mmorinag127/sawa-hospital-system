@@ -66,7 +66,7 @@ def SessionLocal(**kwargs):
 
 
 def control_session_scope():
-    return replay.control_session_scope(ControlSessionLocal, engine)
+    return replay.control_session_scope(session_scope)
 
 
 @contextmanager

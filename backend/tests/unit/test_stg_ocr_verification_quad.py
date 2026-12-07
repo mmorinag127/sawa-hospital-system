@@ -134,12 +134,27 @@ def test_only_own_new_evidence_completes(fault):
 
 def source_function(module, name, namespace):
     # Execute the production serializer body without importing its DB services.
-    path = SCRIPT.parent.parent / 'backend/src/services' / (module + '.py')
-    tree = ast.parse(path.read_text())
-    function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name)
-    unit = ast.Module(body=[ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0), function], type_ignores=[])
-    exec(compile(ast.fix_missing_locations(unit), str(path), 'exec'), namespace)
-    return namespace[name], function
+    services_dir = SCRIPT.parent.parent / 'backend/src/services'
+    package = {
+        'order_service': 'orders',
+        'output_builder': 'output',
+        'order_workflow_v2_service': 'workflow_v2',
+        'menu_service': 'menu',
+    }.get(module)
+    paths = [services_dir / (module + '.py')]
+    if package:
+        paths.extend(sorted((services_dir / package).glob('*.py')))
+    for path in paths:
+        tree = ast.parse(path.read_text())
+        function = next(
+            (node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == name),
+            None,
+        )
+        if function is not None:
+            unit = ast.Module(body=[ast.ImportFrom(module='__future__', names=[ast.alias(name='annotations')], level=0), function], type_ignores=[])
+            exec(compile(ast.fix_missing_locations(unit), str(path), 'exec'), namespace)
+            return namespace[name], function
+    raise StopIteration(name)
 
 
 def row_for(function, argument, **values):

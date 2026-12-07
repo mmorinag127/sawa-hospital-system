@@ -79,7 +79,7 @@ def test_binding_rejection_precedes_serialization(imported, monkeypatch, change)
 ])
 def test_all_output_entrypoints_use_common_policy(module, function):
     root = Path(__file__).resolve().parents[2] / "src/services"
-    package = {"output_builder": "output"}.get(module)
+    package = {"order_service": "orders", "output_builder": "output"}.get(module)
     paths = [root / (module + ".py")]
     if package:
         paths.extend(sorted((root / package).glob("*.py")))

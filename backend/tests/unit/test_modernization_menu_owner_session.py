@@ -339,7 +339,9 @@ def test_active_ingest_and_quad_axis_callers_explicitly_forward_session():
     ]:
         path = Path(module.__file__)
         paths = [path]
-        if module is workflow:
+        if module is orders:
+            paths.extend(sorted(path.with_name("orders").glob("*.py")))
+        elif module is workflow:
             paths.extend(sorted(path.with_name("workflow_v2").glob("*.py")))
         tree = ast.parse("\n".join(p.read_text(encoding="utf-8") for p in paths))
         definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == function)
