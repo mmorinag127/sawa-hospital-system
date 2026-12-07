@@ -14,7 +14,7 @@ import pytest
 from test_h2_grid_source_contract import ROOT, MAIN, URI_BINDINGS, definitions, owned_pipeline, _uri_codec, _figure_markup
 
 STORAGE = ROOT / "backend/src/services/storage_service.py"
-ORDER = ROOT / "backend/src/services/order_service.py"
+ORDER_PREVIEWS = ROOT / "backend/src/services/orders/previews.py"
 
 
 @pytest.fixture(autouse=True)
@@ -206,7 +206,7 @@ def test_ambiguous_uri_never_dispatches_reader_or_signer(uri):
 
 def test_signing_failure_is_stop_and_non_gcs_originals_are_unchanged():
     def fail(uri): raise RuntimeError("actual signer failure")
-    ns = definitions(ORDER, ["_signed_url_from_uri"], {"urlparse": urlparse,
+    ns = definitions(ORDER_PREVIEWS, ["_signed_url_from_uri"], {"urlparse": urlparse,
         "generate_signed_url_from_uri": fail, "logger": SimpleNamespace(warning=lambda *a, **kw: None)})
     with pytest.raises(ValueError, match="storage_signed_url_failed"):
         ns["_signed_url_from_uri"]("gs://bucket/own.png?generation=41")

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 def test_business_function_ast_unchanged():
     path = "backend/src/services/order_service.py"
     before = ast.parse(subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT).decode())
-    after = ast.parse((ROOT / path).read_text())
+    after = ast.parse((ROOT / "backend/src/services/orders/previews.py").read_text())
     from src.services import recorded_hospital_job_status as adapter
     assert service._recorded_hospital_job_status is adapter._recorded_hospital_job_status
     old = next(node for node in before.body if getattr(node, "name", None) == "get_hakodate_pipeline_job_status")

@@ -12,6 +12,12 @@ from src.services import order_service
 from src.services import order_workflow_v2_service
 
 
+def _order_service_source():
+    facade = Path(order_service.__file__)
+    paths = [facade, *sorted(facade.with_name("orders").glob("*.py"))]
+    return "\n".join(path.read_text(encoding="utf-8") for path in paths)
+
+
 def _source_function(path, name):
     return next(node for node in ast.parse(Path(path).read_text(encoding="utf-8")).body
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name)
@@ -272,9 +278,7 @@ def test_queue_callers_dispatch_the_queue_captured_revision_and_attempt():
 
 
 def test_reparse_blocks_implicit_cross_provider_fallback_but_keeps_same_provider_retry():
-    source = Path(order_workflow_v2_service.__file__).parents[1].joinpath(
-        "services", "order_service.py"
-    ).read_text(encoding="utf-8")
+    source = _order_service_source()
 
     assert "provider_fallback_blocked = True" in source
     assert "provider_fallback_blocked" in source
@@ -283,9 +287,7 @@ def test_reparse_blocks_implicit_cross_provider_fallback_but_keeps_same_provider
 
 
 def test_workflow_progress_strips_terminal_updates_before_attempt_write():
-    source = Path(order_workflow_v2_service.__file__).parents[1].joinpath(
-        "services", "order_service.py"
-    ).read_text(encoding="utf-8")
+    source = _order_service_source()
     job_source = Path(order_workflow_v2_service.__file__).parents[1].joinpath(
         "services", "ocr_job_service.py"
     ).read_text(encoding="utf-8")
@@ -438,9 +440,7 @@ def test_reparse_callback_completes_success_failure_and_crash_from_captured_resu
 
 
 def test_reparse_result_contract_exposes_only_its_persisted_evidence_id():
-    source = Path(order_workflow_v2_service.__file__).parents[1].joinpath(
-        "services", "order_service.py"
-    ).read_text(encoding="utf-8")
+    source = _order_service_source()
 
     assert 'serialized["reparse_evidence_run_id"] = reparse_evidence_run_id' in source
     assert 'source="reparse-pipeline-result"' in source
@@ -584,15 +584,12 @@ def test_reparse_callback_rejects_foreign_terminal_receipt(monkeypatch, field, v
 
 
 def test_cache_actual_write_requires_the_callers_real_job_id_and_keeps_first_pass_explicit():
-    source = Path(order_workflow_v2_service.__file__).parents[1].joinpath(
-        "services", "order_service.py"
-    ).read_text(encoding="utf-8")
-    cache = source.split("def _save_order_ocr_cache(", 1)[1].split(
-        "def _load_order_ocr_cache(", 1
-    )[0]
+    path = Path(order_service.__file__).with_name("orders") / "repository.py"
+    source = path.read_text(encoding="utf-8")
+    function = _source_function(path, "_save_order_ocr_cache")
+    cache = ast.get_source_segment(source, function)
 
     assert "normalized_job_id = str(job_id or \"\").strip()" in cache
-    function = _source_function(order_service.__file__, "_save_order_ocr_cache")
     guards = {ast.unparse(node.test): node for node in function.body if isinstance(node, ast.If)}
     for condition in (
         "normalized_job_id and synchronous_write_input is not None",
@@ -616,7 +613,8 @@ def test_cache_actual_write_requires_the_callers_real_job_id_and_keeps_first_pas
     refusal = next(node for node in ast.walk(function) if isinstance(node, ast.If)
                    and ast.unparse(node.test) == "not write_allowed")
     assert isinstance(refusal.body[0], ast.Return) and refusal.body[0].value.value is None
-    sync_fence = _source_function(order_service.__file__, "_synchronous_cache_write_fence")
+    runtime = Path(order_service.__file__).with_name("orders") / "runtime.py"
+    sync_fence = _source_function(runtime, "_synchronous_cache_write_fence")
     assert "captured_processing_config_matches" in ast.unparse(sync_fence)
     assert "lock_current_synchronous_cache_write" in ast.unparse(sync_fence)
     config_guard = next(node for node in sync_fence.body if isinstance(node, ast.If)

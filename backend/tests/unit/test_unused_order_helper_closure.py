@@ -5,6 +5,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = "backend/src/services/order_service.py"
+ORDER_MODULES = (ROOT / SOURCE).with_name("orders")
 BASE = "0d165588f98a12829217938058662a3745a82d8f"
 DELETION = "23916d904943fda3f5b88c2dd9561d28ad9835b1"
 INVENTORY_TEST = "backend/tests/unit/test_workflow_recorded_job_status.py"
@@ -47,6 +48,10 @@ RETIRED = frozenset({
 })
 
 
+def current_order_sources():
+    return [ROOT / SOURCE, *sorted(ORDER_MODULES.glob("*.py"))]
+
+
 def baseline():
     return subprocess.check_output(["git", "show", f"{BASE}:{SOURCE}"], cwd=ROOT).decode()
 
@@ -76,7 +81,8 @@ def test_only_the_fixed_retired_definitions_and_their_separators_are_deleted():
     # Whole-source byte equality and whole-AST equality above cover every
     # retained function without repeatedly scanning the full source per node.
     # Later approved source fixes are not constrained to this deletion-only diff.
-    assert RETIRED.isdisjoint(definitions(ast.parse((ROOT / SOURCE).read_text())))
+    for path in current_order_sources():
+        assert RETIRED.isdisjoint(definitions(ast.parse(path.read_text()))), path
 
 
 def test_retired_definition_metadata_has_no_registration_or_executable_default():
@@ -118,8 +124,9 @@ def test_original_incoming_references_are_closed_within_the_retired_set():
 
 
 def test_no_current_tracked_python_consumer_refers_to_retired_names():
-    files = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for filename in files:
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+    files = set(tracked) | {str(path.relative_to(ROOT)) for path in current_order_sources()}
+    for filename in sorted(files):
         if not filename.endswith(".py") or (ROOT / filename).resolve() == Path(__file__).resolve():
             continue
         tree = ast.parse((ROOT / filename).read_text())

@@ -252,7 +252,7 @@ def test_real_component_threshold_and_score_retained_but_nongrid_cannot_fallback
 
 def test_actual_nested_failure_classifier_requires_typed_quad_not_message_lookalike():
     # Extract the production nested pure classifier, not a copied implementation or producer double.
-    source = Path(__file__).resolve().parents[2] / "src/services/order_service.py"
+    source = Path(__file__).resolve().parents[2] / "src/services/orders/workflow.py"
     tree = ast.parse(source.read_text())
     node, = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_hakodate_rerun_failure_payload"]
     namespace = {"Any": object}
