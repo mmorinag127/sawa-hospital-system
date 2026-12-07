@@ -1,3 +1,4 @@
+import orderWorkflowSource from '../helpers/order-workflow-source.cjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -128,7 +129,7 @@ test('STEP3 still runs after STEP1 failure; unauthorized/error results remain fa
 });
 test('source-grounded controls, saved lineage and safe screenshot path; manual remains last', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const ui = read('../../src/pages/orders/[id]/workflow-v2.tsx');
+  const ui = orderWorkflowSource();
   for (const text of ['workflow steps', '施設 (Step1 必須)', '週 (Step1 必須)', 'data-sheet-row={rowIdx}',
     'data-sheet-col={colIdx}', 'デバッグ用 raw JSON を開く', '{workflow?.saved_sheet_id || "-"}']) assert.ok(ui.includes(text));
   assert.ok(read('../../src/pages/orders/index.tsx').includes('`/orders/${order.id}/workflow-v2`'));

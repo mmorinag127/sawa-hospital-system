@@ -18,7 +18,7 @@ test('unmodified mutation and owner declarations remain exact', () => {
   const names = ['workflowMutationConfig', 'adoptOwnWorkflowCommandResponse',
     'createActionBoundary', 'finalConfirm', 'runOcr', 'selectOcr', 'deleteOcr',
     'saveFacilityTemplateColumns', 'runBagging'];
-  assert.deepEqual(declarations(fs.readFileSync(path.join(root, filename), 'utf8'), names),
+  assert.deepEqual(declarations(require('./helpers/order-workflow-source.cjs')(), names),
     declarations(cp.execFileSync('git', ['show', '9e3b6793:' + filename], {cwd: root, encoding: 'utf8'}), names));
   const lineage = [base, migration, '4c33813', 'ded7f15', 'bdbc6de', '91d293c', '3c5a9ca', 'd26febd', 'd4b7d36', '227cae9', '2a180d57', 'HEAD'];
   for (let i = 1; i < lineage.length; i++)

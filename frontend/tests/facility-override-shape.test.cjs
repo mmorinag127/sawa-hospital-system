@@ -53,7 +53,10 @@ function liveDeclaration(name) {
     assert.ok(found);
     return ts.createPrinter().printNode(ts.EmitHint.Unspecified, found, parsed);
   };
-  assert.equal(declaration(fs.readFileSync(path.join(root, file), 'utf8')), declaration(base));
+  const hookFile = name === 'saveQuadAndRerun'
+    ? 'frontend/src/features/order-workflow/hooks/useGeometryReview.ts'
+    : 'frontend/src/features/order-workflow/hooks/useWorkflowContext.ts';
+  assert.equal(declaration(fs.readFileSync(path.join(root, hookFile), 'utf8')), declaration(base));
   return declaration(base);
 }
 test('live geometry handler retains exact PDF source receipt, ownership and revision CAS', () => {

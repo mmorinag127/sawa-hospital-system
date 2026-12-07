@@ -1,3 +1,4 @@
+import orderWorkflowSource from '../helpers/order-workflow-source.cjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
@@ -49,7 +50,7 @@ for (const name of ['TimeoutError', 'AssertionError']) test(`${name} diagnostics
 
 // Real WebKit, no remote traffic: use the product's exact CSS import, not a mocked click.
 for (const legacy of [true, false]) test(`WebKit pending CSS ${legacy ? 'reproduces old actionability deadlock' : 'is rejected while verified images still wait'}`, async () => {
-  const source = readFileSync(new URL('../../src/pages/orders/[id]/workflow-v2.tsx', import.meta.url), 'utf8');
+  const source = orderWorkflowSource();
   const css = source.match(/@import url\("https:\/\/fonts\.googleapis[^\n]+/)[0];
   const browser = await webkit.launch({headless: true});
   const context = await browser.newContext();
