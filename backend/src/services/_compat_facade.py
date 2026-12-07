@@ -15,6 +15,30 @@ def _is_dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__")
 
 
+class _LiveAttrDescriptor:
+    """Data descriptor exposing a live submodule attribute on a facade class."""
+
+    __slots__ = ("_name", "_owner", "_owner_attr")
+
+    def __init__(self, name: str, owner: types.ModuleType, owner_attr: str) -> None:
+        self._name = name
+        self._owner = owner
+        self._owner_attr = owner_attr
+
+    def __get__(self, obj: CompatFacadeModule | None, owner: type | None = None) -> Any:
+        if obj is None:
+            return self
+        return getattr(self._owner, self._owner_attr)
+
+    def __set__(self, obj: CompatFacadeModule, value: Any) -> None:
+        setattr(self._owner, self._owner_attr, value)
+        obj._propagate_set(self._name, value, skip={(id(self._owner), self._owner_attr)})
+
+    def __delete__(self, obj: CompatFacadeModule) -> None:
+        delattr(self._owner, self._owner_attr)
+        obj._propagate_delete(self._name, skip={(id(self._owner), self._owner_attr)})
+
+
 class CompatFacadeModule(types.ModuleType):
     """Module subclass that propagates monkeypatches across decomposed submodules."""
 
@@ -30,21 +54,15 @@ class CompatFacadeModule(types.ModuleType):
         live = object.__getattribute__(self, "_facade_live").keys()
         return sorted((set(own) | set(live)) - _INTERNAL_ATTRS)
 
-    def __setattr__(self, name: str, value: Any) -> None:
-        if name in _INTERNAL_ATTRS:
-            object.__setattr__(self, name, value)
-            return
-        if _is_dunder(name):
-            super().__setattr__(name, value)
-            return
-        live = object.__getattribute__(self, "_facade_live")
+    def _propagate_set(
+        self,
+        name: str,
+        value: Any,
+        *,
+        skip: Iterable[tuple[int, str]] = (),
+    ) -> None:
         targets = object.__getattribute__(self, "_facade_targets")
-        if name in live:
-            owner, attr = live[name]
-            setattr(owner, attr, value)
-        else:
-            super().__setattr__(name, value)
-        seen: set[tuple[int, str]] = set()
+        seen: set[tuple[int, str]] = set(skip)
         for mod, target_attr in targets.get(name, ()):
             key = (id(mod), target_attr)
             if key not in seen:
@@ -56,18 +74,14 @@ class CompatFacadeModule(types.ModuleType):
                 seen.add((id(mod), name))
                 setattr(mod, name, value)
 
-    def __delattr__(self, name: str) -> None:
-        if _is_dunder(name) or name in _INTERNAL_ATTRS:
-            super().__delattr__(name)
-            return
-        live = object.__getattribute__(self, "_facade_live")
+    def _propagate_delete(
+        self,
+        name: str,
+        *,
+        skip: Iterable[tuple[int, str]] = (),
+    ) -> None:
         targets = object.__getattribute__(self, "_facade_targets")
-        if name in live:
-            owner, attr = live[name]
-            delattr(owner, attr)
-        else:
-            super().__delattr__(name)
-        seen: set[tuple[int, str]] = set()
+        seen: set[tuple[int, str]] = set(skip)
         for mod, target_attr in targets.get(name, ()):
             key = (id(mod), target_attr)
             if key not in seen and hasattr(mod, target_attr):
@@ -78,6 +92,37 @@ class CompatFacadeModule(types.ModuleType):
             if name in mod_dict and (id(mod), name) not in seen:
                 seen.add((id(mod), name))
                 delattr(mod, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        if name in _INTERNAL_ATTRS:
+            object.__setattr__(self, name, value)
+            return
+        if _is_dunder(name):
+            super().__setattr__(name, value)
+            return
+        live = object.__getattribute__(self, "_facade_live")
+        skip: set[tuple[int, str]] = set()
+        if name in live:
+            owner, attr = live[name]
+            setattr(owner, attr, value)
+            skip.add((id(owner), attr))
+        else:
+            super().__setattr__(name, value)
+        self._propagate_set(name, value, skip=skip)
+
+    def __delattr__(self, name: str) -> None:
+        if _is_dunder(name) or name in _INTERNAL_ATTRS:
+            super().__delattr__(name)
+            return
+        live = object.__getattribute__(self, "_facade_live")
+        skip: set[tuple[int, str]] = set()
+        if name in live:
+            owner, attr = live[name]
+            delattr(owner, attr)
+            skip.add((id(owner), attr))
+        else:
+            super().__delattr__(name)
+        self._propagate_delete(name, skip=skip)
 
 
 def install_compat_facade(
@@ -137,5 +182,16 @@ def install_compat_facade(
         {name: tuple(dests) for name, dests in targets.items() if dests},
     )
     object.__setattr__(module, "_facade_submodules", mods)
-    module.__class__ = CompatFacadeModule
+    if live:
+        cls_attrs: dict[str, Any] = {"__module__": __name__}
+        for name, (owner, owner_attr) in live.items():
+            cls_attrs[name] = _LiveAttrDescriptor(name, owner, owner_attr)
+        facade_cls = type(
+            f"CompatFacadeModule_{module_name.rsplit('.', 1)[-1]}",
+            (CompatFacadeModule,),
+            cls_attrs,
+        )
+    else:
+        facade_cls = CompatFacadeModule
+    module.__class__ = facade_cls
     return module  # type: ignore[return-value]
