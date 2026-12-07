@@ -45,7 +45,8 @@ def test_exact_prechange_ast_and_normalization_parity():
 
 
 def test_old_service_api_is_direct_alias():
-    tree = ast.parse((ROOT / "backend/src/services/menu_service.py").read_text())
+    paths = [ROOT / "backend/src/services/menu_service.py", *sorted((ROOT / "backend/src/services/menu").glob("*.py"))]
+    tree = ast.parse("\n".join(path.read_text() for path in paths))
     imports = [n for n in tree.body if isinstance(n, ast.ImportFrom) and n.module == "src.services.menu_name_normalization"]
     assert len(imports) == 1
     assert {(a.name, a.asname) for a in imports[0].names} == {("_MENU_TRANSLATION", None), ("_normalize_menu_name", None)}

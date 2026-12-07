@@ -201,7 +201,7 @@ def test_actual_serializer_contracts(monkeypatch):
 
 def test_quad_response_coordinate_contract_and_no_approval(monkeypatch):
     path = SCRIPT.parent.parent / 'backend/src/services/order_workflow_v2_service.py'
-    tree = ast.parse(path.read_text())
+    tree = ast.parse('\n'.join(p.read_text() for p in [path, *sorted(path.with_name('workflow_v2').glob('*.py'))]))
     response = next(node for node in ast.walk(tree) if isinstance(node, ast.Dict)
                     and any(isinstance(key, ast.Constant) and key.value == 'tolerance_policy' for key in node.keys))
     coordinate = next(value for key, value in zip(response.keys, response.values) if isinstance(key, ast.Constant) and key.value == 'coordinate_space')

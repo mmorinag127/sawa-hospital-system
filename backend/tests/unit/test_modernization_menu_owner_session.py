@@ -337,7 +337,11 @@ def test_active_ingest_and_quad_axis_callers_explicitly_forward_session():
         (workflow, "save_quad_review_decision", "_validate_geometry_source"),
         (workflow, "_validate_axis_receipt", "_validate_geometry_source"),
     ]:
-        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
+        path = Path(module.__file__)
+        paths = [path]
+        if module is workflow:
+            paths.extend(sorted(path.with_name("workflow_v2").glob("*.py")))
+        tree = ast.parse("\n".join(p.read_text(encoding="utf-8") for p in paths))
         definition = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == function)
         calls = [node for node in ast.walk(definition) if isinstance(node, ast.Call)
                  and ((isinstance(node.func, ast.Name) and node.func.id == callee)

@@ -12,7 +12,14 @@ ISOLATION = "42db2edd7f60377aae657ff0a80e910e9ea2b009"
 
 def sources():
     before = subprocess.check_output(["git", "show", f"{BASE}:{SOURCE}"], cwd=ROOT, text=True)
-    return before, (ROOT / SOURCE).read_text()
+    paths = [ROOT / SOURCE, *sorted((ROOT / "backend/src/services/output").glob("*.py"))]
+    tree = ast.parse("\n".join(path.read_text() for path in paths))
+    class StateNames(ast.NodeTransformer):
+        def visit_Attribute(self, node):
+            if isinstance(node.value, ast.Name) and node.value.id == "state" and node.attr == "OUTPUT_DIR":
+                return ast.copy_location(ast.Name(id="OUTPUT_DIR", ctx=node.ctx), node)
+            return self.generic_visit(node)
+    return before, ast.unparse(StateNames().visit(tree))
 
 
 def assignment(tree):
@@ -23,7 +30,7 @@ def assignment(tree):
 
 
 def evaluate(getenv):
-    node = assignment(ast.parse((ROOT / SOURCE).read_text()))
+    node = assignment(ast.parse((ROOT / "backend/src/services/output/state.py").read_text()))
     return eval(compile(ast.Expression(node.value), SOURCE, "eval"),
                 {"Path": Path, "os": SimpleNamespace(getenv=getenv)})
 
