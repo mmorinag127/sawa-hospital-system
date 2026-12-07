@@ -163,7 +163,7 @@ const { orderId } = runtime;
   }) as WorkflowRuntime["resolveTargetOverlayBox"];
 
   const invokeRefreshAll = ((...args: any[]) => {
-    const { orderId, activeOrderIdRef, orderDetail, setOrderDetail, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setInspection, setRawInspection, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
+    const { orderId, selectedDocumentId, activeOrderIdRef, orderDetail, setOrderDetail, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setInspection, setRawInspection, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
     const refreshAll = async (
     callerCurrent: () => boolean = () => true,
     expectedJob: {jobId:string;attemptId:string} | NativeOcrOwner | null = null,

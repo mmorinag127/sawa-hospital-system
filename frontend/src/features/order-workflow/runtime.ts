@@ -262,7 +262,7 @@ export interface WorkflowRuntime {
   currentDocumentId: any;
   effectiveSelectedDocumentId: any;
   effectiveFaxRotation: any;
-  quadContextRef: MutableRefObject<{ documentId: any; route: any }>;
+  quadContextRef: MutableRefObject<{ orderId: any; documentId: any; route: any }>;
   quadSourceRef: MutableRefObject<{review:QuadReviewPayload; context:WorkflowRuntime["quadContextRef"]["current"]; generation:number; auth:string} | null>;
   quadAuth: () => any;
   workingInputGenerationRef: MutableRefObject<number>;
