@@ -328,7 +328,7 @@ test('same revision detail refresh generation rejects old bytes after newer deta
   } finally {await f.h.close();}
 });
 
-const source = fs.readFileSync(path.join(__dirname, "../src/pages/orders/[id]/workflow-v2.tsx"), "utf8");
+const source = require('./helpers/order-workflow-source.cjs')();
 
 test("workflow demand reads retain filtered summaries and defer candidate details", () => {
   assert.match(source, /new URLSearchParams\(\{scope: displayScope\}\)/);

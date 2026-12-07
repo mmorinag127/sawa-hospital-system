@@ -33,7 +33,7 @@ test('candidate batch is bounded, deduplicated, abortable, and never accepts mis
   apiClient.get = async () => { throw new Error('transport failed'); };
   await assert.rejects(module.fetchOrderFacilityCandidateBatch(['failed']), /transport failed/);
 });
-const source = fs.readFileSync(path.join(root, 'pages/orders/[id]/workflow-v2.tsx'), 'utf8');
+const source = require('./helpers/order-workflow-source.cjs')();
 const ast = ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 let expression;
 function visit(node) {

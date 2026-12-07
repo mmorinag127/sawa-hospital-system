@@ -1,0 +1,151 @@
+import { ThemeProvider } from "@mui/material/styles";
+import { JobStatus, sawaTheme } from "@sawa/ui";
+import TopNav from "../../../components/TopNav";
+import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
+import Link from "next/link";
+import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource, workflowRevisionTokenFromRead } from "../../../features/orders/workflowContracts";
+import OutputHistoryPanel from "../../../components/OutputHistoryPanel";
+import { describeWorkflowBlocker } from "../helpers/formatting";
+import { WORKFLOW_READ_PENDING_MESSAGE } from "../constants";
+import type { WorkflowPanelProps } from "../types";
+import { WorkflowStatusPanel } from "./WorkflowStatusPanel";
+import { WorkflowStepper } from "./WorkflowStepper";
+import { ContextPanel } from "./ContextPanel";
+import { QuadReviewPanel } from "./QuadReviewPanel";
+import { HeaderAxisPanel } from "./HeaderAxisPanel";
+import { RowAxisPanel } from "./RowAxisPanel";
+import { OcrSelectionPanel } from "./OcrSelectionPanel";
+import { SheetPanel } from "./SheetPanel";
+import { OutputPanel } from "./OutputPanel";
+import { LineagePanel } from "./LineagePanel";
+import { OrderWorkflowStyles } from "./OrderWorkflowStyles";
+
+export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
+  const { router, orderId, workflow, visibleStep, setVisibleStep, quadContextGenerationRef, message, error, sheetConflict, sheetEditGenerationRef, workflowRevisionRef, sheetDirty, effectiveSelectedDocumentId, workingInputGenerationRef, outputEditorSignature, captureOutputInput, ownsOutputInput, effectiveWeekStart, menuAmountResolution, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, workflowInputReady } = controller;
+  return ((
+    <ThemeProvider theme={sawaTheme}>
+    <main className="order-workflow-v2-root page workflow-v2-page">
+      <header className="hero">
+        <div>
+          <p className="eyebrow">Workflow V2</p>
+          <h1>注文処理 v2</h1>
+          <p className="subtle">DB workflow state と artifact lineage だけで step を進めます。</p>
+        </div>
+        <TopNav />
+      </header>
+
+      {sheetDirty ? (
+        <p className="workflow-warning">
+          シートに未保存の編集があります。再読込やOCR進捗更新では編集中の値を置き換えません。
+        </p>
+      ) : null}
+
+      <WorkflowStatusPanel controller={controller} />
+
+      {message ? <div className="notice success">{message}</div> : null}
+      {error ? <div className="notice error">{error}</div> : null}
+      {sheetConflict?.orderId === orderId && sheetConflict.documentId === effectiveSelectedDocumentId ? (
+        <section className="notice warning" aria-label="編集中と最新保存の差分">
+          <strong>編集中と最新保存の差分{sheetConflict.revision !== null ? `（最新版 ${sheetConflict.revision}）` : ""}</strong>
+          <ul>{sheetConflict.details.map((detail, index) => <li key={index}>{detail}</li>)}</ul>
+          <a href={router.asPath} target="_blank" rel="noopener noreferrer">最新の注文を別タブで開く</a>
+        </section>
+      ) : null}
+      {ocrJobErrorMessage && (workflow?.ocr_job?.status === "failed" || ocrBindingError) ? (
+        <div className={recognitionReviewPending || geometryReviewPending ? "notice warning" : "notice error"}>
+          {geometryReviewPending ? <><strong>原本の位置確認待ち</strong> {ocrJobErrorMessage}</> : recognitionReviewPending ? <><strong>読み取り結果の確認待ち</strong><details><summary>認識実行時のエラー詳細</summary>{ocrJobErrorMessage}</details></> : <><strong>{ocrBindingError ? "OCR参照エラー:" : "OCR失敗:"}</strong> {ocrJobErrorMessage}</>}
+          {ocrJobRecoveryAction === "review_or_edit_quad" ? (
+            <span>
+              {" "}Step1.5で推定4点を確認してください。
+              <Button className="inline-action-btn workflow-ordinary-control" type="button" onClick={() => setVisibleStep(1.5)}>
+                4点を確認/補正
+              </Button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {visibleWorkflowBlockers.length ? (
+        <div className="notice error">
+          {visibleWorkflowBlockers.map(describeWorkflowBlocker).join(" / ")}
+          {menuAmountResolution?.affected_lines.map((line, index) => (
+            <div key={`${line.line_id || "line"}-${index}`}>
+              {[line.date, line.daypart, line.menu_name, line.diet_type, line.area_id].filter(Boolean).join(" / ")}
+              {` (${line.unresolved_fields.join(", ")})`}
+            </div>
+          ))}
+          {visibleWorkflowBlockers.includes("menu_amount_unresolved") ? (() => {
+            const rawMonthSource = String(
+              effectiveWeekStart
+                || workflow?.week_start
+                || menuAmountResolution?.affected_lines?.[0]?.date
+                || "",
+            ).slice(0, 7);
+            const menuTargetMonth = /^\d{4}-\d{2}$/.test(rawMonthSource) ? rawMonthSource : "";
+            return (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", marginTop: "8px" }}>
+                {menuTargetMonth ? (
+                  <Link className="ghost-link" href={`/menus/${menuTargetMonth}`}>
+                    {`月次メニュー(${menuTargetMonth})で登録`}
+                  </Link>
+                ) : null}
+                <Link className="ghost-link" href="/menu-masters">
+                  メニューマスターで登録
+                </Link>
+                <Link className="ghost-link" href="/menu-rules">
+                  メニュールールで設定
+                </Link>
+              </div>
+            );
+          })() : null}
+        </div>
+      ) : null}
+
+      <WorkflowStepper controller={controller} />
+
+      {workflowInputReady ? <section className="step-page">
+        {visibleStep === 1 ? (
+        <ContextPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 1.5 ? (
+        <QuadReviewPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 1.6 ? (
+        <HeaderAxisPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 1.7 ? (
+        <RowAxisPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 2 ? (
+        <OcrSelectionPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 3 ? (
+        <SheetPanel controller={controller} />
+        ) : null}
+
+        {visibleStep === 4 ? (
+        <OutputPanel controller={controller} />
+        ) : null}
+      </section> : <p role={workflow ? "alert" : "status"}>
+        {workflow ? "注文情報の版を確認できません。再読込してください。" : WORKFLOW_READ_PENDING_MESSAGE}
+      </p>}
+
+      {typeof workflow?.output_bundle_id === "string" && workflow.output_bundle_id.trim()
+        && workflow.output_bundle_id === workflow.output_bundle_id.trim()
+        && isPositiveWorkflowRevision(workflowRevisionRef.current?.revision) ? <OutputHistoryPanel orderId={orderId} documentId={effectiveSelectedDocumentId}
+        workflowRevision={workflowRevisionRef.current?.revision ?? null} route={router.asPath}
+        currentOutputBundleId={workflow?.output_bundle_id ?? null}
+        inputKey={[quadContextGenerationRef.current, workingInputGenerationRef.current, sheetEditGenerationRef.current, outputEditorSignature()]}
+        captureOwner={() => { const own=captureOutputInput(); return () => ownsOutputInput(own); }} /> : null}
+
+      <LineagePanel controller={controller} />
+
+      <OrderWorkflowStyles />
+    </main>
+    </ThemeProvider>
+  ));
+}
