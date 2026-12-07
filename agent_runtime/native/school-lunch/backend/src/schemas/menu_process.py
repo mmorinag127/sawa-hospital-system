@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints,
 
 Identifier = Annotated[str, StringConstraints(pattern=r'^[A-Za-z0-9_-]{1,80}$')]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-EQUIPMENT = ('シンク', '作業台', 'スライサー', 'ミキサー', '皮剥機', '炊飯器', '回転釜',
+EQUIPMENT = ('シンク', '作業台', 'スライサー', '笹切り機', 'ミキサー', '皮剥機', '炊飯器', '回転釜', '食缶',
              'フライヤー', 'スチコン', 'ゼットオーブン', 'コンロ', '冷却器', '脱水機', '冷蔵庫', '冷凍庫')
 
 
@@ -401,8 +401,10 @@ class ProcessDocument(Strict):
                 raise ValueError('確認済みにするには各工程の具体的な設備IDが必要です')
             if any(s.basis.get('review') != 'user-confirmed' for s in self.steps):
                 raise ValueError('確認済みにするには各工程をユーザー確認済みにしてください')
-            if any(not output.label.strip() or not output.quantity.strip() for s in self.steps for output in s.outputs):
-                raise ValueError('確認済みにするには取り分け名と量が必要です')
+            for s in self.steps:
+                for output in s.outputs:
+                    if not output.label.strip() or (output.ingredient_ids is None and not output.quantity.strip()):
+                        raise ValueError(f'「{s.operation}」の取り分け「{output.label or output.id}」を確認してください。分量で分ける場合は名前と量が必要です。未確認のまま下書き保存もできます')
         used = {i.ingredient_id for s in self.steps for i in s.inputs if i.ingredient_id}
         if used != {m.id for m in self.ingredients}:
             raise ValueError('工程に使われていない材料があります')

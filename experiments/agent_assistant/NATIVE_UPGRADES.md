@@ -7,8 +7,8 @@ Current upstream pins:
 
 | Domain | Source revision |
 | --- | --- |
-| School | `9ad04a60a7038ad3c751d944f86749dda912ee1e` |
-| Shift | `d516f8e9756d1436ea870d264c964b2de9b0efbe` |
+| School | `0d2ef803f3ce864ecb96877471d40e0a5e0088d9` |
+| Shift | `1306e03487a1db6ee6d7026bffe125bd137517ec` |
 
 Manifests record every bundled file hash, the upstream delta hash, and each
 retained extension's upstream/bundled hashes. School's drawing questions,

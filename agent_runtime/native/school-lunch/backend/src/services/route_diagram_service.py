@@ -3,7 +3,6 @@ from sqlalchemy import select, tuple_
 from sqlalchemy.orm import load_only
 from sqlalchemy.exc import IntegrityError
 from io import BytesIO
-from PIL import Image
 from src.models.school_lunch import MenuExecution
 from src.models.route_diagram import KitchenLayout, RouteDiagram
 
@@ -86,6 +85,8 @@ def assign_map_labels(routes, layout, *, positions_only=False, preserve_position
     reuse and explicit saves may complete automatic placement; reads/exports
     never modify labels, and callers preserve operator-controlled positions.
     """
+    from PIL import Image
+
     with Image.open(BytesIO(layout.image)) as image:
         scale = min(900 / image.width, 560 / image.height)
         width, height = image.width * scale, image.height * scale

@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Q
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, TypeAdapter, ValidationError, field_validator
 from typing import Annotated, Literal
-from PIL import Image, UnidentifiedImageError
 from sqlalchemy.orm import Session, load_only
 from starlette.responses import StreamingResponse
 from src.services.workbook_pdf_service import OutputFormat, workbook_response
@@ -145,6 +144,8 @@ async def create_layout(facility_id: int = Form(...), name: str = Form(...), fil
             raw = await run_in_threadpool(render_pdf_page, raw, pdf_page)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+    from PIL import Image, UnidentifiedImageError
+
     try:
         image = Image.open(BytesIO(raw))
         if image.width * image.height > 20_000_000:

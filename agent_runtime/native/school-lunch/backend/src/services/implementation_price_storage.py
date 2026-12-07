@@ -153,10 +153,41 @@ def load_original(source):
     return content
 
 
+# Verified against the staging original inventory and the bytes of this exact GCS generation.
+_LEGACY_STG_JOB_ID = "8b85012eaeb243a7a588272a9f40d325"
+_LEGACY_STG_BUCKET = "sawahospitalsystem-school-lunch-stg-ocr"
+_LEGACY_STG_FILENAME = "shironouchi-invoices-20260702-pages3-5.pdf"
+_LEGACY_STG_REFERENCE = (
+    f"gs://{_LEGACY_STG_BUCKET}/implementation-price-ocr-jobs/{_LEGACY_STG_JOB_ID}/{_LEGACY_STG_FILENAME}"
+)
+_LEGACY_STG_SHA256 = "32c40d24d0a85b0a019014fb7a7e4cc3cf89f5b3d13c1b391611a1fc8fcfd55d"
+
+
 def load_job_source(job):
-    if job.get("source_contract_error") is not None or not isinstance(job.get("source_contract"), dict):
-        raise StoredPdfNotFoundError("Original saved OCR source proof is unavailable")
-    return load_original(job["source_contract"])
+    if job.get("source_contract_error") is None and isinstance(job.get("source_contract"), dict):
+        return load_original(job["source_contract"])
+    if (
+        os.getenv("K_SERVICE") == "price-api-stg"
+        and os.getenv("IMPLEMENTATION_PRICE_OCR_GCS_BUCKET") == _LEGACY_STG_BUCKET
+        and datasets.current_dataset(feature="school-lunch") == "test"
+        and job.get("id") == _LEGACY_STG_JOB_ID
+        and job.get("facility_id") == 8
+        and job.get("document_type") == "invoice"
+        and job.get("filename") == _LEGACY_STG_FILENAME
+        and job.get("stored_pdf_ref") == _LEGACY_STG_REFERENCE
+        and job.get("status") == "succeeded"
+        and job.get("source_contract_error") == "Original OCR source contract is unavailable"
+        and all(job.get(key) is None for key in (
+            "source_contract", "input_digest", "business_attempt_id", "execution_token",
+            "delivery_generation", "result_provenance",
+        ))
+    ):
+        # This is original-file proof only. Never synthesize execution or result provenance.
+        content = load_pdf(f"{_LEGACY_STG_REFERENCE}?generation=1790743033316164")
+        if sha256(content).hexdigest() != _LEGACY_STG_SHA256:
+            raise StoredPdfNotFoundError("Original PDF digest changed")
+        return content
+    raise StoredPdfNotFoundError("Original saved OCR source proof is unavailable")
 
 
 def storage_identity(reference):
