@@ -598,7 +598,12 @@ def confirm_cooking_arrangement(
         if not source_menus or any(not isinstance(menu.get("facility_name"), str) or not menu["facility_name"].strip() for menu in source_menus):
             raise HTTPException(409, "原本の学校名を確認できません。学校名が確認できる原本を取り込んでください。")
         names = {menu["facility_name"] for menu in source_menus}
-        if names != {request.state.school_name}:
+        jonouchi_alias = (
+            request.state.school_id == 8
+            and request.state.school_name == "徳島県立城ノ内中等教育学校"
+            and names == {"城ノ内中等教育学校"}
+        )
+        if names != {request.state.school_name} and not jonouchi_alias:
             raise HTTPException(409, "原本の学校と選択学校が一致しません。原本を確認してください。")
         return school_lunch_common_service.create_menu_execution_batch(
             session,

@@ -1,6 +1,6 @@
 {
-  "source_revision": "d26e8c78ef0aa32191c32674e085de8f99391362",
-  "working_diff_sha256": "1b29f4cfb3800a3108751dee493cd0919bec4e39263f9e48d7e0c49c3b28ade0",
+  "source_revision": "1306e03487a1db6ee6d7026bffe125bd137517ec",
+  "working_diff_sha256": "3518827f0dfed96b5a1d8739b7b650a85f5bac295dc7b89eb749273e1388c654",
   "files": {
     "backend/.dockerignore": "eac1f6c03c0f0a4720853b53e1ab37c7b633c31820aa05cbda28a0f5304c964d",
     "backend/Dockerfile": "b9c3d76f8dc68ae1ae31c09e0710e72315a9e985fb6886f3d603917d5698c2ce",
@@ -48,7 +48,7 @@
     "backend/shift_scheduler_backend/rule_profiles.py": "890fb0a3f23297c6427b31bfbe6fe8f7faedab3de7e60fff5e2b18c3670edf48",
     "backend/shift_scheduler_backend/sample_data.py": "da64b30c2a05bb82db20d8e012d016ad2e981a0d174952d638ec3d6310c1a852",
     "backend/shift_scheduler_backend/schedule_selection.py": "d6139d4dc5f81e6e3fe7bd959e04856719b406b07089c4d37bcdb6e0d1eadacc",
-    "backend/shift_scheduler_backend/schema_contract.py": "9452a198fdb34043e2319d301a06ae001416abe9f5b45522db7520fb0922ee1e",
+    "backend/shift_scheduler_backend/schema_contract.py": "25dd2b4d88edb0484d4d58e8b8ea25a7b943f22a2220a0f6d9ee2727940256d2",
     "backend/shift_scheduler_backend/security.py": "95a88f39ef04ff576cd11e7fd7f4fb56d0154b26747bf663a9c6e924ee27e362",
     "backend/shift_scheduler_backend/settings_api_schemas.py": "58ff790afbec4367e400fb0e9c2f13fd0e43d47c9af6b7764a7e17d9a0b19dbe",
     "backend/shift_scheduler_backend/solve_contract.py": "f042a918e2b34fe0192cac0e64750f660c0dfe0cd8e60cd7d848980e0a236f58",
@@ -60,7 +60,7 @@
     "backend/shift_scheduler_backend/solve_worker_app.py": "9902d8cc6ddd0bfa16d4c8fa7b0f4377e5867efa516f2ec80684e19c0dc86100",
     "backend/shift_scheduler_backend/solver.py": "9ec5c0a598db70071c0ac9216942ffe294b9c10212f7c63c40530e3dd3b788cd",
     "backend/shift_scheduler_backend/staff_api_schemas.py": "5e0576d19f6c066da59ea1849d895b1edfed045856c38bf18acd967f265a7061",
-    "backend/shift_scheduler_backend/staging_copy_migration.py": "bb2e9c3f49ea95c5ee6a200915f252407b3f5ebd164f84e20d5c3375f3c97bef",
+    "backend/shift_scheduler_backend/staging_copy_migration.py": "f76f397b44456fc1379133b1173c5c0ecec5805b94c06bd27f4fac4db8e6e8a6",
     "backend/shift_scheduler_backend/staging_copy_schema.py": "19dd886d86ae197f4582a9f8ce06a9e574d3faf61c166ea565664068901e953a",
     "backend/shift_scheduler_backend/staging_data.py": "5cb9c2ff11b351c7ec1bdb109b5a4f94a176c8c754e89dbcbbf2ce9cc3b57abd",
     "backend/shift_scheduler_backend/storage.py": "5f4081d4366c18409a325e497aeda9eec5ac0ef425dfc470e98fc6972a2b5011",
@@ -79,8 +79,8 @@
       ]
     }
   ],
-  "upstream_base_revision": "d3276e7415847006c20b557145e70c296bbf81f3",
-  "upstream_delta_sha256": "ec471cffb65f1f39281f26e4376649b6647aef812a7a8714a3349cf1f8870efb",
+  "upstream_base_revision": "d26e8c78ef0aa32191c32674e085de8f99391362",
+  "upstream_delta_sha256": "98fab85a793a53930bc68a48759096d6637374b82446e4a927f1b086e8f0aa87",
   "retained_extensions": [
     {
       "path": "backend/Dockerfile",
@@ -104,8 +104,8 @@
     },
     {
       "path": "backend/shift_scheduler_backend/schema_contract.py",
-      "upstream_sha256": "72332d13d13005ab4014d1567c633cf5ba83a5a694d7d546572019c88acae955",
-      "bundled_sha256": "9452a198fdb34043e2319d301a06ae001416abe9f5b45522db7520fb0922ee1e"
+      "upstream_sha256": "245111eb5ab77b3ceacd4f62340a26ecfba8f352e10cb23b63e525bfbe9f748f",
+      "bundled_sha256": "25dd2b4d88edb0484d4d58e8b8ea25a7b943f22a2220a0f6d9ee2727940256d2"
     },
     {
       "path": "backend/shift_scheduler_backend/solve_delivery_dispatch_service.py",
@@ -119,8 +119,8 @@
     },
     {
       "path": "backend/shift_scheduler_backend/staging_copy_migration.py",
-      "upstream_sha256": "e28ff40b3f03e3421d7d063be5c3ab874768973c74aa6b416a039f222dab12c7",
-      "bundled_sha256": "bb2e9c3f49ea95c5ee6a200915f252407b3f5ebd164f84e20d5c3375f3c97bef"
+      "upstream_sha256": "232a17adfedeae88c7af9ff3f710e9c632daae96710a67f45748d0e7a403e92d",
+      "bundled_sha256": "f76f397b44456fc1379133b1173c5c0ecec5805b94c06bd27f4fac4db8e6e8a6"
     }
   ],
   "working_diff_basis": "canonical retained_extensions JSON"

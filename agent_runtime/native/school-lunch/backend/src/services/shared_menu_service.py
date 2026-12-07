@@ -6,7 +6,7 @@ from sqlalchemy import func, select, tuple_, update
 from src.models.school_lunch import Ingredient
 from src.models.shared_menu import SharedMenu, SharedMenuAdoption, SharedMenuRevision, SharedMenuVocabulary
 from src.shared_menu_catalog_keys import catalog_search_text, menu_identity, menu_identity_key
-from src.schemas.menu_process import ProcessDocument
+from src.schemas.menu_process import ProcessDocument, material_flow
 from src.services import menu_process_service as process
 from src.services.menu_process_route_service import options as route_options
 
@@ -197,18 +197,31 @@ def _validate_equipment(document, *, confirmed, require_ids=True):
     inventory = _equipment_by_template().get(template_id)
     if inventory is None:
         raise HTTPException(422, '厨房図面が登録されていません')
-    for equipment in actual_equipment:
+    materials, _ = material_flow(document)
+    names = {food['id']: food['name'] for food in document['ingredients']}
+    errors = []
+    equipment_steps = [(number, step, equipment)
+                       for number, step in enumerate(document['steps'], 1)
+                       for equipment in ([p['equipment'] for p in step['daily_work']['placements']]
+                                         if step.get('daily_work') else [step['equipment']])]
+    for number, step, equipment in equipment_steps:
         kind, equipment_id = equipment.get('type'), equipment.get('id')
-        if confirmed and require_ids and bool(kind) != bool(equipment_id):
-            raise HTTPException(422, '設備種類と具体的な設備IDを対で指定してください')
+        problem = None
         if equipment_id and not kind:
-            raise HTTPException(422, '設備IDには設備種類が必要です')
-        if confirmed and require_ids and not equipment_id:
-            raise HTTPException(422, '確認済みにするには各工程の具体的な設備IDが必要です')
-        if equipment_id:
+            problem = '選択した場所の設備種類を選び直してください'
+        elif confirmed and not kind:
+            problem = '使う設備の種類を選んでください（具体的な場所は当日選択にできます）'
+        elif confirmed and require_ids and not equipment_id:
+            problem = '当日使う具体的な場所を選んでください'
+        elif equipment_id:
             selected = inventory.get(equipment_id)
             if selected is None or selected['type'] != kind:
-                raise HTTPException(422, '使用設備は選択した厨房図面に存在しません')
+                problem = '選択した場所が厨房図面または設備種類と一致しません。場所を選び直してください'
+        if problem:
+            foods = '・'.join(names[mid] for mid in materials.get(step['id'], []) if mid in names)
+            errors.append(f"作業{number}：{foods or '食材未設定'}／{step.get('operation') or '作業未設定'} — {problem}")
+    if errors:
+        raise HTTPException(422, '\n'.join(errors))
 
 
 def validate(body):
@@ -227,14 +240,13 @@ def validate(body):
         raise HTTPException(422, '日次共有献立出典は共有献立に保存できません')
     if any(step.get('execution') is not None for step in document['steps']):
         raise HTTPException(422, '日次実績executionは共有献立に保存できません')
-    # A reviewed standard may leave an individual kettle as a daily choice.
-    # Explicit defaults still have to match the selected SVG inventory. Actual
-    # daily output retains the existing strict equipment-ID gate.
-    require_ids = not bool(review)
-    _validate_equipment(document, confirmed=body.status == 'confirmed' and not exempt, require_ids=require_ids)
+    # A shared standard may leave the individual equipment as a daily choice,
+    # regardless of whether it was imported with review metadata or user-created.
+    # Daily confirmation still uses _validate_equipment's strict default.
+    _validate_equipment(document, confirmed=body.status == 'confirmed' and not exempt, require_ids=False)
     if body.status == 'confirmed' and not exempt:
         try:
-            body.document.check_confirmable(require_equipment_ids=require_ids)
+            body.document.check_confirmable(require_equipment_ids=False)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
     if body.status == 'confirmed' and exempt and any(

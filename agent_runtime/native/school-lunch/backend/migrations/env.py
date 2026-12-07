@@ -101,6 +101,9 @@ def _apply_locked(connection):
         if len(versions) != 1:
             raise RuntimeError("Migration must finish at one recognized revision")
         require_revision_catalog(connection, versions[0])
+        observer = config.attributes.get("catalog_observer")
+        if observer is not None:
+            observer(connection, versions[0])
 
 
 if context.is_offline_mode():

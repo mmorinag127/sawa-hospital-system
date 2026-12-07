@@ -37,7 +37,10 @@ def upgrade(body: MigrationRequest):
                 or base.database.startswith('sawa_replay_') or not base.username or not base.password):
             raise ValueError('copy_migration_staging_database_required')
         database = create_engine(base.set(database=body.database), hide_parameters=True)
+        same_head = sorted(body.source_heads) == sorted(body.target_heads)
         with database.connect() as connection:
+            if same_head:
+                connection = connection.execution_options(postgresql_readonly=True)
             if connection.execute(text('SELECT current_database()')).scalar_one() != body.database:
                 raise ValueError('copy_migration_target_mismatch')
             original, before = proof.preserve_before(connection, body.expected_tables)
@@ -51,6 +54,10 @@ def upgrade(body: MigrationRequest):
             source = assert_migration_source(connection, script)
             if source is None or [source] != sorted(body.source_heads):
                 raise ValueError('copy_migration_source_head_mismatch')
+            if same_head:
+                proof.require_preserved(connection, original, before)
+                proof.require_attempt(datasets, body.request_id, body.attempt, body.database)
+                return {'database': body.database, 'existing_values_preserved': True, 'preserved_tables': before}
             connection.rollback()
             receipt = {}
             def postflight(current, revision):

@@ -2,15 +2,19 @@ import hmac
 import os
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-import httpx
-
 from fastapi import Depends, HTTPException, status, Request
-from google.auth.transport import requests as google_requests
-from google.oauth2 import id_token
 from sqlalchemy import select
 
 from src.db import control_session_scope as session_scope
 from src.models.user import User
+
+
+def __getattr__(name):
+    from importlib import import_module
+    modules = {'google_requests': 'google.auth.transport.requests', 'id_token': 'google.oauth2.id_token'}
+    if name not in modules:
+        raise AttributeError(name)
+    return import_module(modules[name])
 
 
 class UserContext:
@@ -116,6 +120,8 @@ def _audience_candidates(request: Request) -> list[str]:
 
 
 def _verify_google_token(token: str, request: Request) -> str:
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token
     candidates = _audience_candidates(request)
     if not candidates:
         _raise_unauthorized()
@@ -174,6 +180,8 @@ def _portal_user(request: Request) -> UserContext:
     token = _get_bearer_token(request)
     if not token:
         _raise_unauthorized()
+    import httpx
+
     try:
         with httpx.Client(timeout=5.0, follow_redirects=False, trust_env=False) as client:
             response = client.get(endpoint, headers={"Authorization": f"Bearer {token}",

@@ -180,12 +180,14 @@ def equipment_type(equipment_id, name):
     for text, kind in (("炊飯器", "炊飯器"), ("スチコン", "スチコン"),
                        ("ゼットオーブン", "ゼットオーブン"), ("フライヤー", "フライヤー"),
                        ("コンロ", "コンロ"),
-                       ("ミキサー", "ミキサー"), ("スライサー", "スライサー"),
+                       ("ミキサー", "ミキサー"), ("スライサー", "スライサー"), ("笹切り機", "笹切り機"),
                        ("皮剥機", "皮剥機"), ("皮剝機", "皮剥機"),
                        ("シンク", "シンク"), ("作業台", "作業台"),
                        ("冷却", "冷却器"), ("脱水機", "脱水機"), ("冷蔵庫", "冷蔵庫")):
         if text in name and "無記名" not in name:
             return kind
+    if equipment_id == "food-container":
+        return "食缶"
     if equipment_id.startswith("kettle-"):
         return "回転釜"
     if equipment_id == "rice-transfer-table":

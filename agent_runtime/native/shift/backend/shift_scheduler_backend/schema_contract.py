@@ -278,6 +278,14 @@ def _table_tokens(sql: str) -> list:
 def comparison_catalog_document(native: dict) -> dict:
     """Derive comparison form without mutating or dropping native content."""
     result = json.loads(json.dumps(native, ensure_ascii=True))
+    if "sequences" in result:
+        states = ("pending", "claimed", "stopping", "terminal")
+        elements = ", ".join(f"'{state}'::character varying::text" for state in states)
+        literals = ", ".join(f"'{state}'::character varying" for state in states)
+        for check in result["tables"].get("solve_deliveries", {}).get("checks", []):
+            if (check.get("name") == "ck_solve_delivery_state"
+                    and check.get("sqltext") == f"state::text = ANY (ARRAY[{elements}])"):
+                check["sqltext"] = f"state::text = ANY (ARRAY[{literals}]::text[])"
     for shape in result["tables"].values():
         for field in ("foreign_keys", "unique", "checks"):
             shape[field] = sorted(shape[field], key=lambda value: json.dumps(

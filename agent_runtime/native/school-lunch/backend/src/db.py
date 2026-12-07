@@ -1,4 +1,6 @@
 import os
+import logging
+from time import perf_counter
 from collections import OrderedDict
 from threading import RLock
 from urllib.parse import quote_plus
@@ -120,9 +122,13 @@ def control_session_scope():
 
 def initialize_database() -> None:
     from src.migration_catalog import require_runtime_schema
-
+    logger = logging.getLogger('uvicorn.error')
+    started = perf_counter()
     with engine.connect() as connection:
+        logger.info('runtime_startup_timing phase=database_connect seconds=%.6f', perf_counter() - started)
+        started = perf_counter()
         require_runtime_schema(connection)
+        logger.info('runtime_startup_timing phase=runtime_schema seconds=%.6f', perf_counter() - started)
 
 
 @contextmanager

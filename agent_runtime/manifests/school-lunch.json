@@ -1,11 +1,11 @@
 {
-  "source_revision": "e32dfaee0feebc755c1807eb13878b6770549a4c",
-  "working_diff_sha256": "4d6ccbb89b0a62de1216abd60e06f0b9ad705f80d5abf3db7e15adc2e38d2510",
+  "source_revision": "0d2ef803f3ce864ecb96877471d40e0a5e0088d9",
+  "working_diff_sha256": "3de1e449f42fb7ed9c5069b1c8691259c30c2e83fc5ab46fccbf6cdf823a38d2",
   "files": {
-    "backend/Dockerfile": "8003085340a146430874bca700a031bad039a329213e9246f0b93975cfcb2eee",
+    "backend/Dockerfile": "d7dc4741f834057c899428ef53d52ef222af59272917ba9f08d255e8de2a2d31",
     "backend/alembic.ini": "a19975a026a14db3e2df558cf079c07a6725f2aa66d9ad94c460115c09c40925",
     "backend/conftest.py": "65266a48dcd50c7acfd52e6c4f964813aef12cff38d2ed90bd1c8e3ac414125e",
-    "backend/migrations/env.py": "f898a678fc960312011b080b25939c69166e9dad538d136d773841bd243d8ddd",
+    "backend/migrations/env.py": "88c994f9920b70aaffe4146713f5f93e5d2c431d97d4c3435b1267668a4ce334",
     "backend/migrations/script.py.mako": "c20f6ab92d4ed36d77fbccb82bc410cd2ced42f2c162eebb43ddd45ae93dd90e",
     "backend/migrations/versions/0001_implementation_price_ocr_jobs.py": "bc36266b65e1f54abfa0a2f6d697b051648d93f6378cbd0a4a89d8528e80d376",
     "backend/migrations/versions/0002_school_lunch_price_core.py": "0d347955abdb81599bed613178efb086ac5833e6b41af57288150f1d0cc36020",
@@ -42,7 +42,7 @@
     "backend/requirements.txt": "df6053b435415692daf118c203f713812671746de1121556f64d9d17589fb60a",
     "backend/src/account_identity_v1.py": "18c71cd6399b3797e1b2e569792bc6da2563f08ecd173a6054344ac15ff5d09b",
     "backend/src/api/__init__.py": "87ac2145ab9e98a7b78a3ab0e52dd62324fb4ebe25af6c2fc277d94ee5ea3d9d",
-    "backend/src/api/auth.py": "30210d04f89e8badecc5caf351148918dff59072c9b3e2ecf6a69cec279fbe16",
+    "backend/src/api/auth.py": "1b492eaf31f89a478f6fdfc9d8fef998c51bff0da76743f58871cb5a3a3f2101",
     "backend/src/api/auth_config.py": "a4a98485660936073c666094047f482f7adc7f4217a7c99627899942d47e912a",
     "backend/src/api/health.py": "18e971ef9710b4fab0d0bd4faf8b765022a7e3cf6b6ffd091ccc421af244cb75",
     "backend/src/api/implementation_price_tables.py": "d3d0990349785780f27e8ca93f517cd789c687196085798bd61553605e11ce1a",
@@ -54,8 +54,8 @@
     "backend/src/api/process_master_transfer.py": "b50b09151a8e919e42c2c83545426bbec859577269e3a6a153f1f7465366c479",
     "backend/src/api/process_patterns.py": "69d5b5b8aa8f4b821dd7dc1a532db5a22b767813e1298ff1a1979e64ac4b91ae",
     "backend/src/api/route_diagram_contract.py": "056e8bfb90e6832b678482cff1cd4c273bcb36ebb51207711007f384c0c60bfd",
-    "backend/src/api/route_diagrams.py": "c35d7cf7098e652d5a0add603b32d171892767ed2f02bd0e9f2f780f98ab0bfe",
-    "backend/src/api/school_lunch_common.py": "cc717d7fcaf4ce3f9eb53f478554a9219faa7e8e971ff77c281a4959ffd658b9",
+    "backend/src/api/route_diagrams.py": "bd6704cf28f932cc1f3b5ca360daafb4aa5ac6c8ed9b4773d5ee6ed1173cdde4",
+    "backend/src/api/school_lunch_common.py": "6420047d873696e7ec1326b674c4de3b00ed375a09c5d7e7ab4dac60d7ab4462",
     "backend/src/api/school_lunch_timing.py": "7dd1443544aa161036d3237b7d28a556b54a9fb61c62d185e28ae3e273f7e6f9",
     "backend/src/api/school_lunch_timing_contract.py": "ed93abfd0fdf9a170381775aa2e743faf049cd3fbd573d99371578715172044c",
     "backend/src/api/school_lunch_variants.py": "c4a41b890621feddb314527530f0c428141ff684715a19795ec6357aadbe8b2b",
@@ -74,9 +74,9 @@
     "backend/src/data/kitchen_svg/process-correction-policy.json": "233a7825fd85a40a8f0c3ecee06d6fcb08aa2cbf81bbe7f8b3b58952d76b9748",
     "backend/src/data/kitchen_svg/supply-observations.json": "451e6bf2cb9bb72f547131f61190f7d14a73c9190ae3e4b115d3b19195ec9dec",
     "backend/src/data/work_schedule_original.xlsx": "20b8b0e58fc9aee7cae0ed0f6d8730028abc8da9f4e0c0513039bccaefc0976a",
-    "backend/src/db.py": "3acd1c5d16b1c4168d6006f384f868b9997f96659f8da0b82c7c06b52abdbbc0",
+    "backend/src/db.py": "9c49857c22d549debad972d92c1f91f78164ad413791bfc822877e6486ca1ce8",
     "backend/src/main.py": "09e99af1ea42adf8892b0c8efb121145afdcd5324eb194aed1354094cc605b2b",
-    "backend/src/migration_catalog.py": "bb6d60c5389a035e13fdfd487e52e6341e7980330127d6faf9151e14eae71907",
+    "backend/src/migration_catalog.py": "64475b21c7b810775c2f03976eac6e74f8c9d1840eead31d5c497072cbd1efce",
     "backend/src/migration_catalog_contracts.json": "5e7b8d18b07ed9545ef7c480798be9269e6c34a1fbdfc85dbe77752144a3741c",
     "backend/src/models/__init__.py": "893f14d6120d74ea3aa4e3948704c1d65b9d8981576b3f54dd03854c13262be4",
     "backend/src/models/implementation_price_draft.py": "235a585be084748f28a7e03b0a060352ff4272d6883a60a0eaef805a3a4f1d43",
@@ -96,7 +96,7 @@
     "backend/src/schemas/implementation_price_contract.py": "3400f9fc859469fbb85e3353dbadfd0df36c532b945625e1c7623c1557ad12a5",
     "backend/src/schemas/intake_contract.py": "c19769cf3ac4485c8e6725370a88a7a2e1fc334896df5a68a9959ba1ff1607a9",
     "backend/src/schemas/job_status.py": "b62cecea745dd4cfbc3ecb471a8d39c8b7a47d13b9f578497708ba0f53f27de1",
-    "backend/src/schemas/menu_process.py": "c90d347630ebe24e9f931461bd94bcfabf7da4b216a1483de8c22353f9804abb",
+    "backend/src/schemas/menu_process.py": "98c3b8a056639a9beccbc150da13aab1cd77542584128218490f0eb248abd06b",
     "backend/src/schemas/process_patterns.py": "2b4a47b5705e62717d38bfbd079e79dcc4a1d3fe6f3e06e639df44645e8a9336",
     "backend/src/schemas/school_work_inbox.py": "11ae58eefed4827476ae2c33672b6f540788894e23f57e819c5d533021cf5597",
     "backend/src/schemas/shared_menus.py": "02b51e03c19595882f6d10b485606372dd8b56d01d57479771e8018859c7cfb8",
@@ -108,11 +108,11 @@
     "backend/src/services/implementation_price_menu_quantity.py": "d98ba0aaf70b18875c6db80b18932d8f28885405b7cb73c5119d928609ead75e",
     "backend/src/services/implementation_price_ocr_delivery_auth.py": "ae5699808268d6946efd6749bf434a2361db317683820b3fc226c06c8b7a5a4f",
     "backend/src/services/implementation_price_ocr_delivery_service.py": "9242fe161ff0871dfbf0634027f7dd5b5e14ebb098ffb6cb286dc0d4d497880d",
-    "backend/src/services/implementation_price_ocr_dispatch_service.py": "c0321b800ff1be2f93f99e626e488bb7bdb06a2896a62bbe1edfbd3f154502be",
+    "backend/src/services/implementation_price_ocr_dispatch_service.py": "2ad2db0ccf085818066399aeb0f5004c685e7042e47d858a516353b3df830dc9",
     "backend/src/services/implementation_price_ocr_execution_guard.py": "fa19fb57030836ba72988176b62fc7279e6f6555348e9bc79d55199ce7b2151c",
     "backend/src/services/implementation_price_ocr_job_service.py": "44a90c8f3db2f5ab03f6012909e962d826ae032c1d98e45f7902c16a534eddf0",
     "backend/src/services/implementation_price_scope_service.py": "59725ee638e3de6f5011f68aa2e66cfe5e248b44a94140066062ef47ae098c0b",
-    "backend/src/services/implementation_price_storage.py": "f3e35e33005e67e4e0f40af0001da5f8959407f06cf37677d7a4b14914ecf283",
+    "backend/src/services/implementation_price_storage.py": "a9514f1d5b6b278b9f0386879f74c6c187648a0400434a5e64f62425e1950beb",
     "backend/src/services/implementation_price_table_ocr_service.py": "85cd4b390e76c394573a42716f98f9aa5f2680d408917cf5350fd77767b9112d",
     "backend/src/services/implementation_price_table_service.py": "262bfc44aef0aa448a83d86e21989176684f253bffcabe2d928c5b677d82bbde",
     "backend/src/services/kitchen_layout_source.py": "a7b7f7e9b284c8e1305a12dc0f2519d6030360d821b4cdc14818ac610d6fc2ca",
@@ -121,11 +121,11 @@
     "backend/src/services/menu_material_drawing_inference.py": "52613faa331647ab0ecdf416a1525c0c465f75aae5a4669456010c703a0a75e9",
     "backend/src/services/menu_material_supply_inference.py": "c60c187962c8e4699a15258ab9992b52a70311a5a3c9cb041f14fbc4f8b6f8ff",
     "backend/src/services/menu_process_decision_inference.py": "a12ef322abb561b6894026945608f642ce0967254e3467084bc5ae138c844695",
-    "backend/src/services/menu_process_gemini.py": "03353f176f7141e89fc87595f85f74d5ee6a7c43bc1261b79971e494290d919f",
+    "backend/src/services/menu_process_gemini.py": "cb68e5591f5075a7ec75498aa04d28649fcebb291926a26a14b95d9986c83c02",
     "backend/src/services/menu_process_planner.py": "84e2a1495d70e7c48a23fade6f0ee0cfd2dc832a8612c439a0ca43d10eca7d50",
     "backend/src/services/menu_process_preview_geometry.py": "faad7f5b88c48601869d4082ec083c9e819d88b0c4c1625b424ed5d09c41cd7b",
     "backend/src/services/menu_process_route_persistence_service.py": "bb00f17d733d2308d72345372a54c2b31cc387cadef26c6bbb6b9d604becedae",
-    "backend/src/services/menu_process_route_service.py": "7a0697b1154ffc998b0c715055ee3c71fbe5755a69dbc9495496031937c8dd14",
+    "backend/src/services/menu_process_route_service.py": "dea69d392fecfd0690835cc42328e9196e4a3ffe4d83b086aa02f8d44a5ff0c4",
     "backend/src/services/menu_process_rule_compiler.py": "7077b1a59858d6f0e247f8a5d060f2c0bb8690767baeed4c417349dc89d74997",
     "backend/src/services/menu_process_service.py": "33ba353a78700129f518bea6d3025f696b89837af83630cabc4ae8e47c829135",
     "backend/src/services/menu_process_source_rules.py": "214c5b6b3d9e0baaa02f715f74911d201617c923db1dc73d79e1afe4fd019099",
@@ -156,7 +156,7 @@
     "backend/src/services/process_text_graph.py": "f4cd99e52a4a9b304f83f48880f53d1689a47da7947111c00cbccac426dcc83c",
     "backend/src/services/process_work_schedule.py": "2726b2c06102fcb00e7b2cd3b453042d0c6c065e9e93d7c4e7597bfcd080468d",
     "backend/src/services/route_diagram_export.py": "b9e1ce34d7bb2896a17965fff76d698d7ccc28ee80347430fca51697df6a9bb9",
-    "backend/src/services/route_diagram_service.py": "fa06c40ef518bebf0847541906a32fc7058b971f9c9d583f9679dc969a7dc157",
+    "backend/src/services/route_diagram_service.py": "472b0a471cfde4ff619df1dc8cb3b9157a6b94991f47ffac949d438d4c8ef9e9",
     "backend/src/services/route_export_snapshot.py": "a5eb666c3dd9f443ddb642dc33a90a0559bd94c1d389397971d811dceed5fecd",
     "backend/src/services/route_lane_placement.py": "64bf3a9873fb04cd8ee413ff90daca11379767adf346dc9b6252a1a991970320",
     "backend/src/services/route_source_service.py": "3e23fc7dc3975fb70abb47bd763b61560271349148b15221846e8e2001ff383d",
@@ -171,7 +171,7 @@
     "backend/src/services/school_work_inbox.py": "bb118316fcf62d81b3dd7684bae0a9c56ddf6363a7da5c7d6396a564306d8c99",
     "backend/src/services/shared_menu_candidates.py": "51d37daa5390185ff202da4e0dff6d314d2e68ba1d6906d183c1cfc0df0edb13",
     "backend/src/services/shared_menu_review.py": "28a35c46504932c8fb2022997c5c8b5e8cb8ed76a6feb35edef7dbef3f59c518",
-    "backend/src/services/shared_menu_service.py": "a9fac4ad2c241de63cfe1bfae5ada39c4eda48ed3751850945d5943c0224fef6",
+    "backend/src/services/shared_menu_service.py": "65800816e80d926d6173ba577bfcaaa07e08e4ac025e8a6e7974204169b4f40b",
     "backend/src/services/work_schedule_import.py": "00fce97e5a41e6b3957e54deffc8a5f15fb8db4cbb98ef9e2b9a58cda105a0d9",
     "backend/src/services/work_schedule_service.py": "c2f16fc44d7b92cedde68f2bacc8aa7f694447b0b749c3cb289db4afc1ac24ea",
     "backend/src/services/work_schedule_template_export.py": "4d9b583256048b3888b0c11447b4299a186d82a477bcc3efe64ad5a6e3057b25",
@@ -204,8 +204,8 @@
       ]
     }
   ],
-  "upstream_base_revision": "fd006d99db23129aa3a631d80be119ce627f403c",
-  "upstream_delta_sha256": "40301836d90403f911b34774464fcfdaac4eed109444c856f09f71c89a64eb2c",
+  "upstream_base_revision": "e32dfaee0feebc755c1807eb13878b6770549a4c",
+  "upstream_delta_sha256": "0b8fa17dae63e7ea6ab879ede608151f67aa2ae251cae5de930bf5502392fa6a",
   "retained_extensions": [
     {
       "path": "backend/src/api/implementation_price_tables.py",
@@ -229,13 +229,13 @@
     },
     {
       "path": "backend/src/api/route_diagrams.py",
-      "upstream_sha256": "744b578f36bf21a70284aa5ca619a121d968392ea394236bc0327023cc347d70",
-      "bundled_sha256": "c35d7cf7098e652d5a0add603b32d171892767ed2f02bd0e9f2f780f98ab0bfe"
+      "upstream_sha256": "9fe5e7d3b1b3f2edaab560c5fcf8bbbcde412968a43db88cd21ff83e029782c1",
+      "bundled_sha256": "bd6704cf28f932cc1f3b5ca360daafb4aa5ac6c8ed9b4773d5ee6ed1173cdde4"
     },
     {
       "path": "backend/src/schemas/menu_process.py",
-      "upstream_sha256": "253a99ac7f126335833bf9b669e97ce993b8b89b5f2c3f9e0985de50a08f5da8",
-      "bundled_sha256": "c90d347630ebe24e9f931461bd94bcfabf7da4b216a1483de8c22353f9804abb"
+      "upstream_sha256": "7b910a7364c76c3056f9165a00b34e8fb892275f7d7060a07768fa2d65ff32c3",
+      "bundled_sha256": "98c3b8a056639a9beccbc150da13aab1cd77542584128218490f0eb248abd06b"
     },
     {
       "path": "backend/src/services/agent_daily_process.py",
@@ -269,13 +269,13 @@
     },
     {
       "path": "backend/src/services/route_diagram_service.py",
-      "upstream_sha256": "92e14e229d17d2467913c07b9639e58b8434bc733ab5c8566318dddda540d1f9",
-      "bundled_sha256": "fa06c40ef518bebf0847541906a32fc7058b971f9c9d583f9679dc969a7dc157"
+      "upstream_sha256": "27a101ead82324733e04f5f5324caa89a7e87d54f52870bfda653b5f7d1fa2ea",
+      "bundled_sha256": "472b0a471cfde4ff619df1dc8cb3b9157a6b94991f47ffac949d438d4c8ef9e9"
     },
     {
       "path": "backend/src/services/shared_menu_service.py",
-      "upstream_sha256": "49450e384692eaa6573e55a6b2acbb27ca1e0614513b8ddb3cdd6f9df606587f",
-      "bundled_sha256": "a9fac4ad2c241de63cfe1bfae5ada39c4eda48ed3751850945d5943c0224fef6"
+      "upstream_sha256": "db40541d1c20021a3ce1fe84287a37aa42dc3b51db5d31927d73b2ed2b4a9fff",
+      "bundled_sha256": "65800816e80d926d6173ba577bfcaaa07e08e4ac025e8a6e7974204169b4f40b"
     }
   ],
   "working_diff_basis": "canonical retained_extensions JSON"

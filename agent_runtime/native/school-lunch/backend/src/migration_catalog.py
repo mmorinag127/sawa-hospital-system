@@ -220,8 +220,8 @@ def _require_supported_postgresql_catalog(connection, inspector):
         raise RuntimeError("Unsupported catalog object: " + ", ".join(unsupported))
 
 
-def read_catalog(connection):
-    inspector = inspect(connection)
+def read_catalog(connection, *, inspector=None):
+    inspector = inspect(connection) if inspector is None else inspector
     if connection.dialect.name == "postgresql":
         _require_supported_postgresql_catalog(connection, inspector)
     tables = {}
@@ -295,14 +295,14 @@ def read_catalog(connection):
         "sequences": _postgresql_sequences(connection) if connection.dialect.name == "postgresql" else {}}
 
 
-def require_revision_catalog(connection, revision):
+def require_revision_catalog(connection, revision, *, inspector=None):
     contracts = json.loads(CONTRACT_PATH.read_text())
     revision_contract = contracts["revisions"].get(connection.dialect.name, {}).get(revision)
     if revision_contract is None:
         raise RuntimeError("Unknown migration revision catalog")
     expected = {"tables": {name: contracts["shapes"][key] for name, key in revision_contract["tables"].items()},
         "views": {}, "sequences": revision_contract["sequences"]}
-    actual = _comparison_catalog(read_catalog(connection))
+    actual = _comparison_catalog(read_catalog(connection, inspector=inspector))
     expected = _comparison_catalog(expected)
     if revision == "0025_school_lunch_documents":
         auth_tables = contracts["revisions"][connection.dialect.name][AUTH_TABLE_REVISION]["tables"]
@@ -341,4 +341,4 @@ def require_runtime_schema(connection):
     versions = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
     if versions != [HEAD]:
         raise RuntimeError("Run explicit Alembic upgrade head before startup")
-    require_revision_catalog(connection, HEAD)
+    require_revision_catalog(connection, HEAD, inspector=inspector)

@@ -5,7 +5,6 @@ import math
 import os
 from hashlib import sha256
 
-import requests
 from urllib.parse import urlsplit
 from src import staging_data as datasets
 
@@ -109,6 +108,8 @@ def send_captured(contract):
         token = _required_env("IMPLEMENTATION_PRICE_OCR_LOCAL_TOKEN")
         if sha256(token.encode()).hexdigest() != contract["token_digest"]:
             raise OcrDispatchConfigurationError("Local delivery credential changed from original contract")
+        import requests
+
         try:
             response = requests.post(contract["url"], data=contract["body"].encode(),
                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + token, **datasets.delivery_headers(feature="school-lunch")},

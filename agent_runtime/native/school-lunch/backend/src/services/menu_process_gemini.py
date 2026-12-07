@@ -5,7 +5,6 @@ import json
 import os
 import re
 import urllib.parse
-import requests
 from fastapi import HTTPException
 from src.schemas.menu_process import EQUIPMENT
 from src.schemas.menu_process import CorrectionPlan
@@ -251,6 +250,8 @@ def generate(prompt, *, schema=None):
         raise HTTPException(503, '工程推測のGemini設定が不正です')
     base = _runtime_setting('GEMINI_API_BASE', 'https://generativelanguage.googleapis.com/v1beta').rstrip('/')
     url = f'{base}/models/{urllib.parse.quote(model, safe="")}:generateContent'
+    import requests
+
     try:
         response = requests.post(url, headers={
             'Content-Type': 'application/json',
