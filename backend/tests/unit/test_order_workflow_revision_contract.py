@@ -18,9 +18,30 @@ def _order_service_source():
     return "\n".join(path.read_text(encoding="utf-8") for path in paths)
 
 
+def _workflow_service_paths():
+    facade = Path(order_workflow_v2_service.__file__)
+    return [facade, *sorted(facade.with_name("workflow_v2").glob("*.py"))]
+
+
 def _source_function(path, name):
     return next(node for node in ast.parse(Path(path).read_text(encoding="utf-8")).body
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name)
+
+
+def _workflow_source_function(name):
+    for path in _workflow_service_paths():
+        text = path.read_text(encoding="utf-8")
+        for node in ast.parse(text).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+                return node, text
+    raise AssertionError(f"Function {name!r} not found in order_workflow_v2_service or workflow_v2/")
+
+
+def _workflow_source_segment(name):
+    node, text = _workflow_source_function(name)
+    segment = ast.get_source_segment(text, node)
+    assert segment is not None
+    return segment
 
 
 def test_if_match_requires_a_quoted_integer_revision():
@@ -203,25 +224,24 @@ def test_migration_0029_only_initializes_when_adding_the_revision_column():
     ],
 )
 def test_every_public_workflow_mutator_finalizes_before_its_success_snapshot(command_name):
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
     if command_name == "confirm_context":
-        command = _source_function(order_workflow_v2_service.__file__, command_name)
+        command, _ = _workflow_source_function(command_name)
         calls = [node for node in ast.walk(command) if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Name)]
         apply = [node for node in calls if node.func.id == "_apply_context_selection"]
         snapshots = [node for node in calls if node.func.id == "_serialize_workflow"]
         assert len(apply) == 1 and snapshots
         assert all(apply[0].lineno < snapshot.lineno for snapshot in snapshots)
-        shared = _source_function(order_workflow_v2_service.__file__, "_apply_context_selection")
+        shared, shared_text = _workflow_source_function("_apply_context_selection")
         assert ast.unparse(shared.body[-1]) == "return _finalize_workflow_mutation(session, row)"
-        command_source = ast.get_source_segment(source, shared)
+        command_source = ast.get_source_segment(shared_text, shared)
     elif command_name in {"confirm_bagging", "prepare_output_review"}:
-        command = _source_function(order_workflow_v2_service.__file__, command_name)
+        command, _ = _workflow_source_function(command_name)
         assert [ast.unparse(node) for node in command.decorator_list] == ["workflow_command"]
         assert [ast.unparse(node) for node in command.body] == ["return _prepare_output_review(order_id)"]
-        shared = _source_function(order_workflow_v2_service.__file__, "_prepare_output_review")
+        shared, shared_text = _workflow_source_function("_prepare_output_review")
         assert shared.decorator_list == []
-        command_source = ast.get_source_segment(source, shared)
+        command_source = ast.get_source_segment(shared_text, shared)
         statements = shared.body[0].body
         finalizer = next(index for index, node in enumerate(statements)
                          if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call)
@@ -231,10 +251,7 @@ def test_every_public_workflow_mutator_finalizes_before_its_success_snapshot(com
         assert finalizer < len(statements) - 1
         assert "_serialize_workflow(workflow)" in ast.unparse(statements[-1])
     else:
-        command_source = source.split(f"def {command_name}(", 1)[1]
-        next_command = command_source.find("\n@workflow_command")
-        if next_command >= 0:
-            command_source = command_source[:next_command]
+        command_source = _workflow_source_segment(command_name)
 
     assert "_finalize_workflow_mutation(session," in command_source
 
@@ -249,7 +266,7 @@ def test_queue_callers_dispatch_the_queue_captured_revision_and_attempt():
                   and isinstance(node.func, ast.Name) and node.func.id == "_dispatch_workflow_ocr_delivery"]
     assert len(dispatches) == 2
     assert all(ast.unparse(node.args[0]) == "queued.get('delivery')" for node in dispatches)
-    queue = _source_function(order_workflow_v2_service.__file__, "mark_ocr_run_queued")
+    queue, _ = _workflow_source_function("mark_ocr_run_queued")
     intent = next(node for node in ast.walk(queue) if isinstance(node, ast.Call)
                   and ast.unparse(node.func) == "workflow_ocr_delivery_service.create_intent_in_session")
     keywords = {keyword.arg: ast.unparse(keyword.value) for keyword in intent.keywords}
@@ -299,8 +316,7 @@ def test_workflow_progress_strips_terminal_updates_before_attempt_write():
 
 
 def test_ocr_completion_success_requires_the_shared_captured_revision_and_attempt_guard():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    completion = source.split("def mark_ocr_run_completed(", 1)[1]
+    completion = _workflow_source_segment("mark_ocr_run_completed")
 
     assert "lock_current_workflow_attempt(" in completion
     assert "expected_workflow_revision=_expected_workflow_revision.get()" in completion
@@ -308,8 +324,7 @@ def test_ocr_completion_success_requires_the_shared_captured_revision_and_attemp
 
 
 def test_ocr_completion_blockers_terminalize_the_current_attempt_with_revision():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    completion = source.split("def mark_ocr_run_completed(", 1)[1]
+    completion = _workflow_source_segment("mark_ocr_run_completed")
 
     assert "def stop_with_blocker(blocker: str)" in completion
     assert 'completion_metrics["workflow_blocker"] = blocker' in completion
@@ -318,8 +333,7 @@ def test_ocr_completion_blockers_terminalize_the_current_attempt_with_revision()
 
 
 def test_ocr_completion_superseded_attempt_returns_before_any_blocker_mutation():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    completion = source.split("def mark_ocr_run_completed(", 1)[1]
+    completion = _workflow_source_segment("mark_ocr_run_completed")
 
     guard_index = completion.index("if not lock_current_workflow_attempt(")
     blocker_index = completion.index("def stop_with_blocker(blocker: str)")
@@ -337,10 +351,7 @@ def test_actual_write_guard_rejects_an_absent_pg_job_instead_of_treating_it_as_n
 
 
 def test_workflow_bootstrap_maps_only_the_exact_order_id_primary_key_duplicate_to_conflict():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    bootstrap = source.split("def _get_or_create_workflow(", 1)[1].split(
-        "def _get_workflow(", 1
-    )[0]
+    bootstrap = _workflow_source_segment("_get_or_create_workflow")
 
     assert '"unique constraint failed: order_workflow_states.order_id"' in bootstrap
     assert 'unique constraint "order_workflow_states_pkey"' in bootstrap
@@ -349,10 +360,7 @@ def test_workflow_bootstrap_maps_only_the_exact_order_id_primary_key_duplicate_t
 
 
 def test_queue_claims_workflow_before_reserving_the_reusable_job_and_finalizes_blockers():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    queue = source.split("def mark_ocr_run_queued(", 1)[1].split(
-        "def mark_ocr_run_completed(", 1
-    )[0]
+    queue = _workflow_source_segment("mark_ocr_run_queued")
 
     assert queue.index("lock_current_workflow_revision(") < queue.index(
         "ocr_job_service.reserve_workflow_reparse_job("
@@ -380,13 +388,8 @@ def test_shared_attempt_guard_claims_workflow_before_job_on_both_database_backen
 
 
 def test_neighboring_select_and_sheet_blocker_paths_finalize_their_own_revision():
-    source = Path(order_workflow_v2_service.__file__).read_text(encoding="utf-8")
-    select_command = source.split("def select_ocr_result(", 1)[1].split(
-        "def delete_ocr_result(", 1
-    )[0]
-    save_sheet_command = source.split("def save_sheet(", 1)[1].split(
-        "def confirm_sheet_review(", 1
-    )[0]
+    select_command = _workflow_source_segment("select_ocr_result")
+    save_sheet_command = _workflow_source_segment("save_sheet")
 
     assert "_finalize_workflow_blocker(session, workflow" in select_command
     assert "_finalize_workflow_blocker(session, workflow" in save_sheet_command

@@ -49,7 +49,12 @@ def test_workflow_serializer_preserves_approved_receipt_and_recorded_job_project
     # receipt, saved-source and CAS fixes have their own behavioral regressions.
     path = "backend/src/services/order_workflow_v2_service.py"
     original = original_functions(path, source="9d046f3be08ed895ca5cc791a3576812a2de9412")["_serialize_workflow"]
-    current = functions((ROOT / path).read_text())["_serialize_workflow"]
+    candidate_paths = [ROOT / path, *sorted((ROOT / "backend/src/services/workflow_v2").glob("*.py"))]
+    current = next(
+        funcs["_serialize_workflow"]
+        for funcs in (functions(p.read_text()) for p in candidate_paths)
+        if "_serialize_workflow" in funcs
+    )
     original_result = next(node for node in original.body if isinstance(node, ast.Return)).value
     result = next(node for node in current.body if isinstance(node, ast.Return)).value
     old_keys = {key.value for key in original_result.keys if isinstance(key, ast.Constant)}

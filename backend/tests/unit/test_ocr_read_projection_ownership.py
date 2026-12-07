@@ -240,9 +240,16 @@ def test_only_selectability_and_metadata_summary_borrow_other_edit_consumers_kee
     function = next(item for item in tree.body if isinstance(item, ast.FunctionDef)
                     and item.name == "evidence_run_selectability_error")
     assert function.lineno <= node.lineno <= function.end_lineno
-    assert {name: sum(path.name == name for path, _ in calls) for name in
-            ("ocr_evidence_service.py", "order_service.py", "order_workflow_v2_service.py")} == {
-                "ocr_evidence_service.py": 1, "order_service.py": 4, "order_workflow_v2_service.py": 2}
+    def _service_bucket(file_path):
+        if file_path.parent.name == "orders" or file_path.name == "order_service.py":
+            return "order_service"
+        if file_path.parent.name == "workflow_v2" or file_path.name == "order_workflow_v2_service.py":
+            return "order_workflow_v2_service"
+        return file_path.name
+
+    assert {name: sum(_service_bucket(path) == name for path, _ in calls) for name in
+            ("ocr_evidence_service.py", "order_service", "order_workflow_v2_service")} == {
+                "ocr_evidence_service.py": 1, "order_service": 4, "order_workflow_v2_service": 2}
     assert sum(not node.keywords for _, node in calls) == 6
 
 
