@@ -731,7 +731,7 @@ for (const [code, label] of [
   ['selected_pdf_input_mismatch', '選択したFAX PDFが注文の参照元と一致していません。'],
   ['selected_pdf_digest_required', 'FAX PDFの照合情報が不足しているため、処理を停止しています。'],
   ['selected_pdf_generation_required', 'FAX PDFの保存版を特定できないため、処理を停止しています。'],
-  ['menu_amount_unresolved', '月次メニューの一人量または単位を確認してください。確定するまで量計算と出力はできません。'],
+  ['menu_amount_unresolved', '月次メニューの一人量または単位を確認してください。未登録の付け合わせは「メニューマスター」の「新規追加」で添え名を入力し、「単位」と「1人前数量」を登録してください。設定を保存したら注文を開き直し、「出力確認を作成」を押してください。'],
 ]) test(`readonly ${code} keeps exact message, blocks both output callbacks and preserves raw cells`, async () => {
   const f = await setup();
   try {
