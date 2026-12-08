@@ -86,7 +86,14 @@ for(const [file,marker,counts]of cases)test(file+' historical UI conversion and 
   }
   if(file==='src/pages/auth/automation.tsx') {
     execFileSync('git',['merge-base','--is-ancestor','227cae9','HEAD']);
-    assert.equal(live,execFileSync('git',['show','227cae9:frontend/'+file],{encoding:'utf8'}));
+    const importOld='import { clearAuth, setBearerToken } from "../../services/apiClient";\n';
+    const importNew='import { clearAuth } from "../../services/apiClient";\n';
+    const shiftNew='      if (system === "shift") {\n        const session = await fetch("/shift/api/backend/shared-auth/me", {\n          method: "GET", headers: { Authorization: `Bearer ${token.trim()}` },\n          credentials: "same-origin", cache: "no-store", redirect: "error",\n        });\n        if (!session.ok) throw new Error("Shift session rejected");\n      }\n';
+    const shiftOld='      setBearerToken(token.trim());\n';
+    assert.equal(live.split(importNew).length-1,1);
+    assert.equal(live.split(shiftNew).length-1,1);
+    const normalizedAutomation=live.replace(importNew,importOld).replace(shiftNew,shiftOld);
+    assert.equal(normalizedAutomation,execFileSync('git',['show','227cae9:frontend/'+file],{encoding:'utf8'}));
   }
   const original=execFileSync('git',['show',base+':frontend/'+file],{encoding:'utf8'});
   const behavior=behavioralBaseline[file]?execFileSync('git',['show',behavioralBaseline[file]+':frontend/'+file],{encoding:'utf8'}):original;

@@ -14,7 +14,7 @@ test("monthly menu page renders entries as a sheet-style grid", async ({ page })
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -158,7 +158,7 @@ test("monthly menu detail selects same-name item by daypart and uses daypart dro
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
     if (path.endsWith("/monthly-menus/scope-options") && method === "GET") {
@@ -267,7 +267,7 @@ test("monthly menu editor sends the selected item's EditForm values as the item 
     const url = new URL(route.request().url());
     const path = url.pathname;
     const method = route.request().method().toUpperCase();
-    if (path.endsWith("/auth/me")) return route.fulfill({ status: 200, json: { role: "admin" } });
+    if (path.endsWith("/auth/me")) return route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
     if (path.endsWith("/monthly-menus/scope-options")) return route.fulfill({ status: 200, json: { facilities: [], tags: [] } });
     if (method === "GET" && (path.endsWith("/monthly-menus/2026-07/uploads") || path.endsWith("/monthly-menus/2026-07/imports"))) return route.fulfill({ status: 200, json: { items: [], next_before_id: null } });
     if (path.endsWith("/monthly-menus/2026-07/items/MMI1") && method === "PUT") {
@@ -311,7 +311,7 @@ test("monthly menu page can create a facility exception from the selected entry"
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -496,7 +496,7 @@ test("monthly menu saved upload requires explicit master review and apply", asyn
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -845,7 +845,7 @@ test("monthly menu page can update masters, apply month-only overrides, and refl
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 

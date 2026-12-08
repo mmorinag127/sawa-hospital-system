@@ -236,7 +236,7 @@ def test_safe_failure_output(monkeypatch, capsys):
 def test_workflow_keeps_graph_and_producer_before_worker():
     workflow = yaml.safe_load((ROOT / '.github/workflows/deploy-stg.yml').read_text())
     jobs = workflow['jobs']
-    assert jobs['deploy-backend']['needs'] == ['source-gate', 'build-backend', 'menu-master-migration']
+    assert jobs['deploy-backend']['needs'] == ['deploy-portal-auth', 'source-gate', 'build-backend', 'menu-master-migration']
     steps = jobs['deploy-backend']['steps']
     producer = next(i for i, step in enumerate(steps) if 'stg_ocr_producer_deploy.py' in step.get('run', ''))
     worker = next(i for i, step in enumerate(steps) if step.get('name') == 'Deploy worker-stg')

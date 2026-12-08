@@ -34,6 +34,6 @@ test("all portal/hospital pages use central logout and reject stale tab credenti
   assert.match(read("components/UnifiedShell.tsx"), /location.replace\("\/logout"\)/);
   assert.match(read("pages/_app.tsx"), /"\/logout"/);
   assert.match(read("pages/_app.tsx"), /watchBrowserLogout/);
-  assert.match(read("services/apiClient.ts"), /if \(sessionWasLoggedOut\(\)\)/);
+  assert.match(read("services/apiClient.ts"), /!sessionWasLoggedOut\(\)/);
   assert.match(read("services/apiClient.ts"), /markSessionCurrent\(\)/);
 });

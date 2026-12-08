@@ -27,7 +27,7 @@ test("orders list highlights facility-unregistered and week-unresolved orders in
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -148,7 +148,7 @@ test("orders list renders order cards for a resolved week and keeps submitted/mi
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -249,7 +249,7 @@ test("orders list can collapse and reopen a week group", async ({ page }) => {
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -328,7 +328,7 @@ test("orders list merges relocation facility pairs into one display slot", async
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -428,7 +428,7 @@ test("orders list can archive a completed week and restore it from archived view
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -541,7 +541,7 @@ test("orders list can bulk archive visible week groups regardless of order statu
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 

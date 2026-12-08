@@ -173,9 +173,9 @@ test("deploy verification uses ephemeral Google OIDC and keeps positive safety g
     step.run === "uv run --project backend --extra dev --frozen python scripts/run_stg_runtime_schema_preflight.py"));
   assert.deepEqual(jobs["build-backend"].needs, ["source-gate", "automation-bootstrap"]);
   assert.equal(jobs["build-backend"].if, backendChanged);
-  assert.deepEqual(jobs["deploy-backend"].needs, ["source-gate", "build-backend", "menu-master-migration"]);
+  assert.deepEqual(jobs["deploy-backend"].needs, ["deploy-portal-auth", "source-gate", "build-backend", "menu-master-migration"]);
   assert.equal(jobs["deploy-backend"].if, backendChanged);
-  assert.deepEqual(jobs["deploy-frontend"].needs, ["source-gate", "automation-bootstrap", "build-frontend", "build-agent", "deploy-backend", "menu-master-migration"]);
+  assert.deepEqual(jobs["deploy-frontend"].needs, ["deploy-portal-auth", "source-gate", "automation-bootstrap", "build-frontend", "build-agent", "deploy-backend", "menu-master-migration"]);
   assert.equal(jobs["deploy-frontend"].if.replace(/\s+/g, " ").trim(),
     "always() && needs.source-gate.result == 'success' && needs.source-gate.outputs.frontend_changed == 'true' && " +
     "needs.build-frontend.result == 'success' && needs.build-agent.result == 'success' && (needs.source-gate.outputs.backend_changed == 'false' || " +
@@ -247,7 +247,8 @@ for (const stage of ['stg', 'prod']) test(stage + " session settings use approve
   }
   const web = read("scripts/deploy_web_with_checks.sh");
   assert.match(web, /if \[\[ "\$WEB_SERVICE" == "web-stg" \|\| "\$WEB_SERVICE" == "web-prod" \]\]/);
-  assert.match(web, /--update-env-vars="PORTAL_PUBLIC_ORIGIN=\$PORTAL_PUBLIC_ORIGIN"/);
+  assert.match(web, /UPDATE_ENVS="PORTAL_PUBLIC_ORIGIN=\$PORTAL_PUBLIC_ORIGIN"/);
+  assert.match(web, /WEB_SESSION_ARGS=\(--update-env-vars="\$UPDATE_ENVS"\)/);
   assert.match(web, /gcloud run deploy[^\n]*"\$\{WEB_SESSION_ARGS\[@\]\}"/);
   const sidecar = read("scripts/configure_agent_sidecar.py");
   assert.match(sidecar, /front_env\['PORTAL_PUBLIC_ORIGIN'\]=value\('PORTAL_PUBLIC_ORIGIN',portal_origin\)/);

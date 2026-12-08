@@ -12,6 +12,16 @@ const createForm = (page: Page) => page.getByRole("form", { name: "メニュー�
 const editForm = (page: Page) => page.getByRole("form", { name: /を編集$/ });
 const field = (form: Locator, name: string) => form.getByRole("textbox", { name, exact: true });
 const gate = () => { let release!: () => void; const wait = new Promise<void>(r => { release = r; }); return { wait, release }; };
+const isHttps = (rawUrl: string) => new URL(rawUrl).protocol === "https:";
+const sessionCookieName = (rawUrl: string) => (isHttps(rawUrl) ? "__Host-sawa_session" : "sawa_session");
+const sessionCookie = (value: string, rawUrl: string) => ({
+  name: sessionCookieName(rawUrl),
+  value,
+  url: `${new URL(rawUrl).origin}/`,
+  httpOnly: true,
+  secure: isHttps(rawUrl),
+  sameSite: "Lax" as const,
+});
 
 async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; count?: number } = {}) {
   const state = {
@@ -53,7 +63,7 @@ async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; c
       return replace.call(this, state, unused, url);
     };
   });
-  if (!options.guest) await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-A", url: String(info.project.use.baseURL), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  if (!options.guest) await page.context().addCookies([sessionCookie("menu-test-A", String(info.project.use.baseURL))]);
   if (!options.guest) await page.addInitScript(() => {
     // Initialize only the first document. Logout/reload must not silently restore authentication.
     if (sessionStorage.getItem("menu_test_initialized")) return;
@@ -80,7 +90,8 @@ async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; c
     if (url.origin !== origin) { state.blocked.push(url.origin + url.pathname); return route.abort("blockedbyclient"); }
     if (!url.pathname.startsWith("/api/")) return route.continue();
     const path = url.pathname.replace(/^\/api(?:\/hospital)?/, ""), method = req.method();
-    const body = req.postData() ? req.postDataJSON() : null, bearer = req.headers().cookie?.match(/(?:^|;\s*)__Host-sawa_session=([^;]+)/)?.[1] || "";
+    const cookiePattern = new RegExp(`(?:^|;\\s*)${sessionCookieName(req.url())}=([^;]+)`);
+    const body = req.postData() ? req.postDataJSON() : null, bearer = req.headers().cookie?.match(cookiePattern)?.[1] || "";
     state.requests.push({ method, path, query: url.search, body, bearer });
     const respond = (status: number, json: any) => route.fulfill({ status, json });
     if (path === "/portal/auth/start") {
@@ -659,14 +670,14 @@ test("401 drops dirty draft/auth without leave confirmation", async ({ page }, i
 test("account A to B and logout/relogin dispose cache and drafts", async ({ page }, info) => {
   const s = await fixture(page, info); await open(page); await select(page); await field(editForm(page), "分類").fill("A専用draft"); await field(createForm(page), "メニュー名").fill("A新規draft");
   s.items = [record("B001", "B専用メニュー")];
-  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.context().addCookies([sessionCookie("menu-test-B", page.url())]);
   await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
   await expect(page.getByRole("cell", { name: "B専用メニュー", exact: true })).toBeVisible(); await expect(page.getByRole("cell", { name: "白身魚のフライ", exact: true })).toHaveCount(0);
   await expect(editForm(page)).toHaveCount(0); await expect(field(createForm(page), "メニュー名")).toHaveValue("");
   await select(page, "B専用メニュー"); await field(editForm(page), "分類").fill("B未保存");
   const dialogs: string[] = []; page.on("dialog", async d => { dialogs.push(d.type()); await d.accept(); }); await page.getByRole("button", { name: "ログアウト", exact: true }).click(); await expect(page).toHaveURL(/\/login/);
   expect(dialogs).toEqual([]); expect(await page.evaluate(() => sessionStorage.getItem("sawa_server_session"))).toBeNull();
-  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.context().addCookies([sessionCookie("menu-test-B", page.url())]);
   await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_generation", localStorage.getItem("sawa_logout_generation") || ""); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B-relogin"); });
   await page.goto("/hospital/menu-masters"); await select(page, "B専用メニュー"); await expect(field(editForm(page), "分類")).toHaveValue("主菜");
   expect(s.requests.filter(r => r.path === "/menu-masters" && r.bearer === "menu-test-B").length).toBeGreaterThanOrEqual(2); await finish(page, info, s);
@@ -677,7 +688,7 @@ test("late A-session 401 must not invalidate a newly authenticated B editor", as
   await field(editForm(page), "分類").fill("A保存中"); await save(editForm(page));
   await expect.poll(() => s.requests.filter(r => r.method === "PUT").length).toBe(1);
   s.items = [record("B001", "B専用メニュー")];
-  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.context().addCookies([sessionCookie("menu-test-B", page.url())]);
   await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
   await select(page, "B専用メニュー"); await field(editForm(page), "分類").fill("B未保存");
   const response = page.waitForResponse(r => r.request().method() === "PUT"); s.putGate.release(); await response;

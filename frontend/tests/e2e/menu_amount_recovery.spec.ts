@@ -17,7 +17,9 @@ for (const latestResolved of [false, true]) {
       const path = requestUrl.pathname;
       if (route.request().method() !== "GET") posts.push(path);
       let json: object = {};
-      if (path.endsWith(`/orders/${orderId}/workflow-v2/display`)) {
+      if (path.endsWith("/auth/me")) {
+        json = { role: "admin", systems: ["hospital"], session_generation: "owned-headless-token" };
+      } else if (path.endsWith(`/orders/${orderId}/workflow-v2/display`)) {
         json = {
           display_scope: requestUrl.searchParams.get("scope") === "initial" ? "output" : requestUrl.searchParams.get("scope"), loaded_sections: ["output"],
           order_header: { id: orderId, versions: [], menu_amount_resolution: resolution(!latestResolved) },

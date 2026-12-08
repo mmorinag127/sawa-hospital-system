@@ -38,7 +38,7 @@ for (const bagOutcome of ["success", "failure"] as const) {
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       if (url.pathname.endsWith("/auth/me")) {
-        await route.fulfill({ status: 200, json: { role: "admin" } });
+        await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       } else if (url.pathname.endsWith("/facilities")) {
         await route.fulfill({ status: 200, json: { source: "canonical_json", revision: "daily-facilities-1", facilities: [{ id: "FAC-001", name: "施設A" }] } });
       } else if (url.pathname.endsWith("/orders/daily-output-context")) {
@@ -105,7 +105,7 @@ test("daily delivery notes shows meal counts by daypart and warns about unconfir
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path.endsWith("/auth/me")) {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
     if (path.endsWith("/facilities")) {
@@ -182,7 +182,7 @@ test("daily delivery notes shows menu category and calculation basis in daily ba
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -346,7 +346,7 @@ for (const mutation of ["save", "remove"] as const) {
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -641,7 +641,7 @@ test("daily delivery notes can save bulk portion overrides for all facilities", 
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -805,7 +805,7 @@ test("daily delivery notes shows blocker text when bag data truly does not exist
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 
@@ -860,7 +860,7 @@ test("daily delivery notes bundle download survives responses longer than the ol
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 

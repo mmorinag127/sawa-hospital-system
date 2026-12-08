@@ -46,6 +46,7 @@ test('deps stage copies every declared committed local dependency before npm ci'
   const expected = trustedBase + old.replace(/^COPY vendor\/.*$/m, 'COPY vendor ./vendor')
     .replaceAll('FROM node:20-slim', 'FROM trusted-base')
     .replace('ARG NEXT_PUBLIC_DEPLOYED_AT=unknown\n', 'ARG NEXT_PUBLIC_DEPLOYED_AT=unknown\nARG NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=false\n')
+    .replace('ARG NEXT_PUBLIC_PORTAL_URL=\n', 'ARG NEXT_PUBLIC_PORTAL_URL=\nARG PORTAL_AUTH_PROXY_TARGET\nENV PORTAL_AUTH_PROXY_TARGET=${PORTAL_AUTH_PROXY_TARGET}\n')
     .replace('ENV NEXT_PUBLIC_PORTAL_URL=${NEXT_PUBLIC_PORTAL_URL}\n', 'ENV NEXT_PUBLIC_PORTAL_URL=${NEXT_PUBLIC_PORTAL_URL}\nENV NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=${NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED}\n')
     .replace('ARG NEXT_PUBLIC_GIT_SHA=unknown\n', '')
     .replace('ARG NEXT_PUBLIC_DEPLOYED_AT=unknown\n', '')

@@ -15,7 +15,7 @@ test("shipping history groups rows by date, nests numbers under facility cards, 
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
 

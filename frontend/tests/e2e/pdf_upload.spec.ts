@@ -21,7 +21,7 @@ test("pdf upload page shows uploaded PDF rows and allows retry for incomplete ro
     const method = route.request().method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "operator" } });
+      await route.fulfill({ status: 200, json: { role: "operator", session_generation: "e2e-token" } });
       return;
     }
 
@@ -109,7 +109,7 @@ test("pdf upload form sends the explicitly selected MUI facility and week", asyn
     const url = new URL(route.request().url());
     const method = route.request().method().toUpperCase();
     if (url.pathname.endsWith("/auth/me")) {
-      await route.fulfill({ status: 200, json: { role: "operator" } });
+      await route.fulfill({ status: 200, json: { role: "operator", session_generation: "e2e-token" } });
       return;
     }
     if (url.pathname.endsWith("/facilities")) {

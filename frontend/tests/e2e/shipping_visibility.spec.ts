@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/**', async route => {
     const url=new URL(route.request().url());
     if(url.pathname.endsWith('/auth/me')) {
-      await route.fulfill({json:{role:'admin',systems:['hospital'],email:'fixture@example.test'}}); return;
+      await route.fulfill({json:{role:'admin',systems:['hospital'],email:'fixture@example.test',session_generation:'shipping-fixture'}}); return;
     }
     if(url.pathname.endsWith('/shipping/status/latest')) {
       const view=url.searchParams.get('view');

@@ -106,6 +106,11 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
     const method = route.request().method().toUpperCase();
     requestCounts[`${method} ${path}`] = (requestCounts[`${method} ${path}`] ?? 0) + 1;
 
+    if (path.endsWith("/auth/me") && method === "GET") {
+      await route.fulfill({ status: 200, json: { role: "admin", systems: ["hospital"], session_generation: "e2e-token" } });
+      return;
+    }
+
     if (path.endsWith("/outputs/history") && method === "GET") {
       const current = currentWorkflow();
       expect(url.searchParams.get("order_id")).toBe(orderId);

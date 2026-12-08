@@ -31,13 +31,22 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
         ["git", "show", "85904cb1c494a1d8a91b799232ff55c63538c24a:.github/workflows/deploy-stg.yml"], cwd=ROOT)))
     copy_worker_step = next(step for step in copy_job_workflow["jobs"]["deploy-backend"]["steps"]
                             if step.get("name") == "Deploy worker-stg")
+    assert copy_worker_step["run"].count("AUTH_PROVIDER=local,") == 1
+    phase4_worker_step = {
+        **copy_worker_step,
+        "run": copy_worker_step["run"].replace(
+            "AUTH_PROVIDER=local,",
+            "AUTH_PROVIDER=portal,PORTAL_AUTH_ME_URL=${PORTAL_AUTH_URL}/portal/auth/me,",
+            1,
+        ),
+    }
     current = before_ca_upgrade(workflow())
     assert set(current[True]) == {'workflow_dispatch'}
     for name in ('build-backend', 'build-frontend', 'deploy-backend', 'deploy-frontend'):
         assert current['jobs'][name]['permissions'] == baseline['jobs'][name]['permissions']
         for step in baseline['jobs'][name]['steps']:
             if step.get('id') in ('auth-backend', 'auth-frontend') or step.get('name', '').startswith('Deploy '):
-                expected = copy_worker_step if step.get('name') == 'Deploy worker-stg' else step
+                expected = phase4_worker_step if step.get('name') == 'Deploy worker-stg' else step
                 assert expected in current['jobs'][name]['steps']
     assert current['jobs']['recover-web']['needs'] == 'source-gate'
     assert {'expected_source_sha', 'local_test_receipt'} <= set(current[True]['workflow_dispatch']['inputs'])

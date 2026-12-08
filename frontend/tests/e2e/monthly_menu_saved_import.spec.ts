@@ -29,7 +29,7 @@ async function setup(page: Page) {
   });
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/auth/me")) return route.fulfill({ json: { role: "admin" } });
+    if (path.endsWith("/auth/me")) return route.fulfill({ json: { role: "admin", session_generation: "source-contract-test" } });
     if (path.endsWith("/monthly-menus/scope-options")) return route.fulfill({ json: { facilities: [{ id: "F1", name: "Facility A" }], tags: [] } });
     if (path.endsWith("/monthly-menus/2026-10")) return route.fulfill({ json: snapshot });
     if (path.endsWith("/imports/saved-import-A")) return route.fulfill({ json: receipt });

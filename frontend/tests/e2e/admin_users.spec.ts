@@ -21,7 +21,7 @@ for (const role of ["admin", "operator"] as const) {
     await prepareSession(page);
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
-      const result = path.endsWith("/auth/me") ? { role, systems: ["hospital"] }
+      const result = path.endsWith("/auth/me") ? { role, systems: ["hospital"], session_generation: "e2e-token" }
         : path.endsWith("/assistant-trial/config")
           ? { missing: [], domains: {}, budget: { monthly_cents: 1000, spent_cents: 717, reserved_cents: 283, available_cents: 0 } }
           : path.endsWith("/run-history") ? { items: [], next: null } : [];
@@ -78,7 +78,7 @@ test("admin sees the shared template and an explicit successful save result", as
     const method = request.method().toUpperCase();
 
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
     if (path.endsWith("/portal/users") && method === "GET") {
@@ -118,7 +118,7 @@ test("admin sees an explicit save error and can retry without losing the form", 
     const path = new URL(request.url()).pathname;
     const method = request.method().toUpperCase();
     if (path.endsWith("/auth/me") && method === "GET") {
-      await route.fulfill({ status: 200, json: { role: "admin" } });
+      await route.fulfill({ status: 200, json: { role: "admin", session_generation: "e2e-token" } });
       return;
     }
     if (path.endsWith("/portal/users") && method === "GET") {
@@ -152,7 +152,7 @@ test("operator cannot see or request the user list", async ({ page }) => {
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/auth/me")) {
-      await route.fulfill({ status: 200, json: { role: "operator" } });
+      await route.fulfill({ status: 200, json: { role: "operator", systems: ["hospital"], session_generation: "e2e-token" } });
       return;
     }
     if (path.endsWith("/portal/users")) {
@@ -161,7 +161,7 @@ test("operator cannot see or request the user list", async ({ page }) => {
       return;
     }
     if (path.endsWith("/portal/auth/me")) {
-      await route.fulfill({ status: 200, json: { role: "operator", systems: ["hospital"] } });
+      await route.fulfill({ status: 200, json: { role: "operator", systems: ["hospital"], session_generation: "e2e-token" } });
       return;
     }
     await route.fulfill({ status: 200, json: {} });
