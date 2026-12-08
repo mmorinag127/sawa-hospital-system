@@ -12,6 +12,7 @@ export const formatJson = (value: unknown) => JSON.stringify(value ?? null, null
 
 export const formatApiError = (err: any, fallback: string) => {
   const reviewError = err?.response?.data?.detail;
+  if (reviewError?.error === "menu_amount_unresolved") return describeWorkflowBlocker(reviewError.error);
   if (reviewError?.error === "canonical_lineage_provenance_missing")
     return "保存された施設版を確認できません。Step1で対象週の登録済みテンプレートを確認し、設定を保存してください。";
   if (reviewError === "recognition_review_result_changed") return "確認対象と最新のOCRジョブが一致しません。Step2で最新の読み取り結果を選択してください。原文と保存履歴は変更していません。";
@@ -100,7 +101,7 @@ export const describeWorkflowBlocker = (code: string) => {
   const normalized = String(code || "").trim();
   const labels: Record<string, string> = {
     sheet_quantity_review_required: "未確定の数量があります。Step3で原本を確認し、数字を入力するか空欄として確認してください。",
-    menu_amount_unresolved: "月次メニューの一人量または単位を確認してください。確定するまで量計算と出力はできません。",
+    menu_amount_unresolved: "月次メニューの一人量または単位を確認してください。未登録の付け合わせは「メニューマスター」の「新規追加」で添え名を入力し、「単位」と「1人前数量」を登録してください。設定を保存したら注文を開き直し、「出力確認を作成」を押してください。",
     selected_pdf_document_required: "注文に紐づくFAX PDFを確認してください。",
     ocr_result_saved_history_conflict: "このOCR結果に紐づく保存済みシート・修正候補・出力の履歴があるため、削除できません。現在選択中のOCRと保存内容は保持しています。",
     ocr_reset_execution_active: "実行中または受付済みのOCRがあるため、選択を解除できません。処理完了後に再確認してください。",

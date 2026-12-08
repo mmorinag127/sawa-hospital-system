@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, In
 import Link from "next/link";
 import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource, workflowRevisionTokenFromRead } from "../../../features/orders/workflowContracts";
 import OutputHistoryPanel from "../../../components/OutputHistoryPanel";
+import { formatDietType } from "../helpers/facilityTemplate";
 import { describeWorkflowBlocker } from "../helpers/formatting";
 import { WORKFLOW_READ_PENDING_MESSAGE } from "../constants";
 import type { WorkflowPanelProps } from "../types";
@@ -19,6 +20,12 @@ import { SheetPanel } from "./SheetPanel";
 import { OutputPanel } from "./OutputPanel";
 import { LineagePanel } from "./LineagePanel";
 import { OrderWorkflowStyles } from "./OrderWorkflowStyles";
+
+const menuFieldLabels: Record<string, string> = {
+  qty_per_serving: "1人前数量", unit_type: "単位", menu_identity: "献立の対応",
+  date: "日付", daypart: "食事帯", menu_name: "献立名", diet_type: "食種",
+  quantity: "注文数量", candidate_line: "注文行", candidate_lines: "注文行",
+};
 
 export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
   const { router, orderId, workflow, visibleStep, setVisibleStep, quadContextGenerationRef, message, error, sheetConflict, sheetEditGenerationRef, workflowRevisionRef, sheetDirty, effectiveSelectedDocumentId, workingInputGenerationRef, outputEditorSignature, captureOutputInput, ownsOutputInput, effectiveWeekStart, menuAmountResolution, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, workflowInputReady } = controller;
@@ -69,8 +76,8 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
           {visibleWorkflowBlockers.map(describeWorkflowBlocker).join(" / ")}
           {menuAmountResolution?.affected_lines.map((line, index) => (
             <div key={`${line.line_id || "line"}-${index}`}>
-              {[line.date, line.daypart, line.menu_name, line.diet_type, line.area_id].filter(Boolean).join(" / ")}
-              {` (${line.unresolved_fields.join(", ")})`}
+              {[line.date, line.daypart, line.menu_name, line.diet_type && formatDietType(line.diet_type), line.area_id].filter(Boolean).join(" / ")}
+              {`（要確認：${line.unresolved_fields.map(field => menuFieldLabels[field] || field).join("・")}）`}
             </div>
           ))}
           {visibleWorkflowBlockers.includes("menu_amount_unresolved") ? (() => {

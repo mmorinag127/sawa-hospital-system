@@ -53,6 +53,10 @@ for (const latestResolved of [false, true]) {
       await expect(confirm).toBeDisabled();
       const notice = page.locator(".notice.error").filter({ hasText: "月次メニューの一人量" });
       await expect(notice).toBeVisible();
+      await expect(notice).toContainText("「メニューマスター」の「新規追加」で添え名を入力");
+      await expect(notice).toContainText("注文を開き直し、「出力確認を作成」");
+      await expect(notice).toContainText("要確認：1人前数量");
+      await expect(notice).not.toContainText("qty_per_serving");
       await expect(page.getByText(/2099-06-07.*Latest Dish.*explicit-area/)).toBeVisible();
       await expect(notice.getByRole("link", { name: "月次メニュー(2099-06)で登録" })).toHaveAttribute("href", /\/menus\/2099-06$/);
       await expect(notice.getByRole("link", { name: "メニューマスターで登録" })).toHaveAttribute("href", /\/menu-masters$/);
