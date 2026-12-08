@@ -4,8 +4,8 @@ test("monthly menu index redirects to the latest registered month", async ({ pag
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -78,8 +78,8 @@ test("monthly menu page renders entries in a sheet-style grid", async ({ page })
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {

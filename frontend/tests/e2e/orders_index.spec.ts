@@ -17,8 +17,8 @@ test("orders list highlights facility-unregistered and week-unresolved orders in
   const normalOrderId = "ORD-LIST-NORMAL-001";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -138,8 +138,8 @@ test("orders list renders order cards for a resolved week and keeps submitted/mi
   const inferredOrderId = "ORD-LIST-FAC-002";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -239,8 +239,8 @@ test("orders list can collapse and reopen a week group", async ({ page }) => {
   const orderId = "ORD-LIST-TOGGLE-001";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -318,8 +318,8 @@ test("orders list merges relocation facility pairs into one display slot", async
   const shimantoOrderId = "ORD-LIST-SHIMANTO-PIA";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -414,8 +414,8 @@ test("orders list can archive a completed week and restore it from archived view
   const requests: Array<{ method: string; url: string; body?: any }> = [];
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   page.on("dialog", async (dialog) => {
@@ -527,8 +527,8 @@ test("orders list can bulk archive visible week groups regardless of order statu
   const requests: Array<{ url: string; body?: any }> = [];
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   page.on("dialog", async (dialog) => {

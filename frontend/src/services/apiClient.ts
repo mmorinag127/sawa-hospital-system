@@ -4,9 +4,6 @@ import { browserSessionKey, markAuthCacheChanged, markSessionCurrent, sessionWas
 import { loginUrlFor } from "./loginDestination";
 import { datasetHeaders } from "./stagingDataset";
 
-const AUTH_STORAGE_KEY = "auth_header";
-const LEGACY_AUTH_COOKIE_KEY = "auth_header";
-
 const readCookieValue = (key: string) => {
   if (typeof document === "undefined") return "";
   const parts = document.cookie.split(";").map((part) => part.trim());
@@ -19,22 +16,9 @@ const readCookieValue = (key: string) => {
   return "";
 };
 
-const clearLegacyAuthStorage = () => {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(AUTH_STORAGE_KEY);
-  document.cookie = `${LEGACY_AUTH_COOKIE_KEY}=; Path=/; Max-Age=0; SameSite=Lax`;
-};
-
-const getSessionAuthHeader = () => {
-  if (typeof window === "undefined") return "";
-  return window.sessionStorage.getItem(AUTH_STORAGE_KEY) || "";
-};
-
-/** Render-safe check: never migrates legacy storage or clears credentials. */
+/** A browser marker is not a credential; authority is checked by the server. */
 export const hasActiveSessionAuthHeader = () =>
-  typeof window !== "undefined" &&
-  !sessionWasLoggedOut() &&
-  (getSessionAuthHeader().startsWith("Bearer ") || !!window.sessionStorage.getItem("sawa_server_session"));
+  typeof window !== "undefined" && !sessionWasLoggedOut() && !!window.sessionStorage.getItem("sawa_server_session");
 
 export const portalCsrfHeaders = (): Record<string, string> => {
   const csrf = readCookieValue("__Host-sawa_csrf");
@@ -43,16 +27,14 @@ export const portalCsrfHeaders = (): Record<string, string> => {
 
 export const establishServerSession = async (signal?: AbortSignal) => {
   const owner = browserSessionKey();
+  const generation = window.sessionStorage.getItem("sawa_auth_cache_generation");
   const logout = window.localStorage.getItem("sawa_logout_generation");
-  const authorization = getSessionAuthHeader();
   const response = await fetch("/api/portal/auth/me", { credentials: "same-origin", cache: "no-store", redirect: "error", signal });
   if (!response.ok) throw Object.assign(new Error("Session unavailable"), { status: response.status });
   const user = await response.json();
   if (!["admin", "operator"].includes(user.role) || typeof user.session_generation !== "string" || !user.session_generation) throw new Error("Invalid session response");
-  if (signal?.aborted || owner !== browserSessionKey() || authorization !== getSessionAuthHeader() ||
+  if (signal?.aborted || owner !== browserSessionKey() || generation !== window.sessionStorage.getItem("sawa_auth_cache_generation") ||
       logout !== window.localStorage.getItem("sawa_logout_generation")) throw new Error("Session request cancelled");
-  window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
-  clearLegacyAuthStorage();
   const previous = window.sessionStorage.getItem("sawa_server_session");
   window.sessionStorage.setItem("sawa_server_session", user.session_generation);
   markSessionCurrent();
@@ -60,58 +42,13 @@ export const establishServerSession = async (signal?: AbortSignal) => {
   return user;
 };
 
-export const getStoredAuthHeader = () => {
-  if (typeof window === "undefined") return "";
-  if (sessionWasLoggedOut()) {
-    clearAuth();
-    return "";
-  }
-  const sessionValue = getSessionAuthHeader();
-  if (sessionValue) {
-    return sessionValue;
-  }
-
-  const legacyValue =
-    window.localStorage.getItem(AUTH_STORAGE_KEY) || readCookieValue(LEGACY_AUTH_COOKIE_KEY);
-  if (!legacyValue) {
-    return "";
-  }
-
-  // Migrate old bearer sessions once, but always drop legacy persistence.
-  if (legacyValue.startsWith("Bearer ")) {
-    window.sessionStorage.setItem(AUTH_STORAGE_KEY, legacyValue);
-    markSessionCurrent();
-    markAuthCacheChanged();
-  }
-  clearLegacyAuthStorage();
-  return legacyValue.startsWith("Bearer ") ? legacyValue : "";
-};
-
-const setStoredAuthHeader = (value: string) => {
-  if (typeof window === "undefined") return;
-  if (!value) {
-    const hadCredential = !!getSessionAuthHeader();
-    window.sessionStorage.removeItem(AUTH_STORAGE_KEY);
-    if (hadCredential) markAuthCacheChanged();
-    clearLegacyAuthStorage();
-    return;
-  }
-  window.sessionStorage.setItem(AUTH_STORAGE_KEY, value);
-  markSessionCurrent();
-  markAuthCacheChanged();
-  clearLegacyAuthStorage();
-};
-
-export const setBearerToken = (token: string) => {
-  setStoredAuthHeader(token ? `Bearer ${token}` : "");
-};
+export const getStoredAuthHeader = () => "";
 
 export const clearAuth = () => {
   if (typeof window !== "undefined" && window.sessionStorage.getItem("sawa_server_session")) {
     window.sessionStorage.removeItem("sawa_server_session");
     markAuthCacheChanged();
   }
-  setStoredAuthHeader("");
 };
 
 const inferBaseUrl = () => {
@@ -138,6 +75,7 @@ const inferBaseUrl = () => {
 export const apiClient = axios.create({
   baseURL: inferBaseUrl(),
   timeout: 30000,
+  withCredentials: true,
 });
 const requestSessions = new WeakMap<object, string>();
 
@@ -145,16 +83,9 @@ apiClient.interceptors.request.use((config) => {
   const selectedHeaders = AxiosHeaders.from(config.headers || ({} as AxiosRequestHeaders));
   for (const [key, value] of Object.entries(datasetHeaders())) selectedHeaders.set(key, value);
   config.headers = selectedHeaders;
-  const header = getStoredAuthHeader();
   requestSessions.set(config, browserSessionKey());
-  if (header) {
-    const headers = AxiosHeaders.from(config.headers || ({} as AxiosRequestHeaders));
-    headers.set("Authorization", header);
-    config.headers = headers;
-  } else if (!["get", "head", "options"].includes((config.method || "get").toLowerCase())) {
-    const headers = AxiosHeaders.from(config.headers || ({} as AxiosRequestHeaders));
-    for (const [key, value] of Object.entries(portalCsrfHeaders())) headers.set(key, value);
-    config.headers = headers;
+  if (!["get", "head", "options"].includes((config.method || "get").toLowerCase())) {
+    for (const [key, value] of Object.entries(portalCsrfHeaders())) selectedHeaders.set(key, value);
   }
   return config;
 });

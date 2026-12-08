@@ -12,7 +12,7 @@ const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
 const prepareSession = async (page: import("@playwright/test").Page) => {
   await page.addInitScript(() => {
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 };
 

@@ -96,8 +96,8 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
     ? { ...workflowPayload, ...options.polledWorkflow } : workflowPayload;
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {

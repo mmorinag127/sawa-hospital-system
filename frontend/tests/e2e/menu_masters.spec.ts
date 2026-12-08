@@ -53,11 +53,12 @@ async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; c
       return replace.call(this, state, unused, url);
     };
   });
+  if (!options.guest) await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-A", url: String(info.project.use.baseURL), httpOnly: true, secure: true, sameSite: "Lax" }]);
   if (!options.guest) await page.addInitScript(() => {
     // Initialize only the first document. Logout/reload must not silently restore authentication.
     if (sessionStorage.getItem("menu_test_initialized")) return;
     sessionStorage.setItem("menu_test_initialized", "1");
-    sessionStorage.setItem("auth_header", "Bearer menu-test-A");
+    sessionStorage.setItem("sawa_server_session", "menu-test-A");
     sessionStorage.setItem("sawa_auth_generation", localStorage.getItem("sawa_logout_generation") || "");
     sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-A");
   });
@@ -79,24 +80,25 @@ async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; c
     if (url.origin !== origin) { state.blocked.push(url.origin + url.pathname); return route.abort("blockedbyclient"); }
     if (!url.pathname.startsWith("/api/")) return route.continue();
     const path = url.pathname.replace(/^\/api(?:\/hospital)?/, ""), method = req.method();
-    const body = req.postData() ? req.postDataJSON() : null, bearer = req.headers().authorization || "";
+    const body = req.postData() ? req.postDataJSON() : null, bearer = req.headers().cookie?.match(/(?:^|;\s*)__Host-sawa_session=([^;]+)/)?.[1] || "";
     state.requests.push({ method, path, query: url.search, body, bearer });
     const respond = (status: number, json: any) => route.fulfill({ status, json });
     if (path === "/portal/auth/start") {
       expect(method).toBe("GET");
       expect(url.searchParams.get("next")).toMatch(/^\//);
-      expect(bearer).toBe("");
+      expect(req.headers().authorization).toBeUndefined();
       return respond(503, { detail: "Synthetic Google configuration unavailable" });
     }
     if (path === "/auth/config") return respond(200, { google_client_id: "" });
     if (path === "/portal/auth/logout") {
       expect(method).toBe("POST");
       expect(body).toBeNull();
+      await page.context().clearCookies();
       return respond(200, { logged_out: true });
     }
-    if (!/^Bearer menu-test-[AB]$/.test(bearer)) return respond(401, { detail: "Synthetic Bearer required" });
+    if (!/^menu-test-[AB]$/.test(bearer)) return respond(401, { detail: "Synthetic HttpOnly session required" });
     if (path === "/auth/me") return respond(200, { role: "admin", auth_disabled: false });
-    if (path === "/portal/auth/me") return respond(200, { role: "admin", systems: ["hospital"], auth_disabled: false });
+    if (path === "/portal/auth/me") return respond(200, { role: "admin", systems: ["hospital"], session_generation: bearer, auth_disabled: false });
     if (path === "/staging-datasets" && method === "GET") return respond(200, { enabled: false });
     if (path === "/menu-rules") return respond(200, { items: [] });
     if (path === "/menu-masters" && method === "GET") {
@@ -151,8 +153,8 @@ async function finish(page: Page, info: TestInfo, state: Awaited<ReturnType<type
   expect(state.errors).toEqual([]);
   expect(state.console.filter(s => /hydration|did not match|Minified React error|Failed prop type|out of range/i.test(s))).toEqual([]);
   const sessionEndpoints = new Set(["/auth/config", "/portal/auth/start", "/portal/auth/me", "/portal/auth/logout", "/staging-datasets"]);
-  expect(state.requests.filter(r => !sessionEndpoints.has(r.path)).every(r => /^Bearer menu-test-[AB]$/.test(r.bearer))).toBe(true);
-  expect(state.requests.filter(r => sessionEndpoints.has(r.path)).every(r => r.bearer === "" || /^Bearer menu-test-[AB]$/.test(r.bearer))).toBe(true);
+  expect(state.requests.filter(r => !sessionEndpoints.has(r.path)).every(r => /^menu-test-[AB]$/.test(r.bearer))).toBe(true);
+  expect(state.requests.filter(r => sessionEndpoints.has(r.path)).every(r => r.bearer === "" || /^menu-test-[AB]$/.test(r.bearer))).toBe(true);
   expect(state.requests.filter(r => r.path === "/staging-datasets").every(r => r.method === "GET")).toBe(true);
 }
 async function open(page: Page, path = "/hospital/menu-masters") {
@@ -644,28 +646,30 @@ test("Japanese composition Enter does not search or submit, normal Enter does", 
 test("403 preserves draft and does not destroy authentication", async ({ page }, info) => {
   const s = await fixture(page, info); await open(page); await select(page); await field(editForm(page), "分類").fill("権限不足"); s.putStatus = 403;
   await save(editForm(page)); await expect(editForm(page).getByRole("alert")).toContainText("権限"); await expect(field(editForm(page), "分類")).toHaveValue("権限不足");
-  expect(await page.evaluate(() => sessionStorage.getItem("auth_header"))).toBe("Bearer menu-test-A"); await finish(page, info, s);
+  expect(await page.evaluate(() => sessionStorage.getItem("sawa_server_session"))).toBe("menu-test-A"); await finish(page, info, s);
 });
 
 test("401 drops dirty draft/auth without leave confirmation", async ({ page }, info) => {
   const s = await fixture(page, info); await open(page); await select(page); await field(editForm(page), "分類").fill("401未保存");
   const dialogs: string[] = []; page.on("dialog", async d => { dialogs.push(d.type()); await d.accept(); }); s.putStatus = 401;
   await save(editForm(page)); await expect(page).toHaveURL(/\/login/); expect(dialogs).toEqual([]);
-  expect(await page.evaluate(() => sessionStorage.getItem("auth_header"))).toBeNull(); await expect(editForm(page)).toHaveCount(0); await finish(page, info, s);
+  expect(await page.evaluate(() => sessionStorage.getItem("sawa_server_session"))).toBeNull(); await expect(editForm(page)).toHaveCount(0); await finish(page, info, s);
 });
 
 test("account A to B and logout/relogin dispose cache and drafts", async ({ page }, info) => {
   const s = await fixture(page, info); await open(page); await select(page); await field(editForm(page), "分類").fill("A専用draft"); await field(createForm(page), "メニュー名").fill("A新規draft");
   s.items = [record("B001", "B専用メニュー")];
-  await page.evaluate(() => { sessionStorage.setItem("auth_header", "Bearer menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
+  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
   await expect(page.getByRole("cell", { name: "B専用メニュー", exact: true })).toBeVisible(); await expect(page.getByRole("cell", { name: "白身魚のフライ", exact: true })).toHaveCount(0);
   await expect(editForm(page)).toHaveCount(0); await expect(field(createForm(page), "メニュー名")).toHaveValue("");
   await select(page, "B専用メニュー"); await field(editForm(page), "分類").fill("B未保存");
   const dialogs: string[] = []; page.on("dialog", async d => { dialogs.push(d.type()); await d.accept(); }); await page.getByRole("button", { name: "ログアウト", exact: true }).click(); await expect(page).toHaveURL(/\/login/);
-  expect(dialogs).toEqual([]); expect(await page.evaluate(() => sessionStorage.getItem("auth_header"))).toBeNull();
-  await page.evaluate(() => { sessionStorage.setItem("auth_header", "Bearer menu-test-B"); sessionStorage.setItem("sawa_auth_generation", localStorage.getItem("sawa_logout_generation") || ""); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B-relogin"); });
+  expect(dialogs).toEqual([]); expect(await page.evaluate(() => sessionStorage.getItem("sawa_server_session"))).toBeNull();
+  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_generation", localStorage.getItem("sawa_logout_generation") || ""); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B-relogin"); });
   await page.goto("/hospital/menu-masters"); await select(page, "B専用メニュー"); await expect(field(editForm(page), "分類")).toHaveValue("主菜");
-  expect(s.requests.filter(r => r.path === "/menu-masters" && r.bearer === "Bearer menu-test-B").length).toBeGreaterThanOrEqual(2); await finish(page, info, s);
+  expect(s.requests.filter(r => r.path === "/menu-masters" && r.bearer === "menu-test-B").length).toBeGreaterThanOrEqual(2); await finish(page, info, s);
 });
 
 test("late A-session 401 must not invalidate a newly authenticated B editor", async ({ page }, info) => {
@@ -673,11 +677,12 @@ test("late A-session 401 must not invalidate a newly authenticated B editor", as
   await field(editForm(page), "分類").fill("A保存中"); await save(editForm(page));
   await expect.poll(() => s.requests.filter(r => r.method === "PUT").length).toBe(1);
   s.items = [record("B001", "B専用メニュー")];
-  await page.evaluate(() => { sessionStorage.setItem("auth_header", "Bearer menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
+  await page.context().addCookies([{ name: "__Host-sawa_session", value: "menu-test-B", url: page.url(), httpOnly: true, secure: true, sameSite: "Lax" }]);
+  await page.evaluate(() => { sessionStorage.setItem("sawa_server_session", "menu-test-B"); sessionStorage.setItem("sawa_auth_cache_generation", "menu-test-B"); window.dispatchEvent(new Event("sawa:auth-generation")); });
   await select(page, "B専用メニュー"); await field(editForm(page), "分類").fill("B未保存");
   const response = page.waitForResponse(r => r.request().method() === "PUT"); s.putGate.release(); await response;
   await expect(field(editForm(page), "分類")).toHaveValue("B未保存");
-  expect(await page.evaluate(() => sessionStorage.getItem("auth_header"))).toBe("Bearer menu-test-B"); await finish(page, info, s);
+  expect(await page.evaluate(() => sessionStorage.getItem("sawa_server_session"))).toBe("menu-test-B"); await finish(page, info, s);
 });
 
 test("guest client redirect and adjacent public page have no hydration mismatch", async ({ page }, info) => {

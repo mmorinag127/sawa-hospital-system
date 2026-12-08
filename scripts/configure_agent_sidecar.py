@@ -31,7 +31,7 @@ def envmap(container): return {item['name']:item for item in container.get('env'
 def value(name,text): return {'name':name,'value':text}
 
 
-def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal_origin=None,environment='stg'):
+def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal_origin=None,portal_auth_target=None,environment='stg'):
     if environment not in {'stg', 'prod'}:
         raise RuntimeError('unsupported deployment environment')
     if web.get('metadata',{}).get('name') != 'web-'+environment or worker.get('metadata',{}).get('name') != 'worker-'+environment:
@@ -54,6 +54,8 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
         if portal_origin != f'https://web-{environment}-avlnzjjrca-dt.a.run.app':
             raise RuntimeError('portal origin is unresolved')
         front_env['PORTAL_PUBLIC_ORIGIN']=value('PORTAL_PUBLIC_ORIGIN',portal_origin)
+    if portal_auth_target:
+        front_env['PORTAL_AUTH_PROXY_TARGET']=value('PORTAL_AUTH_PROXY_TARGET',portal_auth_target)
     required=('DB_HOST','DB_NAME','DB_USER','DB_PASSWORD','GEMINI_API_KEY','GOOGLE_OAUTH_CLIENT_ID','OCR_PIPELINE_BUCKET')
     if any(name not in backend_env for name in required):
         raise RuntimeError('existing database/model settings are incomplete')
@@ -144,7 +146,7 @@ def main():
         web = restore_frontend_entrypoint(web)
     document=configure(web,service('worker-'+environment),config,os.environ['IMAGE'],
                        os.environ['SAWA_AGENT_RUNTIME_IMAGE'],token,school=service('price-api-'+environment),
-                       portal_origin=os.environ['PORTAL_PUBLIC_ORIGIN'],environment=environment)
+                       portal_origin=os.environ['PORTAL_PUBLIC_ORIGIN'],portal_auth_target=os.environ.get('PORTAL_AUTH_PROXY_TARGET'),environment=environment)
     if environment == 'prod' and os.environ.get('PRODUCTION_MAINTENANCE') == '1':
         from production_maintenance import load
         _, record = load()

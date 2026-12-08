@@ -104,7 +104,7 @@ async function mount(file, { api, props = {}, probe, route, routerState, compone
       dispose: () => popup.window.close() });
     return win;
   });
-  dom.window.sessionStorage.setItem('auth_header', 'Bearer synthetic-component-only');
+  dom.window.sessionStorage.setItem('sawa_server_session', 'synthetic-component-only');
   dom.window.sessionStorage.setItem('sawa_auth_cache_generation', 'synthetic-session-1');
   let React, act, nav, loader, root;
   let Component, Boundary, unmounted = false;

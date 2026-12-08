@@ -9,6 +9,14 @@ const nextConfig = {
   },
   async headers() {
     return [
+      { source: "/:path*", headers: [
+        { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+        { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self' data:; frame-ancestors 'self'; frame-src 'self' blob: https://accounts.google.com; worker-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self' https://accounts.google.com" },
+      ] },
       {
         source: "/((?!api|_next/static|_next/image|favicon.ico).*)",
         headers: [
@@ -34,6 +42,7 @@ const nextConfig = {
   },
   async rewrites() {
     const target = process.env.API_PROXY_TARGET;
+    const portalAuthTarget = process.env.PORTAL_AUTH_PROXY_TARGET || target;
     const shiftTarget = process.env.SHIFT_WEB_PROXY_TARGET;
     const schoolLunchTarget = process.env.SCHOOL_LUNCH_WEB_PROXY_TARGET;
     const routes = [
@@ -55,6 +64,12 @@ const nextConfig = {
         { source: "/school-lunch-assets/:path*", destination: `${schoolLunchTarget}/:path*` },
         { source: "/school-lunch/api/:path*", destination: `${schoolLunchTarget}/api/:path*` },
         { source: "/school-lunch/:path*", destination: `${schoolLunchTarget}/school-lunch/:path*` },
+      );
+    }
+    if (portalAuthTarget) {
+      routes.unshift(
+        { source: "/api/portal/:path*", destination: `${portalAuthTarget}/portal/:path*` },
+        { source: "/api/hospital/portal/:path*", destination: `${portalAuthTarget}/portal/:path*` },
       );
     }
     if (target) {

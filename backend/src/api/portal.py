@@ -14,9 +14,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.api.auth import UserContext, automation_system, get_current_user, is_auth_disabled, require_portal_admin, _local_current_user
 from src.api import auth
 from src.db import control_session_scope as session_scope
-from src.models.user import AuditLog
-from src.models.user import User
-from src.models.portal_session import PortalSession, PortalLoginAttempt
+from src.portal_models import AuditLog
+from src.portal_models import User
+from src.portal_models import PortalSession, PortalLoginAttempt
 from src.services import portal_session_service as sessions
 
 router = APIRouter(prefix="/portal")
@@ -147,6 +147,13 @@ def _systems(session, user_id: str) -> list[str]:
 
 @router.get("/auth/me")
 def portal_me(system: str | None = None, user: UserContext = Depends(get_current_user), request: Request = None, response: Response = None):
+    if (request is not None and request.headers.get("x-sawa-cookie-auth") == "1"
+            and request.headers.get("x-sawa-cookie-method") in {"POST", "PUT", "PATCH", "DELETE"}):
+        authorization = request.headers.get("authorization", "")
+        if not authorization.startswith("Bearer ps_"):
+            raise HTTPException(403, "Human portal session required")
+        # Authenticate validates the forwarded origin and stored per-session CSRF hash.
+        user = sessions.authenticate(authorization.removeprefix("Bearer "), request)
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
     if system is not None and system not in SYSTEMS:

@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-10T03:00:00Z'));
   await page.addInitScript(() => {
-    localStorage.setItem('auth_header','Bearer shipping-fixture');
-    sessionStorage.setItem('auth_header','Bearer shipping-fixture');
+
+    sessionStorage.setItem('sawa_server_session','shipping-fixture');
   });
   await page.route('**/api/**', async route => {
     const url=new URL(route.request().url());

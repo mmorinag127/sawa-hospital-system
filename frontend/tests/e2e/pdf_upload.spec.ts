@@ -7,8 +7,8 @@ test("pdf upload page shows uploaded PDF rows and allows retry for incomplete ro
   const requests: Array<{ method: string; path: string }> = [];
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   page.on("dialog", async (dialog) => {
@@ -102,8 +102,8 @@ test("pdf upload form sends the explicitly selected MUI facility and week", asyn
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
   let multipartPayload = "";
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());

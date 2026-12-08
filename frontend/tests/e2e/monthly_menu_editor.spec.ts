@@ -4,8 +4,8 @@ test("monthly menu page renders entries as a sheet-style grid", async ({ page })
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -148,8 +148,8 @@ test("monthly menu detail selects same-name item by daypart and uses daypart dro
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -260,8 +260,8 @@ test("monthly menu editor sends the selected item's EditForm values as the item 
   });
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
@@ -301,8 +301,8 @@ test("monthly menu page can create a facility exception from the selected entry"
   let readSnapshot: Record<string, unknown> | null = null;
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -486,8 +486,8 @@ test("monthly menu saved upload requires explicit master review and apply", asyn
   let savedReceipt: Record<string, any> | null = null;
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -835,8 +835,8 @@ test("monthly menu page can update masters, apply month-only overrides, and refl
   });
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {

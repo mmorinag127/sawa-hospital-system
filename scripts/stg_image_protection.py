@@ -20,7 +20,7 @@ REPOSITORY = f'projects/{PROJECT}/locations/{REGION}/repositories/backend'
 POLICY_ID = 'keep-explicit-stg-runtime'
 POLICY = {'id': POLICY_ID, 'action': 'KEEP',
           'condition': {'tagState': 'TAGGED', 'tagPrefixes': ['stg-protected-']}}
-SERVICES = {'web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline'}
+SERVICES = {'web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline', 'portal-auth-stg': 'portal-auth'}
 
 
 def require(ok, reason):
@@ -101,7 +101,10 @@ def protect_image(image, component):
 
 
 def protect_current():
+    available = {item["metadata"]["name"] for item in cloud("run", "services", "list", f"--region={REGION}")}
     for service, component in SERVICES.items():
+        if service == "portal-auth-stg" and service not in available:
+            continue
         data = cloud('run', 'services', 'describe', service, f'--region={REGION}')
         status = data.get('status', {})
         revisions = {x.get('revisionName') for x in status.get('traffic', [])}

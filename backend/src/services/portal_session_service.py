@@ -10,8 +10,8 @@ from urllib.parse import unquote, urlsplit
 from fastapi import HTTPException
 from sqlalchemy import update
 from src.db import control_session_scope as session_scope
-from src.models.portal_session import PortalSession
-from src.models.user import User
+from src.portal_models import PortalSession
+from src.portal_models import User
 
 COOKIE = "__Host-sawa_session"
 CSRF_COOKIE = "__Host-sawa_csrf"
@@ -88,7 +88,14 @@ def authenticate(token, request, *, cookie_auth=False):
         if (row is None or row.revoked_at is not None or row.expires_at <= now
                 or row.last_seen_at + timedelta(seconds=row.idle_seconds) <= now):
             raise HTTPException(401, "Portal session expired or revoked")
-        if cookie_auth and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        forwarded_cookie = (request.headers.get("x-sawa-cookie-auth") == "1" and
+                            request.headers.get("x-sawa-cookie-method") in {"POST", "PUT", "PATCH", "DELETE"})
+        if forwarded_cookie:
+            from starlette.requests import Request
+            scope = dict(request.scope)
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"origin"] + [(b"origin", request.headers.get("x-sawa-origin", request.headers.get("origin", "")).encode())]
+            require_cookie_csrf(Request(scope), row.csrf_hash)
+        elif cookie_auth and request.method not in {"GET", "HEAD", "OPTIONS"}:
             require_cookie_csrf(request, row.csrf_hash)
         user = session.get(User, row.user_id)
         if user is None or user.status != "active":

@@ -25,13 +25,13 @@ test("failed readiness keeps selection and credentials and does not send a switc
     h = await mountSelector();
     await h.waitFor(() => h.document.querySelector("select"));
     const storage = h.document.defaultView.sessionStorage;
-    const credential = storage.getItem("auth_header");
+    const credential = storage.getItem("sawa_server_session");
     const select = h.document.querySelector("select");
     await h.settle(() => { select.value = "replay-synthetic"; select.dispatchEvent(new h.document.defaultView.Event("change", { bubbles: true })); });
     await h.waitFor(() => h.document.querySelector('[role="alert"]'));
     assert.equal(select.value, "test");
     assert.equal(storage.getItem("sawa_stg_dataset"), "test");
-    assert.equal(storage.getItem("auth_header"), credential);
+    assert.equal(storage.getItem("sawa_server_session"), credential);
     assert.equal(calls.filter(call => call.init.method === "PUT").length, 0);
     assert.equal(calls.filter(call => call.url.endsWith("staging-dataset-ready")).length, 3);
     assert.match(h.document.body.textContent, /現在の選択を維持/);
@@ -96,7 +96,7 @@ test("successful switch waits for all systems before publishing one selection", 
     h = await mountSelector();
     await h.waitFor(() => h.document.querySelector("select"));
     const storage = h.document.defaultView.sessionStorage;
-    const credential = storage.getItem("auth_header");
+    const credential = storage.getItem("sawa_server_session");
     const select = h.document.querySelector("select");
     await h.settle(() => { select.value = "replay-synthetic"; select.dispatchEvent(new h.document.defaultView.Event("change", { bubbles: true })); });
     await h.waitFor(() => calls.filter(call => call.url.endsWith("staging-dataset-ready")).length === 3);
@@ -107,6 +107,6 @@ test("successful switch waits for all systems before publishing one selection", 
     assert.equal(calls.filter(call => call.init.method === "PUT").length, 1);
     for (const call of calls.filter(call => call.url.endsWith("staging-dataset-ready"))) assert.equal(call.init.headers["X-Sawa-Dataset"], "replay-synthetic");
     assert.ok(h.document.defaultView.localStorage.getItem("sawa_stg_dataset_generation"));
-    assert.equal(storage.getItem("auth_header"), credential);
+    assert.equal(storage.getItem("sawa_server_session"), credential);
   } finally { releaseSchool(); if (h) await h.close(); global.fetch = originalFetch; }
 });

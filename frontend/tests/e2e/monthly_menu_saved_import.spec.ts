@@ -23,8 +23,8 @@ const snapshot = { menu: { id: "2026-10", display_name: "2026-10" }, revision: "
 
 async function setup(page: Page) {
   await page.addInitScript(() => {
-    sessionStorage.setItem("auth_header", "Bearer source-contract-test");
-    localStorage.setItem("auth_header", "Bearer source-contract-test");
+    sessionStorage.setItem("sawa_server_session", "source-contract-test");
+
     sessionStorage.setItem("sawa_auth_cache_generation", "auth-A");
   });
   await page.route("**/api/**", async (route) => {

@@ -210,6 +210,7 @@ WEB_SESSION_ARGS=()
 if [[ "$WEB_SERVICE" == "web-stg" || "$WEB_SERVICE" == "web-prod" ]]; then
   test "${PORTAL_PUBLIC_ORIGIN:?PORTAL_PUBLIC_ORIGIN is required}" = "$WEB_URL"
   WEB_SESSION_ARGS=(--update-env-vars="PORTAL_PUBLIC_ORIGIN=$PORTAL_PUBLIC_ORIGIN")
+  if [[ -n "${PORTAL_AUTH_PROXY_TARGET:-}" ]]; then WEB_SESSION_ARGS+=(--update-env-vars="PORTAL_AUTH_PROXY_TARGET=$PORTAL_AUTH_PROXY_TARGET"); fi
 fi
 if [[ "${ALLOW_UNAUTHENTICATED_WEB:-0}" == "1" ]]; then
   WEB_PUBLIC_ARGS+=(--allow-unauthenticated)

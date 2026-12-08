@@ -13,7 +13,7 @@ assert.ok(pages.every(name=>['pdf-upload','ocr-queue','ocr-results'].includes(na
       const requests=[], errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
-        sessionStorage.setItem('auth_header','Bearer component-only');
+        sessionStorage.setItem('sawa_server_session','component-only');
         sessionStorage.setItem('sawa_auth_cache_generation','component');
       });
       let release, produced;

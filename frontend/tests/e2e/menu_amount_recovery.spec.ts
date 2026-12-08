@@ -9,8 +9,8 @@ for (const latestResolved of [false, true]) {
       blocker: resolved ? null : "menu_amount_unresolved", affected_lines: resolved ? [] : affected });
     const posts: string[] = [];
     await page.addInitScript(() => {
-      localStorage.setItem("auth_header", "Bearer owned-headless-token");
-      sessionStorage.setItem("auth_header", "Bearer owned-headless-token");
+
+      sessionStorage.setItem("sawa_server_session", "owned-headless-token");
     });
     await page.route("**/api/**", async (route) => {
       const requestUrl = new URL(route.request().url());

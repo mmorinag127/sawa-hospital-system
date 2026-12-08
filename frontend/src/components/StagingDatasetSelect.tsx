@@ -6,9 +6,8 @@ type Refresh = { configured: boolean; blocked_reason?: string; refresh_component
 type State = { enabled: boolean; selected?: string; options?: Choice[]; error?: string | null; refresh?: Refresh | null; refresh_error?: string };
 
 function headers(): Record<string, string> {
-  const authorization = window.sessionStorage.getItem("auth_header");
   const csrf = document.cookie.split(";").map(value => value.trim()).find(value => value.startsWith("__Host-sawa_csrf="));
-  return { "Content-Type": "application/json", ...(authorization ? { Authorization: authorization } : {}),
+  return { "Content-Type": "application/json",
     ...(csrf ? { "X-Sawa-CSRF": decodeURIComponent(csrf.slice("__Host-sawa_csrf=".length)) } : {}) };
 }
 

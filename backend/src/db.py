@@ -4,7 +4,6 @@ from contextlib import contextmanager
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker, declarative_base
 from src.maintenance.database_target import explicit_database_uri
-from src.database import replay
 
 
 DB_URI = explicit_database_uri()
@@ -50,14 +49,17 @@ Base = declarative_base()
 
 
 def _replay_engine(uri):
+    from src.database import replay
     return replay._replay_engine(uri, engine_kwargs)
 
 
 def get_engine():
+    from src.database import replay
     return replay.get_engine(DB_URI, connect_args, engine_kwargs, engine, _replay_engine)
 
 
 def current_database_uri():
+    from src.database import replay
     return replay.current_database_uri(DB_URI)
 
 
@@ -66,6 +68,7 @@ def SessionLocal(**kwargs):
 
 
 def control_session_scope():
+    from src.database import replay
     return replay.control_session_scope(session_scope)
 
 

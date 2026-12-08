@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends
 
 from src.api.auth import require_role
-from src.services.ingest_job_service import summarize_backlog_metrics
 
 router = APIRouter()
 
@@ -13,4 +12,5 @@ def health():
 
 @router.get("/health/backlog", dependencies=[Depends(require_role("operator"))])
 def backlog():
+    from src.services.ingest_job_service import summarize_backlog_metrics
     return summarize_backlog_metrics()

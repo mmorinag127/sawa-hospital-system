@@ -32,8 +32,8 @@ for (const bagOutcome of ["success", "failure"] as const) {
     const bagsPending = new Promise<void>((resolve) => { releaseBags = resolve; });
     const requests: string[] = [];
     await page.addInitScript(() => {
-      window.localStorage.setItem("auth_header", "Bearer e2e-token");
-      window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+      window.sessionStorage.setItem("sawa_server_session", "e2e-token");
     });
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
@@ -97,8 +97,8 @@ test("daily delivery notes shows meal counts by daypart and warns about unconfir
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -172,8 +172,8 @@ test("daily delivery notes shows menu category and calculation basis in daily ba
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -322,8 +322,8 @@ for (const mutation of ["save", "remove"] as const) {
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   const overrideState: Record<string, { qty: number; unit: string; note: string; overrideId: string }> = {
@@ -629,8 +629,8 @@ test("daily delivery notes can save bulk portion overrides for all facilities", 
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   const bulkState = { qty: 100, unit: "g" };
@@ -795,8 +795,8 @@ test("daily delivery notes shows blocker text when bag data truly does not exist
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
@@ -850,8 +850,8 @@ test("daily delivery notes bundle download survives responses longer than the ol
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {

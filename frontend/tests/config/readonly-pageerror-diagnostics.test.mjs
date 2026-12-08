@@ -60,5 +60,6 @@ test('observer remains wired before first page; existing zero-error failure asse
   const source = readFileSync(new URL('../../scripts/verify-output-source-live.mjs', import.meta.url), 'utf8');
   assert.ok(source.indexOf('attachPageErrorDiagnostics(context') < source.indexOf('page = await context.newPage()'));
   assert.match(source, /assert.equal\(result.pageErrorCount, 0\)/);
-  assert.ok(source.includes("sessionStorage.setItem('auth_header', 'Bearer ' + sessionToken)"));
+  const api = readFileSync(new URL("../../src/services/apiClient.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(api, /sessionStorage\.setItem\(["']auth_header/);
 });

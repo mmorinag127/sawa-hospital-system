@@ -273,6 +273,7 @@ def test_protection_uses_web_ingress_digest_when_status_digest_is_absent(monkeyp
     ]}, 'status': {}}
     monkeypatch.setattr(p, 'SERVICES', {'web-stg': 'frontend'})
     monkeypatch.setattr(p, 'cloud', Mock(side_effect=[
+        [{'metadata': {'name': 'web-stg'}}],
         {'status': {'traffic': [{'revisionName': REV}], 'latestReadyRevisionName': REV,
                     'latestCreatedRevisionName': REV}}, descriptor,
     ]))

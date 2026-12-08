@@ -3,6 +3,10 @@ name: Deploy Production
 on:
   workflow_dispatch:
     inputs:
+      deploy_portal_auth:
+        description: "Build and deploy dedicated portal authentication service"
+        type: boolean
+        default: false
       expected_source_sha:
         description: "Full source SHA covered by the manually submitted local test receipt"
         required: true
@@ -470,6 +474,7 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build \
             --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" \
+            --build-arg "PORTAL_AUTH_PROXY_TARGET=${{ inputs.deploy_portal_auth && 'https://portal-auth-prod-avlnzjjrca-dt.a.run.app' || '' }}" \
             --build-arg "API_PROXY_TARGET=${WORKER_URL}" \
             --build-arg "SHIFT_WEB_PROXY_TARGET=${SHIFT_WEB_URL}" \
             --build-arg "SCHOOL_LUNCH_WEB_PROXY_TARGET=${SCHOOL_LUNCH_WEB_URL}" \
@@ -990,19 +995,52 @@ jobs:
           path: ${{ runner.temp }}/orders-prod-recovery-point.json
           if-no-files-found: ignore
 
+  deploy-portal-auth:
+    needs: [source-gate, production-approval, prod-db-bootstrap-gate]
+    if: inputs.deploy_portal_auth
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_PROD }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_PROD }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Build portal authentication image
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker asia-northeast2-docker.pkg.dev --quiet
+          image="asia-northeast2-docker.pkg.dev/$PROJECT_ID/backend/portal-auth:prod-$GITHUB_SHA"
+          docker build -f backend/Dockerfile.portal -t "$image" backend
+          docker push "$image"
+      - name: Deploy independent portal service and verify health
+        id: deploy
+        run: python3 scripts/deploy_portal_auth.py prod "asia-northeast2-docker.pkg.dev/$PROJECT_ID/backend/portal-auth:prod-$GITHUB_SHA"
+
   deploy-backend:
     environment: production
     needs:
+      - deploy-portal-auth
       - source-gate
       - build-backend
       - prod-db-bootstrap-gate
       - production-approval
+    if: always() && !failure() && !cancelled() && (needs.deploy-portal-auth.result == 'success' || needs.deploy-portal-auth.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
       actions: read
     env:
+      PORTAL_AUTH_URL: ${{ needs.deploy-portal-auth.outputs.url }}
+      PORTAL_AUTH_PROXY_TARGET: ${{ needs.deploy-portal-auth.outputs.url }}
       PRODUCTION_MAINTENANCE: "1"
       SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE: ${{ vars.PROD_SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE }}
       SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL: ${{ vars.PROD_SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL }}
@@ -1080,6 +1118,8 @@ jobs:
           DEPLOY_ID_TOKEN: ${{ steps.auth-backend.outputs.id_token }}
         run: |
           set -euo pipefail
+          PORTAL_WORKER_AUTH_ENV=""
+          if [ -n "$PORTAL_AUTH_URL" ]; then PORTAL_WORKER_AUTH_ENV="AUTH_PROVIDER=portal,PORTAL_AUTH_ME_URL=${PORTAL_AUTH_URL}/portal/auth/me,"; fi
           test "$PORTAL_PUBLIC_ORIGIN" = "$WEB_URL"
           test "$PORTAL_SESSION_ABSOLUTE_SECONDS" = 604800
           test "$PORTAL_SESSION_IDLE_SECONDS" = 86400
@@ -1090,23 +1130,27 @@ jobs:
           GOOGLE_IDENTITY_SERVICE_ACCOUNT="$GOOGLE_IDENTITY_SERVICE_ACCOUNT" ENSURE_GCLOUD_AUTH=true \
           RUN_LOCAL_REGRESSION=0 \
           CHECK_WEB_PROXY=0 \
-          WORKER_EXTRA_ENV_VARS="OCR_OUTPUT_BUCKET=${PROJECT_ID}-prod-raw,OCR_PIPELINE_STATE_URI=gs://${PROJECT_ID}-prod-raw/ocr/pipeline_state.json,PORTAL_PUBLIC_ORIGIN=${PORTAL_PUBLIC_ORIGIN},PORTAL_SESSION_ABSOLUTE_SECONDS=${PORTAL_SESSION_ABSOLUTE_SECONDS},PORTAL_SESSION_IDLE_SECONDS=${PORTAL_SESSION_IDLE_SECONDS},PORTAL_LOGIN_TTL_SECONDS=${PORTAL_LOGIN_TTL_SECONDS},GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID},AUTOMATION_AUTH_AUDIENCE=${AUTOMATION_AUTH_AUDIENCE},AUTOMATION_AUTH_EMAIL=${AUTOMATION_AUTH_EMAIL},AUTOMATION_AUTH_SUBJECT=${AUTOMATION_AUTH_SUBJECT},SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE=${SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE},SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL=${SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL},SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT=${SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT},${HOSPITAL_DELIVERY_ENV}" \
+          WORKER_EXTRA_ENV_VARS="${PORTAL_WORKER_AUTH_ENV}OCR_OUTPUT_BUCKET=${PROJECT_ID}-prod-raw,OCR_PIPELINE_STATE_URI=gs://${PROJECT_ID}-prod-raw/ocr/pipeline_state.json,PORTAL_PUBLIC_ORIGIN=${PORTAL_PUBLIC_ORIGIN},PORTAL_SESSION_ABSOLUTE_SECONDS=${PORTAL_SESSION_ABSOLUTE_SECONDS},PORTAL_SESSION_IDLE_SECONDS=${PORTAL_SESSION_IDLE_SECONDS},PORTAL_LOGIN_TTL_SECONDS=${PORTAL_LOGIN_TTL_SECONDS},GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID},AUTOMATION_AUTH_AUDIENCE=${AUTOMATION_AUTH_AUDIENCE},AUTOMATION_AUTH_EMAIL=${AUTOMATION_AUTH_EMAIL},AUTOMATION_AUTH_SUBJECT=${AUTOMATION_AUTH_SUBJECT},SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE=${SCHOOL_LUNCH_AUTOMATION_AUTH_AUDIENCE},SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL=${SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL},SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT=${SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT},${HOSPITAL_DELIVERY_ENV}" \
           ./scripts/deploy_worker_prod_with_checks.sh "$IMAGE" "$ORDER_ID"
 
   deploy-frontend:
     environment: production
     needs:
+      - deploy-portal-auth
       - source-gate
       - build-backend
       - build-frontend
       - build-agent
       - deploy-backend
+    if: always() && !failure() && !cancelled() && (needs.deploy-portal-auth.result == 'success' || needs.deploy-portal-auth.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
       actions: read
     env:
+      PORTAL_AUTH_URL: ${{ needs.deploy-portal-auth.outputs.url }}
+      PORTAL_AUTH_PROXY_TARGET: ${{ needs.deploy-portal-auth.outputs.url }}
       PRODUCTION_MAINTENANCE: "1"
       PROD_AGENT_RUNTIME_CONFIG: ${{ vars.PROD_AGENT_RUNTIME_CONFIG }}
     steps:

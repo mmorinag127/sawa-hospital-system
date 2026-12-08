@@ -5,8 +5,8 @@ test("shipping history groups rows by date, nests numbers under facility cards, 
   const manualStatusRequests: any[] = [];
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {

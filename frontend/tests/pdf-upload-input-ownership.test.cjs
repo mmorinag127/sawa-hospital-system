@@ -98,7 +98,7 @@ async function mount(config = {}) {
   let unmounted = false;
   let Page;
   const auth = loadFile(path.join(source, 'services/apiClient.ts'));
-  auth.setBearerToken('synthetic-component-session');
+  window.sessionStorage.setItem("sawa_server_session", 'synthetic-component-session'); window.sessionStorage.setItem("sawa_auth_cache_generation", window.sessionStorage.getItem("sawa_server_session")); window.dispatchEvent(new window.Event("sawa:auth-generation"));
   try {
     Page = loadFile(path.join(source, 'pages/pdf-upload.tsx')).default;
     await act(async () => root.render(React.createElement(Page)));
@@ -183,7 +183,7 @@ async function mount(config = {}) {
     facilityReads, listReads, retries, button, confirmFreshPreview, filter,
     document: dom.window.document, text: () => dom.window.document.body.textContent,
     getForm: () => uploadForm,
-    async session() { await settle(() => auth.setBearerToken('next-synthetic-component-session')); },
+    async session() { await settle(() => { window.sessionStorage.setItem("sawa_server_session", 'next-synthetic-component-session'); window.sessionStorage.setItem("sawa_auth_cache_generation", window.sessionStorage.getItem("sawa_server_session")); window.dispatchEvent(new window.Event("sawa:auth-generation")); }); },
     async leave() { await settle(() => events.get('routeChangeStart')?.forEach(fn => fn('/orders'))); },
     async route(asPath) {
       await act(async () => {

@@ -44,7 +44,6 @@ async function page({ system = "shift", role = "operator", systems = [system], a
       if (name === "react/jsx-runtime" || name === "@mui/material") return require(name);
       if (name.endsWith("apiClient")) return {
         clearAuth() { calls.push(["clear"]); },
-        setBearerToken(token) { calls.push(["store", token]); },
       };
       if (name.endsWith("browserSession")) return { publishSchoolLunchSessionGeneration(value) { calls.push(["publish", value]); } };
       throw new Error(name);
@@ -52,7 +51,7 @@ async function page({ system = "shift", role = "operator", systems = [system], a
     async fetch(url, options) {
       calls.push([url, options]);
       if (url.startsWith("/api/portal/")) return { ok: authOk, json: async () => ({ role, systems }) };
-      assert.equal(url, "/school-lunch/api/backend/shared-auth/me");
+      assert.equal(url, `/${system}/api/backend/shared-auth/me`);
       return { ok: sessionOk, json: async () => ({ session_generation: "school-test-generation" }) };
     },
     window: { location: { replace(url) { calls.push(["navigate", url]); } } },
@@ -145,7 +144,8 @@ for (const system of ["shift", "school-lunch"]) {
     } else {
       assert.equal(calls.length, 4);
     }
-    assert.deepEqual(calls.at(-2), ["store", "signed-token"]);
+    assert.equal(calls.some(([name]) => name === "store"), false);
+    if (system === "shift") assert.equal(calls[2][0], "/shift/api/backend/shared-auth/me");
     assert.deepEqual(calls.at(-1), ["navigate", system === "shift" ? "/shift" : "/school-lunch/implementation-price-tables"]);
     assert.equal(scenario.state[0], "");
   });

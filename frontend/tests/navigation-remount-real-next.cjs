@@ -56,7 +56,7 @@ export default function App({Component,pageProps}){const[epoch,setEpoch]=useStat
   browser = await webkit.launch({headless:true});
   const page = await browser.newPage();
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-  await page.addInitScript(() => sessionStorage.setItem('auth_header','Bearer synthetic-local-fixture'));
+  await page.addInitScript(() => sessionStorage.setItem('sawa_server_session','synthetic-local-fixture'));
   let accept=false, confirms=0;
   const errors=[];
   page.on('pageerror', error=>errors.push(error.message));

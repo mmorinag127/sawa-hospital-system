@@ -73,7 +73,7 @@ return ${mode === 'bare' ? '<Component {...pageProps}/>' : '<NavigationBoundary 
   }
   browser = await webkit.launch({ headless: true });
   const page = await browser.newPage(); page.setDefaultTimeout(10000);
-  await page.addInitScript(() => { sessionStorage.setItem('auth_header', 'Bearer synthetic-local-fixture'); });
+  await page.addInitScript(() => { sessionStorage.setItem('sawa_server_session', 'synthetic-local-fixture'); });
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   let accept = false, confirms = 0;

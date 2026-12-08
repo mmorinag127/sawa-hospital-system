@@ -1,4 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { requestId } from "../../services/requestId";
+import { portalProxyHeaders } from "../../services/portalProxySession";
 import axios from "axios";
 import { Transform, type Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -71,6 +73,8 @@ const limitStream = (limit: number) => {
 };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const identifier = requestId(Array.isArray(req.headers["x-request-id"]) ? req.headers["x-request-id"][0] : req.headers["x-request-id"]);
+  res.setHeader("X-Request-Id", identifier);
   if (contentLengthExceeds(req.headers["content-length"], PROXY_MAX_BODY_BYTES)) {
     res.status(413).json({ error: "request_too_large" });
     return;
@@ -82,12 +86,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   req.once("aborted", abort);
   res.once("close", onClose);
   try {
-    const target = getTarget();
-    const path = Array.isArray(req.query.path) ? req.query.path.join("/") : req.query.path || "";
+    let path = Array.isArray(req.query.path) ? req.query.path.join("/") : req.query.path || "";
+    if (path.startsWith("hospital/portal/")) path = path.slice("hospital/".length);
+    const target = path.startsWith("portal/") ? process.env.PORTAL_AUTH_PROXY_TARGET || getTarget() : getTarget();
     const query = req.url?.split("?")[1];
     const url = `${target}/${path}${query ? `?${query}` : ""}`;
 
-    const headers = copyRequestHeaders(req);
+    let forwarded: Headers;
+    try {
+      forwarded = portalProxyHeaders(`/api/${path}`, req.method || "GET", new Headers(copyRequestHeaders(req)), Object.fromEntries(Object.entries(req.cookies).filter((entry): entry is [string, string] => typeof entry[1] === "string")), process.env.PORTAL_PUBLIC_ORIGIN || "");
+    } catch {
+      res.status(403).json({ error: "portal_session_request_rejected" });
+      return;
+    }
+    const headers = Object.fromEntries(forwarded.entries());
+    headers["x-request-id"] = identifier;
     const data = req.method && ["GET", "HEAD"].includes(req.method) ? undefined : req.pipe(limitStream(PROXY_MAX_BODY_BYTES));
 
     const response = await axios.request({
@@ -112,6 +125,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     res.status(response.status);
     copyResponseHeaders(res, response.headers);
+    res.setHeader("X-Request-Id", identifier);
     if (req.method === "HEAD") {
       upstream?.destroy();
       res.end();

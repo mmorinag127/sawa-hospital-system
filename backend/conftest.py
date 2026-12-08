@@ -1,3 +1,5 @@
+import os
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 import base64
 import os
 from pathlib import Path

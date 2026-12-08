@@ -1,6 +1,6 @@
 import { Button, Input, NativeSelect } from "@mui/material";
 import { useState, type ChangeEvent, type FormEvent } from "react";
-import { clearAuth, setBearerToken } from "../../services/apiClient";
+import { clearAuth } from "../../services/apiClient";
 import { publishSchoolLunchSessionGeneration } from "../../services/browserSession";
 
 export default function AutomationLoginPage() {
@@ -57,7 +57,13 @@ export default function AutomationLoginPage() {
         const issued = await session.json() as { session_generation?: unknown };
         publishSchoolLunchSessionGeneration(issued.session_generation);
       }
-      setBearerToken(token.trim());
+      if (system === "shift") {
+        const session = await fetch("/shift/api/backend/shared-auth/me", {
+          method: "GET", headers: { Authorization: `Bearer ${token.trim()}` },
+          credentials: "same-origin", cache: "no-store", redirect: "error",
+        });
+        if (!session.ok) throw new Error("Shift session rejected");
+      }
       setToken("");
       window.location.replace(system === "school-lunch" ? "/school-lunch/implementation-price-tables" : "/shift");
     } catch {

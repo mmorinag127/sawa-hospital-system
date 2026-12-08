@@ -1,4 +1,5 @@
 import os
+import hmac
 import time
 import json
 import urllib.error
@@ -92,14 +93,34 @@ def _portal_user(request: Request) -> UserContext | None:
     if AUTH_PROVIDER != "portal":
         return None
     authorization = _auth_header(request)
+    cookie_auth = False
+    if not authorization:
+        cookie = request.cookies.get("__Host-sawa_session")
+        if cookie:
+            authorization = "Bearer " + cookie
+            cookie_auth = True
     if not authorization.startswith("Bearer "):
         _raise_unauthorized()
+    headers = {"Authorization": authorization, "Accept": "application/json"}
+    from src.lib.request_observability import outgoing_request_id_headers
+    headers.update(outgoing_request_id_headers())
+    if request.headers.get("x-request-id"):
+        from src.lib.request_observability import extract_request_id
+        headers["X-Request-Id"] = extract_request_id(request.headers["x-request-id"])
+    if cookie_auth and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        csrf = request.cookies.get("__Host-sawa_csrf", "")
+        supplied = request.headers.get("x-sawa-csrf", "")
+        if not csrf or not supplied or not hmac.compare_digest(csrf, supplied):
+            raise HTTPException(403, "Portal CSRF rejected")
+        headers.update({"X-Sawa-Cookie-Auth": "1", "X-Sawa-Cookie-Method": request.method,
+                        "X-Sawa-CSRF": supplied, "X-Sawa-Origin": request.headers.get("origin", ""),
+                        "Cookie": "__Host-sawa_csrf=" + csrf})
     if not PORTAL_AUTH_ME_URL:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Portal authentication unavailable")
     separator = "&" if "?" in PORTAL_AUTH_ME_URL else "?"
     upstream = urllib.request.Request(
         f"{PORTAL_AUTH_ME_URL}{separator}system=hospital",
-        headers={"Authorization": authorization, "Accept": "application/json"},
+        headers=headers,
     )
     try:
         with urllib.request.urlopen(upstream, timeout=5) as response:  # noqa: S310

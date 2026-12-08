@@ -4,8 +4,8 @@ test("shipping page minimizes not-shipped tracking numbers by default", async ({
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
   await page.addInitScript(() => {
-    window.localStorage.setItem("auth_header", "Bearer e2e-token");
-    window.sessionStorage.setItem("auth_header", "Bearer e2e-token");
+
+    window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
   await page.route("**/api/**", async (route) => {
