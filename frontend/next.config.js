@@ -8,6 +8,7 @@ const nextConfig = {
     root: __dirname,
   },
   async headers() {
+    const devEval = process.env.NODE_ENV !== "production" ? " 'unsafe-eval'" : "";
     return [
       { source: "/:path*", headers: [
         { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
@@ -15,7 +16,7 @@ const nextConfig = {
         { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         { key: "X-Frame-Options", value: "SAMEORIGIN" },
-        { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self' data:; frame-ancestors 'self'; frame-src 'self' blob: https://accounts.google.com; worker-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self' https://accounts.google.com" },
+        { key: "Content-Security-Policy", value: `default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'${devEval} https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; font-src 'self' data:; frame-ancestors 'self'; frame-src 'self' blob: https://accounts.google.com; worker-src 'self' blob:; connect-src 'self' https://accounts.google.com/gsi/; form-action 'self' https://accounts.google.com` },
       ] },
       {
         source: "/((?!api|_next/static|_next/image|favicon.ico).*)",

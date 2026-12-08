@@ -152,8 +152,6 @@ def portal_me(system: str | None = None, user: UserContext = Depends(get_current
         authorization = request.headers.get("authorization", "")
         if not authorization.startswith("Bearer ps_"):
             raise HTTPException(403, "Human portal session required")
-        # Authenticate validates the forwarded origin and stored per-session CSRF hash.
-        user = sessions.authenticate(authorization.removeprefix("Bearer "), request)
     if response is not None:
         response.headers["Cache-Control"] = "no-store"
     if system is not None and system not in SYSTEMS:

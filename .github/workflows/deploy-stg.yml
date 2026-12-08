@@ -605,8 +605,8 @@ jobs:
           echo "image=$digest_image" >> "$GITHUB_OUTPUT"
 
   build-frontend:
-    needs: source-gate
-    if: needs.source-gate.outputs.frontend_changed == 'true'
+    needs: [source-gate, deploy-portal-auth]
+    if: always() && !failure() && !cancelled() && needs.source-gate.result == 'success' && needs.deploy-portal-auth.result == 'success' && needs.source-gate.outputs.frontend_changed == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -657,7 +657,7 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build \
             --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" \
-            --build-arg "PORTAL_AUTH_PROXY_TARGET=https://portal-auth-stg-avlnzjjrca-dt.a.run.app" \
+            --build-arg "PORTAL_AUTH_PROXY_TARGET=${{ needs.deploy-portal-auth.outputs.url }}" \
             --build-arg "API_PROXY_TARGET=${WORKER_URL}" \
             --build-arg "SHIFT_WEB_PROXY_TARGET=${SHIFT_WEB_URL}" \
             --build-arg "SCHOOL_LUNCH_WEB_PROXY_TARGET=${SCHOOL_LUNCH_WEB_URL}" \
