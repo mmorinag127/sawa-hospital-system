@@ -15,7 +15,7 @@ from stg_ocr_producer_deploy import Blocked
 PREFIX = REGISTRY + '/sawahospitalsystem/backend/'
 ACCEPT = 'application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
 IMAGE = re.compile(re.escape(PREFIX) +
-                   r'(frontend|backend|ocr-pipeline|agent-runtime)(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})|@(sha256:[0-9a-f]{64}))')
+                   r'(frontend|backend|ocr-pipeline|agent-runtime|portal-auth)(?::([A-Za-z0-9_][A-Za-z0-9_.-]{0,127})|@(sha256:[0-9a-f]{64}))')
 
 
 def manifest_document(raw):

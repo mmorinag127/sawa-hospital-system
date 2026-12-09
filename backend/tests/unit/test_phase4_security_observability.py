@@ -114,3 +114,36 @@ def test_ocr_scopes_and_disable(monkeypatch):
         assert rate_limit_response(request(path)).status_code == 429
     monkeypatch.setenv('RATE_LIMIT_ENABLED', 'false')
     assert rate_limit_response(request('/ingest/retry')) is None
+
+
+def test_deploy_portal_auth_resolves_pushed_digest_without_containeranalysis(monkeypatch):
+    import importlib
+    from pathlib import Path
+    import pytest
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / 'scripts'))
+    subject = importlib.import_module('deploy_portal_auth')
+    repo = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/portal-auth'
+    image = repo + ':stg-deadbeef'
+    digest = repo + '@sha256:' + 'a' * 64
+    calls = []
+
+    def fake_run(args):
+        calls.append(args)
+        return json.dumps([digest, 'other-registry/portal-auth@sha256:' + 'b' * 64])
+
+    monkeypatch.setattr(subject, 'run', fake_run)
+    assert subject.resolve_pushed_digest(image) == digest
+    assert calls == [['docker', 'image', 'inspect', image, '--format={{json .RepoDigests}}']]
+
+    for bad_output in (
+        '[]',
+        json.dumps([digest, repo + '@sha256:' + 'c' * 64]),
+        json.dumps(['other-registry/portal-auth@sha256:' + 'b' * 64]),
+    ):
+        monkeypatch.setattr(subject, 'run', lambda _args, out=bad_output: out)
+        with pytest.raises(RuntimeError, match='immutable portal image required'):
+            subject.resolve_pushed_digest(image)
+
+    with pytest.raises(RuntimeError, match='immutable portal image required'):
+        subject.resolve_pushed_digest(digest)

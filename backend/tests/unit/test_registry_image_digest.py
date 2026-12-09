@@ -19,7 +19,7 @@ RAW = b'{"schemaVersion":2, "config":{}}\n'
 DIGEST = 'sha256:' + hashlib.sha256(RAW).hexdigest()
 
 
-@pytest.mark.parametrize('component', ['frontend', 'backend', 'ocr-pipeline'])
+@pytest.mark.parametrize('component', ['frontend', 'backend', 'ocr-pipeline', 'portal-auth'])
 @pytest.mark.parametrize('reference', [':stg-build_1.2-abc', '@' + DIGEST])
 def test_resolve_exact_manifest_bytes(monkeypatch, component, reference):
     read = Mock(return_value=(200, RAW))

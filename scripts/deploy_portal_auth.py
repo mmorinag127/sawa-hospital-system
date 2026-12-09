@@ -10,6 +10,19 @@ def run(args):
     return subprocess.check_output(args, text=True)
 
 
+def resolve_pushed_digest(image):
+    if ':' not in image or '@' in image:
+        raise RuntimeError('immutable portal image required')
+    repository = image.rsplit(':', 1)[0]
+    digests = json.loads(run(['docker', 'image', 'inspect', image, '--format={{json .RepoDigests}}']))
+    if not isinstance(digests, list) or not all(isinstance(item, str) for item in digests):
+        raise RuntimeError('immutable portal image required')
+    matches = [item for item in digests if re.fullmatch(re.escape(repository) + r'@sha256:[0-9a-f]{64}', item)]
+    if len(matches) != 1:
+        raise RuntimeError('immutable portal image required')
+    return matches[0]
+
+
 def main():
     step = 'init'
     try:
@@ -21,11 +34,7 @@ def main():
             raise RuntimeError('unknown environment')
         project, region = os.environ['PROJECT_ID'], os.environ['REGION']
         step = 'describe_digest'
-        digest = run(['gcloud', 'artifacts', 'docker', 'images', 'describe', image, f'--project={project}',
-                      '--format=value(image_summary.digest)']).strip()
-        if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
-            raise RuntimeError('immutable portal image required')
-        image = image.rsplit(':', 1)[0] + '@' + digest
+        image = resolve_pushed_digest(image)
         if environment == 'stg':
             step = 'protect_tag'
             subprocess.run(['gcloud', 'artifacts', 'docker', 'tags', 'add', image,
