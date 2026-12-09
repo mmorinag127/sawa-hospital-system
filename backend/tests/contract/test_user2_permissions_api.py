@@ -72,7 +72,7 @@ def test_user2_menu_rules_allows_operator(monkeypatch, hospital_operator):
     headers = hospital_operator.headers
     revision = "rule-read-revision"
     monkeypatch.setattr(menu_rules_api.menu_rule_service, "list_rules", lambda *_args: {"rules": [{"id": "r1"}], "revision": revision})
-    monkeypatch.setattr(menu_rules_api.menu_rule_service, "create_rule", lambda body, expected_revision: {"id": "r2", **body})
+    monkeypatch.setattr(menu_rules_api.menu_rule_service, "create_rule", lambda body, expected_revision, actor: {"id": "r2", **body})
     monkeypatch.setattr(menu_rules_api.menu_rule_service, "update_rule", lambda *_args, **_kwargs: {"id": "r1"})
     monkeypatch.setattr(menu_rules_api.menu_rule_service, "delete_rule", lambda *_args, **_kwargs: True)
 

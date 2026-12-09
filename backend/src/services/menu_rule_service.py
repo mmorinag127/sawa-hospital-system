@@ -7,6 +7,7 @@ from loguru import logger
 
 from src.db import session_scope
 from src.models.menu import MenuRule
+from src.portal_models import AuditLog
 from src.services import menu_edit_revision_service
 from src.services.menu_vocabulary import normalize_diet_type
 
@@ -61,7 +62,14 @@ def list_rules(rule_type: str | None = None) -> dict:
         raise
 
 
-def create_rule(payload: dict, expected_revision: str | None) -> dict:
+def _audit_rule(session, rule: MenuRule, action: str, actor: str | None):
+    if actor is not None:
+        session.add(AuditLog(id=f"AUD{uuid4().hex}", actor=actor, action=action,
+                             target=rule.id, fac=rule.facility_id,
+                             metadata_json={"revision": rule.revision, "rule_type": rule.rule_type}))
+
+
+def create_rule(payload: dict, expected_revision: str | None, actor: str | None = None) -> dict:
     rule_type = str(payload.get("rule_type") or "").strip()
     if rule_type not in ALLOWED_RULE_TYPES:
         raise ValueError("invalid rule_type")
@@ -110,10 +118,11 @@ def create_rule(payload: dict, expected_revision: str | None) -> dict:
         session.add(rule)
         session.flush()
         session.refresh(rule)
+        _audit_rule(session, rule, "menu_rule_created", actor)
         return {"rule": _serialize_rule(rule), "revision": menu_edit_revision_service.encode(menu_edit_revision_service.rule_scope(rule_type), menu_edit_revision_service.current(session, menu_edit_revision_service.rule_scope(rule_type)))}
 
 
-def update_rule(rule_id: str, payload: dict, expected_revision: str | None) -> dict | None:
+def update_rule(rule_id: str, payload: dict, expected_revision: str | None, actor: str | None = None) -> dict | None:
     with session_scope() as session:
         rule = session.get(MenuRule, rule_id)
         if rule is None or rule.deleted_at is not None:
@@ -170,10 +179,11 @@ def update_rule(rule_id: str, payload: dict, expected_revision: str | None) -> d
                 setattr(rule, field, value)
         session.flush()
         session.refresh(rule)
+        _audit_rule(session, rule, "menu_rule_updated", actor)
         return {"rule": _serialize_rule(rule), "revision": menu_edit_revision_service.encode(menu_edit_revision_service.rule_scope(rule.rule_type), menu_edit_revision_service.current(session, menu_edit_revision_service.rule_scope(rule.rule_type)))}
 
 
-def delete_rule(rule_id: str, expected_revision: str | None) -> dict | None:
+def delete_rule(rule_id: str, expected_revision: str | None, actor: str | None = None) -> dict | None:
     with session_scope() as session:
         rule = session.get(MenuRule, rule_id)
         if rule is None or rule.deleted_at is not None:
@@ -186,6 +196,7 @@ def delete_rule(rule_id: str, expected_revision: str | None) -> dict | None:
         )
         rule.deleted_at = datetime.utcnow()
         session.flush()
+        _audit_rule(session, rule, "menu_rule_deleted", actor)
         return {"deleted": True, "revision": menu_edit_revision_service.encode(menu_edit_revision_service.rule_scope(rule.rule_type), menu_edit_revision_service.current(session, menu_edit_revision_service.rule_scope(rule.rule_type)))}
 
 

@@ -399,6 +399,8 @@ def test_base_replace_rejects_duplicate_source_snapshot_token(revision_store):
 
 
 def test_rule_create_update_delete_require_current_version_and_rollback(revision_store):
+    from src.portal_models import AuditLog
+    AuditLog.__table__.create(revision_store, checkfirst=True)
     before = menu_rule_service.list_rules("global")
     with pytest.raises(menu_edit_revision_service.RevisionPreconditionRequired):
         menu_rule_service.create_rule({"rule_type": "global"}, None)
@@ -409,8 +411,10 @@ def test_rule_create_update_delete_require_current_version_and_rollback(revision
         menu_rule_service.update_rule(created["id"], {"daypart": "夕食"}, stale)
     with db.session_scope() as session:
         assert session.get(MenuRule, created["id"]).daypart == "昼食"
-    assert menu_rule_service.delete_rule(created["id"], current["revision"])["deleted"] is True
+    assert menu_rule_service.delete_rule(created["id"], current["revision"], "staff-1")["deleted"] is True
     with db.session_scope() as session:
+        audit = session.scalars(sa.select(AuditLog).where(AuditLog.target == created["id"])).one()
+        assert (audit.actor, audit.action) == ("staff-1", "menu_rule_deleted")
         retained = session.get(MenuRule, created["id"])
         assert retained.deleted_at and retained.daypart == "昼食"
     assert created["id"] not in {r["id"] for r in menu_rule_service.list_rules("global")["rules"]}

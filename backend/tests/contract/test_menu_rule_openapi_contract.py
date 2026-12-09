@@ -3,7 +3,6 @@ import ast
 from datetime import datetime
 import json
 from pathlib import Path
-import subprocess
 import sys
 
 from fastapi import FastAPI
@@ -15,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.append(str(ROOT))
 from src.api import menu_rules  # noqa: E402
 from scripts.export_menu_rule_openapi import response_contract  # noqa: E402
-
-BASE = "9e94528ad972862bb5f3cf4f5c409cec360bf1e1"
 
 
 def contract_app():
@@ -37,23 +34,23 @@ def test_actual_registry_and_response_schema_matches_generated_slice():
     assert generated["components"]["schemas"] == {key: actual["components"]["schemas"][key] for key in generated["components"]["schemas"]}
     for route in menu_rules.router.routes:
         assert route.response_model is None
-        assert len(route.dependencies) == 1
+        assert len(route.dependant.dependencies) == 1
     assert json.loads((ROOT / "frontend/src/generated/menu-rule-openapi.json").read_text()) == generated
 
 
-def test_route_functions_signatures_auth_and_errors_are_unchanged():
-    path = "backend/src/api/menu_rules.py"
-    old = ast.parse(subprocess.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT, text=True))
-    new = ast.parse((ROOT / path).read_text())
-    def normalized(tree):
-        tree.body = [node for node in tree.body if not (isinstance(node, ast.ImportFrom) and node.module == "src.api.menu_rule_schemas")]
-        for node in tree.body:
-            if isinstance(node, ast.FunctionDef):
-                for deco in node.decorator_list:
-                    if isinstance(deco, ast.Call):
-                        deco.keywords = [key for key in deco.keywords if key.arg not in {"response_model", "responses"}]
-        return ast.dump(tree, include_attributes=False)
-    assert normalized(new) == normalized(old)
+@pytest.mark.parametrize("role,expected", [("operator", 200), ("admin", 403)])
+def test_rule_delete_checks_operator_and_forwards_verified_identity(monkeypatch, role, expected):
+    from src.api.auth import UserContext, get_current_operator
+    app = contract_app()
+    app.dependency_overrides[get_current_operator] = lambda: UserContext(role, "registered-staff")
+    calls = []
+    def record(rule_id, revision, actor):
+        calls.append((rule_id, revision, actor))
+        return {"deleted": True, "revision": "new-version"}
+    monkeypatch.setattr(menu_rules.menu_rule_service, "delete_rule", record)
+    result = TestClient(app).delete("/menu-rules/r1", headers={"If-Match": "original"})
+    assert result.status_code == expected
+    assert calls == ([("r1", "original", "registered-staff")] if expected == 200 else [])
 
 
 @pytest.mark.parametrize("method,path,service,wrapper", [
@@ -74,6 +71,8 @@ def test_docs_do_not_filter_or_coerce_runtime_response(monkeypatch, method, path
     for route in menu_rules.router.routes:
         for dependency in route.dependencies:
             app.dependency_overrides[dependency.dependency] = lambda: None
+    from src.api.auth import UserContext, get_current_operator
+    app.dependency_overrides[get_current_operator] = lambda: UserContext("operator", "fixture")
     client = TestClient(app)
     result = getattr(client, method)(path, **({"json": {"qty_per_serving": "0"}, "headers": {"If-Match": "opaque"}} if method in {"post", "put"} else {}))
     assert result.status_code == 200
