@@ -1,5 +1,6 @@
 """Owned PostgreSQL proof for the no-maintenance 0039 release."""
 import os
+import subprocess
 from pathlib import Path
 import sys
 from uuid import uuid4
@@ -56,6 +57,35 @@ def database(monkeypatch):
         admin.dispose()
 
 
+@pytest.fixture
+def projection_release(database, monkeypatch, tmp_path):
+    """Use the released 0039 migration source for the legacy online-only path."""
+    from src.maintenance import formal_migration_schema
+
+    release = "677da7e93cfc0108653a0445b4fca358ec0958f2"
+    paths = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", release, "--",
+         "backend/alembic.ini", "backend/alembic", "backend/migrations"], cwd=ROOT, text=True
+    ).splitlines()
+    for name in paths:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(subprocess.check_output(["git", "show", f"{release}:{name}"], cwd=ROOT))
+    ini = tmp_path / "backend/alembic.ini"
+    monkeypatch.setattr(formal_migration_schema, "ALEMBIC_CONFIG", ini)
+    assert formal_migration_schema.formal_head_revision() == "0039"
+    return database[0], Config(str(ini))
+
+
+def test_current_source_refuses_legacy_online_only_mode(database):
+    engine, config = database
+    config.attributes["online_projection_only"] = True
+    with pytest.raises(RuntimeError, match="only supports PostgreSQL head 0039"):
+        command.upgrade(config, "head")
+    with engine.connect() as connection:
+        require_revision_catalog(connection, "0038")
+
+
 def recovery_check(connection):
     source = ROOT / 'backend/src/maintenance/formal_migration_schema.py'
     scope = {'__file__': str(source)}
@@ -63,8 +93,8 @@ def recovery_check(connection):
     return scope['require_formal_head'](connection)
 
 
-def test_real_upgrade_preserves_values_and_cold_recovery(database):
-    engine, config = database
+def test_real_upgrade_preserves_values_and_cold_recovery(projection_release):
+    engine, config = projection_release
     with engine.connect() as c:
         before = guard.projection_snapshot(c)
         recovery_check(c)
@@ -82,8 +112,8 @@ def test_real_upgrade_preserves_values_and_cold_recovery(database):
 
 
 @pytest.mark.parametrize('failure', ['active', 'mismatch', 'lock'])
-def test_refusal_rolls_back_schema_and_data(database, monkeypatch, failure):
-    engine, config = database
+def test_refusal_rolls_back_schema_and_data(projection_release, monkeypatch, failure):
+    engine, config = projection_release
     if failure == 'active':
         with engine.begin() as c:
             c.exec_driver_sql("UPDATE ocr_jobs SET status='running'")
