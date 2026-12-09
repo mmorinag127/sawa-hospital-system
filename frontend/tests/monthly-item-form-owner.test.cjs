@@ -98,3 +98,20 @@ test('actual exception command retires item shared-form rejection without confli
   assert.equal(h.context.itemRevision.current,'read-7');assert.equal(h.state.resets,0);
   other.reject(Error('independent failure'));await exception;
 });
+
+test('cancelling a month change keeps the displayed month and current editor', () => {
+  const events = [];
+  let allowed = false;
+  const change = actual('handleMonthChange', {
+    monthId: '2026-12', setSelectedMonth: value => events.push(['selected', value]),
+    navigation: { allow: value => { events.push(['confirm', value]); return allowed; } },
+    owner: { changed: () => events.push(['changed']) },
+    router: { push: value => events.push(['push', value]) },
+  });
+  change('2027-01');
+  assert.deepEqual(events, [['confirm', '/menus/2027-01']]);
+  events.length = 0;
+  allowed = true;
+  change('2027-01');
+  assert.deepEqual(events, [['confirm', '/menus/2027-01'], ['changed'], ['push', '/menus/2027-01']]);
+});

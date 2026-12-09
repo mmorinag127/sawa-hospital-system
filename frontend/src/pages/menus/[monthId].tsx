@@ -746,7 +746,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   protectedEditor.current.item = itemFormDirty;
   const hasUnsavedChanges = protectedEditor.current.master || itemFormDirty || exceptionDirty || entryExceptionSaving || Boolean(file)
     || Object.keys(masterRevisions.current).length > 0 || Boolean(pendingReview && !pendingReview.saved);
-  useH1LeaveGuard(hasUnsavedChanges, ["/menus", "/hospital/menus"]);
+  const navigation = useH1LeaveGuard(hasUnsavedChanges, []);
 
   const formatScopeLabel = (scopeOverride?: string | null) => {
     const value = (scopeOverride || "").trim();
@@ -997,11 +997,18 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   }, [monthId]);
 
   const handleMonthChange = (nextMonth: string) => {
-    owner.changed();
-    setSelectedMonth(nextMonth);
-    if (/^\d{4}-\d{2}$/.test(nextMonth)) {
-      router.push(`/menus/${nextMonth}`);
+    if (!/^\d{4}-\d{2}$/.test(nextMonth)) {
+      setSelectedMonth(nextMonth);
+      return;
     }
+    if (nextMonth === monthId) {
+      setSelectedMonth(nextMonth);
+      return;
+    }
+    const destination = `/menus/${nextMonth}`;
+    if (!navigation.allow(destination)) return;
+    owner.changed();
+    void router.push(destination);
   };
 
   useEffect(() => {
