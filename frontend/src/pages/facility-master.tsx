@@ -459,7 +459,7 @@ function FacilityMasterScreen({ authenticated }: { authenticated: boolean }) {
     setFacilityDraftValues(values);
   }, []);
   dirtyRef.current = hasUnsavedChanges;
-  useH1LeaveGuard(hasUnsavedChanges, ["/facility-master", "/hospital/facility-master"]);
+  const navigation = useH1LeaveGuard(hasUnsavedChanges, ["/facility-master", "/hospital/facility-master"]);
 
   const markSpecialDirty = () => {
     inputGeneration.current += 1;
@@ -975,6 +975,7 @@ function FacilityMasterScreen({ authenticated }: { authenticated: boolean }) {
   );
   const isEditing = editingIndex === selectedIndex && Boolean(selectedFacility);
   const selectedFacilityId = readString(selectedFacility?.facility_id);
+  const facilityVersionPath = selectedFacilityId ? `/facilities/${encodeURIComponent(selectedFacilityId)}` : "";
   const hasPeriodMetadata = Boolean(
     selectedFacility &&
       (Object.prototype.hasOwnProperty.call(selectedFacility, "valid_from") ||
@@ -1113,7 +1114,8 @@ function FacilityMasterScreen({ authenticated }: { authenticated: boolean }) {
             <p className="panel-subtitle">施設を選んで確認し、必要な時だけ編集を開始します。</p>
           </div>
           <div className="actions">
-            {selectedFacility && readString(selectedFacility.facility_id) ? <Link className="btn ghost" href={`/facilities/${encodeURIComponent(readString(selectedFacility.facility_id))}`}>施設版の日時管理</Link> : null}
+            {facilityVersionPath ? <Link className="btn ghost" href={facilityVersionPath}
+              onNavigate={event => { if (!navigation.allow(facilityVersionPath)) event.preventDefault(); }}>施設版の日時管理</Link> : null}
             <Button type="submit" className="btn ghost" onClick={duplicateSelectedFacility} disabled={!master || !selectedFacility || isEditing}>
               選択施設を複製
             </Button>

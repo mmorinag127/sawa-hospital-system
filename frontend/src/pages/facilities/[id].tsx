@@ -243,7 +243,7 @@ function FacilityConfigScreen({ authenticated }: { authenticated: boolean }) {
   const hasUnsavedChanges = facilityFormDirty || configFormDirty || specialDirty || versionDirty;
   dirtyRef.current = hasUnsavedChanges;
   const facilityPath = !Array.isArray(id) && id ? `/facilities/${id}` : "/facilities";
-  useH1LeaveGuard(hasUnsavedChanges, [facilityPath]);
+  const navigation = useH1LeaveGuard(hasUnsavedChanges, [facilityPath]);
 
   const requireEditingRevision = () => {
     if (!baseRevision.current) throw new Error("JSON 正本の編集 revision がありません。再読込してください。");
@@ -691,7 +691,7 @@ function FacilityConfigScreen({ authenticated }: { authenticated: boolean }) {
 
       {loadError ? (
         <p className="message">
-          {loadError} <Link href="/facilities">Go to facilities list</Link>
+          {loadError} <Link href="/facilities" onNavigate={event => { if (!navigation.allow("/facilities")) event.preventDefault(); }}>Go to facilities list</Link>
         </p>
       ) : !facility ? (
         <p className="subtle">Loading...</p>
