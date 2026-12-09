@@ -22,6 +22,14 @@ def contract_app():
     return app
 
 
+def registered_operator(app, method):
+    route = next(route for route in app.routes
+                 if route.path.startswith("/menu-rules") and method in route.methods)
+    operator = route.dependant.dependencies[0].dependencies[0].call
+    assert operator.__name__ == "get_current_operator"
+    return operator
+
+
 def test_actual_registry_and_response_schema_matches_generated_slice():
     app = contract_app()
     generated = response_contract()
@@ -40,9 +48,9 @@ def test_actual_registry_and_response_schema_matches_generated_slice():
 
 @pytest.mark.parametrize("role,expected", [("operator", 200), ("admin", 403)])
 def test_rule_delete_checks_operator_and_forwards_verified_identity(monkeypatch, role, expected):
-    from src.api.auth import UserContext, get_current_operator
+    from src.api.auth import UserContext
     app = contract_app()
-    app.dependency_overrides[get_current_operator] = lambda: UserContext(role, "registered-staff")
+    app.dependency_overrides[registered_operator(app, "DELETE")] = lambda: UserContext(role, "registered-staff")
     calls = []
     def record(rule_id, revision, actor):
         calls.append((rule_id, revision, actor))
@@ -71,8 +79,8 @@ def test_docs_do_not_filter_or_coerce_runtime_response(monkeypatch, method, path
     for route in menu_rules.router.routes:
         for dependency in route.dependencies:
             app.dependency_overrides[dependency.dependency] = lambda: None
-    from src.api.auth import UserContext, get_current_operator
-    app.dependency_overrides[get_current_operator] = lambda: UserContext("operator", "fixture")
+    from src.api.auth import UserContext
+    app.dependency_overrides[registered_operator(app, method.upper())] = lambda: UserContext("operator", "fixture")
     client = TestClient(app)
     result = getattr(client, method)(path, **({"json": {"qty_per_serving": "0"}, "headers": {"If-Match": "opaque"}} if method in {"post", "put"} else {}))
     assert result.status_code == 200

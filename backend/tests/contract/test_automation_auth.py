@@ -129,7 +129,9 @@ def test_signed_service_account_operator_with_shift_access_is_allowed(automation
     assert entry["metadata"] == {"systems": ["shift"]}
     portal_response = client.get("/portal/auth/me?system=shift", headers=HEADERS)
     assert portal_response.status_code == 200
-    assert portal_response.json() == expected
+    from hashlib import sha256
+    generation = sha256(HEADERS["Authorization"].removeprefix("Bearer ").encode()).hexdigest()[:32]
+    assert portal_response.json() == {**expected, "automation_session_generation": generation}
     assert _audit_ids() == before | added
 
 
