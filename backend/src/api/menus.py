@@ -12,7 +12,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from src.services import menu_service
 from src.services import menu_edit_revision_service as revisions
-from src.api.auth import require_role
+from src.api.auth import UserContext, require_role
 from src.api.menu_import_contract import SavedImportResponse, ImportListResponse, ImportApplyResponse, MonthlyCommandResponse
 from src.services.menu_upload_archive_service import save_monthly_menu_upload
 
@@ -206,19 +206,22 @@ def download_menu_upload(month_id: str, upload_id: str):
     )
 
 
-@router.put("/{month_id}/items/{item_id}", dependencies=[Depends(require_role("operator"))])
-def update_menu_item(month_id: str, item_id: str, body: dict, if_match: str | None = Header(None)):
-    return _monthly_call(menu_service.monthly_editor_command, month_id, item_id, body, if_match, action="item")
+@router.put("/{month_id}/items/{item_id}")
+def update_menu_item(month_id: str, item_id: str, body: dict, if_match: str | None = Header(None),
+                     user: UserContext = Depends(require_role("operator"))):
+    return _monthly_call(menu_service.monthly_editor_command, month_id, item_id, body, if_match, actor=user.account or user.role, action="item")
 
 
-@router.post("/{month_id}/entries/{entry_id}/exceptions", dependencies=[Depends(require_role("operator"))], response_model=None, responses={200: {"model": MonthlyCommandResponse}})
-def upsert_menu_entry_exceptions(month_id: str, entry_id: str, body: dict, if_match: str | None = Header(None)):
-    return _monthly_call(menu_service.monthly_editor_command, month_id, entry_id, body, if_match, action="exceptions")
+@router.post("/{month_id}/entries/{entry_id}/exceptions", response_model=None, responses={200: {"model": MonthlyCommandResponse}})
+def upsert_menu_entry_exceptions(month_id: str, entry_id: str, body: dict, if_match: str | None = Header(None),
+                     user: UserContext = Depends(require_role("operator"))):
+    return _monthly_call(menu_service.monthly_editor_command, month_id, entry_id, body, if_match, actor=user.account or user.role, action="exceptions")
 
 
-@router.post("/{month_id}/master-checks/{item_id}/resolve", dependencies=[Depends(require_role("operator"))])
-def resolve_menu_master_check(month_id: str, item_id: str, body: dict, if_match: str | None = Header(None)):
-    return _monthly_call(menu_service.monthly_editor_command, month_id, item_id, body, if_match, action="master")
+@router.post("/{month_id}/master-checks/{item_id}/resolve")
+def resolve_menu_master_check(month_id: str, item_id: str, body: dict, if_match: str | None = Header(None),
+                     user: UserContext = Depends(require_role("operator"))):
+    return _monthly_call(menu_service.monthly_editor_command, month_id, item_id, body, if_match, actor=user.account or user.role, action="master")
 
 
 @router.post("/condiments", dependencies=[Depends(require_role("operator"))])

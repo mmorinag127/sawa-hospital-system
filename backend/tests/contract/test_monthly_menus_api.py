@@ -461,7 +461,8 @@ def test_monthly_menus_update_item_allows_operator(monkeypatch, hospital_operato
     headers = hospital_operator.headers
 
     monkeypatch.setattr(menus_api.menu_service, "get_monthly_editor_snapshot", lambda _month: {"revision": "item-read"})
-    def _command(month, item, body, expected, *, action):
+    def _command(month, item, body, expected, *, action, actor):
+        assert actor == hospital_operator.account
         assert expected == "item-read" and action == "item"
         return {"updated": True}
     monkeypatch.setattr(menus_api.menu_service, "monthly_editor_command", _command)
@@ -508,7 +509,8 @@ def test_monthly_menus_upsert_entry_exceptions_allows_operator(monkeypatch, hosp
 
     captured: dict[str, object] = {}
 
-    def _upsert(month_id: str, entry_id: str, body: dict, expected, *, action):
+    def _upsert(month_id: str, entry_id: str, body: dict, expected, *, action, actor):
+        assert actor == hospital_operator.account
         assert expected == "exceptions-read" and action == "exceptions"
         captured["month_id"] = month_id
         captured["entry_id"] = entry_id
@@ -553,7 +555,8 @@ def test_monthly_menus_resolve_master_check_allows_operator(monkeypatch, hospita
 
     captured: dict[str, object] = {}
 
-    def _resolve(month_id, item_id, body, expected, *, action):
+    def _resolve(month_id, item_id, body, expected, *, action, actor):
+        assert actor == hospital_operator.account
         assert expected == "master-read" and action == "master"
         captured["month_id"] = month_id
         captured["item_id"] = item_id

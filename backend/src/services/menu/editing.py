@@ -107,7 +107,7 @@ def menu_revision_scope_exists(session, month_id):
 
 
 
-def monthly_editor_command(month_id, item_id, body, expected, *, action):
+def monthly_editor_command(month_id, item_id, body, expected, *, action, actor=None):
     source_month = menu_revision.monthly_command_source(expected)
     with session_scope() as session:
         menu_revision.begin_monthly_snapshot(session, write=True)
@@ -126,6 +126,10 @@ def monthly_editor_command(month_id, item_id, body, expected, *, action):
                 raise menu_revision.RevisionConflict("duplicate monthly menu item")
             raise ValueError(result)
         menu_revision.compare_and_advance(session, menu_revision.monthly_scope(source_month), revision)
+        if os.getenv("AUDIT_ENABLED", "true").lower() == "true" and (actor or action == "item"):
+            actions = {"item": "menu_edit", "exceptions": "menu_entry_exceptions", "master": "menu_master_resolution"}
+            session.add(AuditLog(id=f"AUD{uuid4().hex}", actor=actor or "system", action=actions[action],
+                                 target=item_id, wek=source_month, metadata_json={"fields": list(body)}))
         session.flush()
         return {**(result if isinstance(result, dict) else {}), "updated": True, "result": result, "snapshot": _canonicalize_resolved_menu_payload(
             _monthly_snapshot_body(session, source_month), month_id, source_month)}
@@ -238,11 +242,7 @@ def update_item_status(month_id: str, item_id: str, body: dict, *, _session=None
                 setattr(item, field, None)
         logger.info("Menu item updated", month_id=month_id, item_id=item_id)
         event_fields = list(body.keys())
-    if _session is not None:
-        if os.getenv("AUDIT_ENABLED", "true").lower() == "true":
-            _session.add(AuditLog(id=f"AUD{uuid4().hex}", actor="system", action="menu_edit", target=item_id, wek=month_id,
-                metadata_json={"fields": event_fields or []}))
-    else:
+    if _session is None:
         record_event("menu_edit", actor="system", target=item_id, wek=month_id,
             metadata={"fields": event_fields or []})
     return "updated"

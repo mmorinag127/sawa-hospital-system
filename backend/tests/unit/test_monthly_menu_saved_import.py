@@ -328,7 +328,11 @@ def test_adjacent_month_read_and_command_use_explicit_recorded_source(store, tmp
     assert read["source_month_id"] == "2026-10"
     assert read["entries"][0]["source_month_id"] == "2026-10"
     item = read["items"][0]
-    saved = service.monthly_editor_command("2026-11", item["id"], {"name": item["name"], "qty_per_serving": 2}, read["revision"], action="item")
+    saved = service.monthly_editor_command("2026-11", item["id"], {"name": item["name"], "qty_per_serving": 2}, read["revision"], action="item", actor="fixture-editor")
+    from src.portal_models import AuditLog
+    with scope() as session:
+        event = session.query(AuditLog).filter_by(action="menu_edit", target=item["id"]).one()
+        assert (event.actor, event.wek) == ("fixture-editor", "2026-10")
     assert saved["snapshot"]["source_month_id"] == "2026-10"
     assert saved["snapshot"]["revision"] != read["revision"]
     with pytest.raises(revisions.RevisionConflict):
