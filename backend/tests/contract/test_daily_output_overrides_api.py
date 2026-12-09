@@ -4,6 +4,7 @@ import sys
 import pytest
 
 from fastapi.testclient import TestClient
+from auth_support import registered_hospital_operator
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT))
@@ -120,23 +121,27 @@ def test_daily_output_override_updates_daily_bags_and_order_bags(monkeypatch, da
     assert row.get("diet_type") == "regular"
     assert row.get("override") is None
 
-    save_res = client.post(
-        "/orders/daily-output-overrides/upsert",
-        json={
-            "menu_category": "副菜1",
-            "original_receipt": _original_receipt(client),
-            "date": "2026-04-18",
-            "facility_id": "FAC00003",
-            "menu_name": "筑前煮",
-            "diet_type": "regular",
-            "daypart": "昼",
-            "unit_type": "g",
-            "qty_per_serving": 40,
-            "note": "この日だけ 40g",
-        },
-    )
+    receipt = _original_receipt(client)
+    with registered_hospital_operator(monkeypatch) as operator:
+        save_res = client.post(
+            "/orders/daily-output-overrides/upsert",
+            headers=operator.headers,
+            json={
+                "menu_category": "副菜1",
+                "original_receipt": receipt,
+                "date": "2026-04-18",
+                "facility_id": "FAC00003",
+                "menu_name": "筑前煮",
+                "diet_type": "regular",
+                "daypart": "昼",
+                "unit_type": "g",
+                "qty_per_serving": 40,
+                "note": "この日だけ 40g",
+            },
+        )
     assert save_res.status_code == 200
     save_payload = save_res.json()
+    assert save_payload["override"]["updated_by"] == operator.account
     assert save_payload.get("override", {}).get("qty_per_serving") == 40
     assert order["id"] in (save_payload.get("affected_order_ids") or [])
 
@@ -351,21 +356,25 @@ def test_daily_output_override_bulk_updates_all_facilities(monkeypatch, daily_ov
 
     client = TestClient(app)
 
-    bulk_res = client.post(
-        "/orders/daily-output-overrides/upsert-bulk",
-        json={
-            "menu_category": "副菜1",
-            "original_receipt": _original_receipt(client),
-            "date": "2026-04-18",
-            "menu_name": "筑前煮",
-            "daypart": "昼",
-            "unit_type": "cut",
-            "qty_per_serving": 2,
-            "note": "全施設2切",
-        },
-    )
+    receipt = _original_receipt(client)
+    with registered_hospital_operator(monkeypatch) as operator:
+        bulk_res = client.post(
+            "/orders/daily-output-overrides/upsert-bulk",
+            headers=operator.headers,
+            json={
+                "menu_category": "副菜1",
+                "original_receipt": receipt,
+                "date": "2026-04-18",
+                "menu_name": "筑前煮",
+                "daypart": "昼",
+                "unit_type": "cut",
+                "qty_per_serving": 2,
+                "note": "全施設2切",
+            },
+        )
     assert bulk_res.status_code == 200
     payload = bulk_res.json()
+    assert {row["updated_by"] for row in payload["overrides"]} == {operator.account}
     assert payload.get("updated_count") == 2
     assert order_a["id"] in (payload.get("affected_order_ids") or [])
     assert order_b["id"] in (payload.get("affected_order_ids") or [])

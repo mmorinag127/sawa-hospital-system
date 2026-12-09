@@ -34,7 +34,7 @@ from src.services.ocr_job_service import (
     is_job_stale as is_ocr_job_stale,
 )
 from src.services.ocr_execution_lock_service import OcrExecutionSlotTimeout, acquire_ocr_execution_slot
-from src.api.auth import require_role
+from src.api.auth import UserContext, require_role
 
 router = APIRouter()
 
@@ -1009,8 +1009,8 @@ def _require_daily_output_original_receipt(original_receipt):
         )
 
 
-@router.post("/daily-output-overrides/upsert", dependencies=[Depends(require_role("operator"))])
-def upsert_daily_output_override(payload: DailyOutputOverrideUpsertBody):
+@router.post("/daily-output-overrides/upsert")
+def upsert_daily_output_override(payload: DailyOutputOverrideUpsertBody, user: UserContext = Depends(require_role("operator"))):
     _require_daily_output_original_receipt(payload.original_receipt)
     target_date = _parse_iso_date(payload.date)
     try:
@@ -1024,7 +1024,7 @@ def upsert_daily_output_override(payload: DailyOutputOverrideUpsertBody):
             unit_type=str(payload.unit_type or "").strip(),
             qty_per_serving=payload.qty_per_serving,
             note=payload.note,
-            updated_by="operator",
+            updated_by=user.account or user.role,
             acknowledge_ambiguous=bool(payload.acknowledge_ambiguous),
             original_receipt=payload.original_receipt,
         )
@@ -1038,8 +1038,8 @@ def upsert_daily_output_override(payload: DailyOutputOverrideUpsertBody):
         raise HTTPException(status_code=status_code, detail=parsed) from exc
 
 
-@router.post("/daily-output-overrides/upsert-bulk", dependencies=[Depends(require_role("operator"))])
-def upsert_daily_output_override_bulk(payload: DailyOutputOverrideBulkUpsertBody):
+@router.post("/daily-output-overrides/upsert-bulk")
+def upsert_daily_output_override_bulk(payload: DailyOutputOverrideBulkUpsertBody, user: UserContext = Depends(require_role("operator"))):
     _require_daily_output_original_receipt(payload.original_receipt)
     target_date = _parse_iso_date(payload.date)
     try:
@@ -1051,7 +1051,7 @@ def upsert_daily_output_override_bulk(payload: DailyOutputOverrideBulkUpsertBody
             unit_type=str(payload.unit_type or "").strip(),
             qty_per_serving=payload.qty_per_serving,
             note=payload.note,
-            updated_by="operator",
+            updated_by=user.account or user.role,
             original_receipt=payload.original_receipt,
         )
     except ValueError as exc:
@@ -1076,12 +1076,12 @@ def delete_daily_output_override(override_id: str, payload: DailyOutputOverrideD
     return deleted
 
 
-@router.post("/archive-week", dependencies=[Depends(require_role("operator"))])
-def archive_orders_for_week(payload: WeekArchiveBody):
+@router.post("/archive-week")
+def archive_orders_for_week(payload: WeekArchiveBody, user: UserContext = Depends(require_role("operator"))):
     result, error = order_service.archive_orders_for_week(
         str(payload.week_value or "").strip(),
         order_ids=[str(item or "").strip() for item in (payload.order_ids or []) if str(item or "").strip()],
-        archived_by="operator",
+        archived_by=user.account or user.role,
         purge_runtime_state=bool(payload.purge_runtime_state),
     )
     if error == "invalid_week":
@@ -1093,9 +1093,9 @@ def archive_orders_for_week(payload: WeekArchiveBody):
     return result
 
 
-@router.post("/{order_id}/archive", dependencies=[Depends(require_role("operator"))])
-def archive_single_order(order_id: str):
-    result, error = order_service.archive_order(order_id, archived_by="operator")
+@router.post("/{order_id}/archive")
+def archive_single_order(order_id: str, user: UserContext = Depends(require_role("operator"))):
+    result, error = order_service.archive_order(order_id, archived_by=user.account or user.role)
     if error == "order_not_found":
         raise HTTPException(status_code=404, detail={"error": error})
     if error:

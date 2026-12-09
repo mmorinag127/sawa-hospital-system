@@ -273,3 +273,18 @@ def test_unarchive_single_order_endpoint_restores_target_order_to_default_list()
     assert visible_res.status_code == 200
     visible_ids = {item["id"] for item in visible_res.json()["orders"]}
     assert str(target["id"]) in visible_ids
+
+
+def test_archive_retry_returns_the_original_operator_and_timestamp(monkeypatch):
+    from auth_support import registered_hospital_operator
+
+    order = _create_order(message_id="archive-attribution", week_hint="2026-04")
+    path = f"/orders/{order['id']}/archive"
+    with registered_hospital_operator(monkeypatch) as initial:
+        first = client.post(path, headers=initial.headers)
+        assert first.status_code == 200
+        assert first.json()["archived_by"] == initial.account
+    with registered_hospital_operator(monkeypatch) as second:
+        retry = client.post(path, headers=second.headers)
+    assert retry.status_code == 200
+    assert retry.json() == {**first.json(), "changed": False}

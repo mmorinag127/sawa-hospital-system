@@ -685,11 +685,12 @@ def archive_order(
         order = session.get(Order, normalized_order_id)
         if order is None:
             return None, "order_not_found"
-        changed_order_ids, archived_at = _set_orders_archived_state(
+        changed_order_ids, _ = _set_orders_archived_state(
             [order],
             archived=True,
             archived_by=archived_by,
         )
+        archived_at, recorded_by = order.archived_at, order.archived_by
     _invalidate_orders_cache()
     return (
         {
@@ -697,7 +698,7 @@ def archive_order(
             "archived": True,
             "changed": bool(changed_order_ids),
             "archived_at": archived_at.isoformat() if archived_at else None,
-            "archived_by": str(archived_by or "").strip() or None,
+            "archived_by": recorded_by,
         },
         None,
     )
