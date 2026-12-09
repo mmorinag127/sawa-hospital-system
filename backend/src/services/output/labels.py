@@ -481,11 +481,22 @@ def _split_daily_label_serving_rows(rows: list[dict]) -> list[dict]:
 
 def _write_label_csv(path: Path, labels: list[dict], label_fields: list[str]) -> None:
     fieldnames = label_fields or (list(labels[0].keys()) if labels else [])
-    with path.open("w", newline="", encoding="cp932", errors="replace") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        for label in labels:
-            writer.writerow({k: label.get(k, "") for k in fieldnames})
+    buffer = StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames)
+    writer.writeheader()
+    for label in labels:
+        writer.writerow({key: label.get(key, "") for key in fieldnames})
+    try:
+        content = buffer.getvalue().encode("cp932")
+    except UnicodeEncodeError as exc:
+        invalid = []
+        for character in dict.fromkeys(exc.object):
+            try:
+                character.encode("cp932")
+            except UnicodeEncodeError:
+                invalid.append(character)
+        raise ValueError(f"MS932で表せない文字「{'」「'.join(invalid)}」があるため、CSVを出力できません。") from exc
+    path.write_bytes(content)
 
 
 

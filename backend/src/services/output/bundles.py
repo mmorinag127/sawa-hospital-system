@@ -119,12 +119,7 @@ def _build_total_rows(
 
 
 def _write_aggregate_csv(path: Path, rows: list[dict], label_fields: list[str]) -> None:
-    fieldnames = label_fields or (list(rows[0].keys()) if rows else [])
-    with path.open("w", newline="", encoding="cp932", errors="replace") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({k: row.get(k, "") for k in fieldnames})
+    _write_label_csv(path, rows, label_fields)
 
 
 
