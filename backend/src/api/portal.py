@@ -171,6 +171,10 @@ def portal_me(system: str | None = None, user: UserContext = Depends(get_current
     result = {"role": user.role, "account": user.account, "systems": systems}
     if request is not None and getattr(request.state, "portal_session_generation", None):
         result["session_generation"] = request.state.portal_session_generation
+    if machine_system == "shift" and system == "shift" and request is not None:
+        generation = getattr(request.state, "automation_session_generation", None)
+        if generation:
+            result["automation_session_generation"] = generation
     return result
 
 

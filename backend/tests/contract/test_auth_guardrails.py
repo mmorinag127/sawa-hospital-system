@@ -322,3 +322,23 @@ def test_google_role_lookup_failure_blocks_admin_and_operator(monkeypatch):
     operator_res = client.get("/orders", headers=_bearer_header())
     assert admin_res.status_code == 503
     assert operator_res.status_code == 503
+
+
+def test_verified_machine_generation_tracks_credential(monkeypatch):
+    import time
+    from google.oauth2 import id_token
+    from starlette.requests import Request
+
+    email = "check@test.iam.gserviceaccount.com"
+    monkeypatch.setattr(auth_module, "_automation_configs", lambda: [("shift", email, "shift-stage", "123")])
+    now = int(time.time())
+    monkeypatch.setattr(id_token, "verify_oauth2_token", lambda *args: {
+        "aud": "shift-stage", "sub": "123", "email": email, "email_verified": True,
+        "iat": now, "exp": now + 300,
+    })
+    generations = []
+    for token in ["first", "first", "second"]:
+        request = Request({"type": "http", "method": "GET", "path": "/", "headers": [], "query_string": b""})
+        assert auth_module._verify_google_token(token, request) == email
+        generations.append(request.state.automation_session_generation)
+    assert generations[0] == generations[1] != generations[2]

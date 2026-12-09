@@ -326,6 +326,7 @@ def test_machine_bearer_mutation_does_not_require_human_cookie_csrf(fixture, mon
     result = client.get("/portal/auth/me?system=shift", headers={"Authorization": "Bearer machine-token"})
     assert result.status_code == 200
     assert "session_generation" not in result.json()
+    assert len(result.json()["automation_session_generation"]) == 32
     claims["sub"] = "wrong-sub"
     assert client.get("/portal/auth/me", headers={"Authorization": "Bearer machine-token"}).status_code == 401
 

@@ -1,3 +1,4 @@
+import hashlib
 import os
 import hmac
 import time
@@ -217,6 +218,8 @@ def _verify_google_token(token: str, request: Request) -> str:
             or not now < expires_at <= issued_at + 3600
         ):
             _raise_unauthorized()
+        # Bind the verification browser's generation to this validated machine credential.
+        request.state.automation_session_generation = hashlib.sha256(token.encode()).hexdigest()[:32]
     if payload.get("email_verified") is False:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
     return str(email)
