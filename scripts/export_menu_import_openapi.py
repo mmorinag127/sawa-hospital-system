@@ -96,6 +96,8 @@ def response_contract():
         for argument, default in zip(node.args.args, defaults):
             name = argument.arg
             annotation = ast.unparse(argument.annotation)
+            if annotation == "UserContext" and default is not None and ast.unparse(default) == "Depends(require_role('operator'))":
+                continue
             if name == "body":
                 if annotation != "dict" or default is not None:
                     raise ValueError("unresolved raw JSON body")
