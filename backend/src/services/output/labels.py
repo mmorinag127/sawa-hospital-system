@@ -755,7 +755,14 @@ def _create_daily_label_csv_bytes(
         writer.writerow({field: label.get(field, "") for field in label_fields})
     facility_name = str(group.get("facility_name") or group.get("facility_code") or "facility").strip()
     filename = _safe_output_filename(f"{target_date.isoformat()}_{facility_name}_labels.csv", "daily_labels.csv")
-    return buffer.getvalue().encode("cp932"), filename
+    try:
+        return buffer.getvalue().encode("cp932"), filename
+    except UnicodeEncodeError as exc:
+        character = exc.object[exc.start]
+        raise ValueError(
+            f"{target_date.isoformat()}のラベルにMS932で表せない文字「{character}」が含まれています。"
+            "元の文字を保持するには、同じ日付のラベルをExcel形式で出力してください。"
+        ) from exc
 
 
 

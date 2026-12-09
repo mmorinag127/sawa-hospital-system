@@ -203,3 +203,11 @@ def test_legacy_label_details_and_serialized_bags_carry_canonical_name(captured)
     assert len(labels) == 2
     assert all("正本東棟" in label["details"] for label in labels)
     assert sorted(label["quantity"] for label in labels) == [0, 7]
+
+
+def test_daily_label_csv_identifies_unencodable_character_and_alternative(monkeypatch):
+    from src.services.output import labels
+    monkeypatch.setattr(labels, "_build_label_rows", lambda *_: ([{"商品名": "豆🫛"}], ["商品名"], None))
+    group = {"bags": [], "label_profile": {}, "facility_config": {}}
+    with pytest.raises(ValueError, match="2026-03-01.*🫛.*Excel"):
+        labels._create_daily_label_csv_bytes(target_date=DAY, group=group)
