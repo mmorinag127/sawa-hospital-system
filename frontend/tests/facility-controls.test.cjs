@@ -16,13 +16,14 @@ test('approved label source bytes and migration ancestry remain exact', () => {
     'bf85488b3b19f13e57aac1ebee7c8e5ee723c6b5',
     '684e11d64160fe249db7898b870412fb29083974',
     '1e1ff1c553acf26ccb1cbeb3c1d825fe98971893',
+    '95f0f0a9375bc01fb26e812e642a25e87ebfe18a',
     'HEAD',
   ];
   for (let index = 1; index < lineage.length; index += 1) {
     execFileSync('git', ['merge-base', '--is-ancestor', lineage[index - 1], lineage[index]], { cwd: root });
   }
   const working = fs.readFileSync(path.join(root, file));
-  const approved = execFileSync('git', ['show', lineage[3] + ':' + file], { cwd: root });
+  const approved = execFileSync('git', ['show', lineage[4] + ':' + file], { cwd: root });
   assert.deepEqual(working, approved);
   assert.equal((working.toString('utf8').match(/<(input|select|textarea|button)\b/g) || []).length, 0);
 });

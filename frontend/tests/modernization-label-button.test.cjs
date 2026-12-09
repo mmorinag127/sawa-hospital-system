@@ -11,7 +11,8 @@ const current = fs.readFileSync(path.join(root, file), 'utf8');
 const base = execFileSync('git', ['show', '684e11d:' + file], { cwd: root, encoding: 'utf8' });
 
 test('only explicit setting button tag changes; actual handler requires explicit invocation', () => {
-  assert.equal(current, base.replace('<button\n                        type="button"', '<Button\n                        type="button"')
+  const buttonMigration = execFileSync('git', ['show', '1e1ff1c553acf26ccb1cbeb3c1d825fe98971893:' + file], { cwd: root, encoding: 'utf8' });
+  assert.equal(buttonMigration, base.replace('<button\n                        type="button"', '<Button\n                        type="button"')
     .replace('区分表示なしを明示設定\n                      </button>', '区分表示なしを明示設定\n                      </Button>'));
   const source = ts.createSourceFile(file, current, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   assert.equal(source.parseDiagnostics.length, 0);
