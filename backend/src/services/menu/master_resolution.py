@@ -726,7 +726,7 @@ def resolve_garnish_amount_in_session(
     rules = (
         [
             menu_rule_service._serialize_rule(rule)
-            for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True))).scalars().all()
+            for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True), MenuRule.deleted_at.is_(None))).scalars().all()
         ]
         if active_rules is None
         else active_rules
@@ -816,7 +816,7 @@ def _collect_unresolved_garnish_targets(
 
     active_rules = [
         menu_rule_service._serialize_rule(rule)
-        for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True))).scalars().all()
+        for rule in session.execute(select(MenuRule).where(MenuRule.active.is_(True), MenuRule.deleted_at.is_(None))).scalars().all()
     ]
     all_lookup_names: list[str] = []
     for garnish, _source in candidates:

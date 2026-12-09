@@ -543,7 +543,7 @@ def create_menu(
         parsed_items = _apply_rules_to_items(parsed_items)
     else:
         rules = [menu_rule_service._serialize_rule(rule)
-            for rule in _session.query(MenuRule).filter(MenuRule.active.is_(True)).all()]
+            for rule in _session.query(MenuRule).filter(MenuRule.active.is_(True), MenuRule.deleted_at.is_(None)).all()]
         parsed_items = _apply_rule_payloads_to_items(parsed_items, rules)
     if diet_types is not None:
         if not diet_types or any(normalize_diet_type(value) != value for value in diet_types):
@@ -617,7 +617,7 @@ def create_menu(
         if derived_garnish_sources:
             active_rules_in_session = [
                 menu_rule_service._serialize_rule(rule)
-                for rule in session.query(MenuRule).filter(MenuRule.active.is_(True)).all()
+                for rule in session.query(MenuRule).filter(MenuRule.active.is_(True), MenuRule.deleted_at.is_(None)).all()
             ]
             for garnish_name, parent_meta in derived_garnish_sources:
                 explicit_res = _resolve_menu_master_resolution(resolution_map, garnish_name)

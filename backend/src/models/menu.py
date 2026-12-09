@@ -148,6 +148,7 @@ class MenuRule(Base):
     unit_type = Column(String, nullable=True)
     qty_per_serving = Column(Float, nullable=True)
     priority = Column(Integer, nullable=True)
+    deleted_at = Column(DateTime, nullable=True)
     active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

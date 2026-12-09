@@ -1,6 +1,8 @@
 from uuid import uuid4
 
-from sqlalchemy import delete, select
+from datetime import datetime
+
+from sqlalchemy import select
 from loguru import logger
 
 from src.db import session_scope
@@ -49,7 +51,7 @@ def list_rules(rule_type: str | None = None) -> dict:
                     menu_edit_revision_service.rule_scope(rule_type),
                     menu_edit_revision_service.read_locked_current(session, menu_edit_revision_service.rule_scope(rule_type)),
                 )
-            stmt = select(MenuRule)
+            stmt = select(MenuRule).where(MenuRule.deleted_at.is_(None))
             if rule_type:
                 stmt = stmt.where(MenuRule.rule_type == rule_type)
             rules = session.execute(stmt).scalars().all()
@@ -114,7 +116,7 @@ def create_rule(payload: dict, expected_revision: str | None) -> dict:
 def update_rule(rule_id: str, payload: dict, expected_revision: str | None) -> dict | None:
     with session_scope() as session:
         rule = session.get(MenuRule, rule_id)
-        if not rule:
+        if rule is None or rule.deleted_at is not None:
             return None
         expected_scope, _ = menu_edit_revision_service.decode(
             expected_revision, menu_edit_revision_service.rule_scope(rule.rule_type)
@@ -174,7 +176,7 @@ def update_rule(rule_id: str, payload: dict, expected_revision: str | None) -> d
 def delete_rule(rule_id: str, expected_revision: str | None) -> dict | None:
     with session_scope() as session:
         rule = session.get(MenuRule, rule_id)
-        if rule is None:
+        if rule is None or rule.deleted_at is not None:
             return None
         expected_scope, _ = menu_edit_revision_service.decode(
             expected_revision, menu_edit_revision_service.rule_scope(rule.rule_type)
@@ -182,7 +184,7 @@ def delete_rule(rule_id: str, expected_revision: str | None) -> dict | None:
         menu_edit_revision_service.compare_and_advance(
             session, menu_edit_revision_service.rule_scope(rule.rule_type), expected_scope
         )
-        session.delete(rule)
+        rule.deleted_at = datetime.utcnow()
         session.flush()
         return {"deleted": True, "revision": menu_edit_revision_service.encode(menu_edit_revision_service.rule_scope(rule.rule_type), menu_edit_revision_service.current(session, menu_edit_revision_service.rule_scope(rule.rule_type)))}
 
@@ -191,7 +193,7 @@ def list_active_rules() -> list[dict]:
     try:
         with session_scope() as session:
             rules = (
-                session.execute(select(MenuRule).where(MenuRule.active.is_(True)))
+                session.execute(select(MenuRule).where(MenuRule.active.is_(True), MenuRule.deleted_at.is_(None)))
                 .scalars()
                 .all()
             )
@@ -204,6 +206,7 @@ def list_active_rules() -> list[dict]:
 def ensure_default_rules() -> bool:
     try:
         with session_scope() as session:
+            # Archived rules distinguish an intentionally cleared rule set from an uninitialized one.
             existing = session.execute(select(MenuRule.id).limit(1)).first()
             if existing:
                 return False

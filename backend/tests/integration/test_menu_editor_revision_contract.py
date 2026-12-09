@@ -81,6 +81,7 @@ def revision_store(request, tmp_path, monkeypatch):
         _pre0030_metadata().create_all(engine)
         with engine.begin() as connection:
             _apply_0030(connection)
+            connection.execute(sa.text("ALTER TABLE menu_rules ADD COLUMN deleted_at TIMESTAMP"))
         monkeypatch.setattr(db, "SessionLocal", sessionmaker(engine, autoflush=False))
         monkeypatch.setattr(base_menu_service, "get_engine", lambda: engine)
         yield engine
@@ -409,6 +410,14 @@ def test_rule_create_update_delete_require_current_version_and_rollback(revision
     with db.session_scope() as session:
         assert session.get(MenuRule, created["id"]).daypart == "昼食"
     assert menu_rule_service.delete_rule(created["id"], current["revision"])["deleted"] is True
+    with db.session_scope() as session:
+        retained = session.get(MenuRule, created["id"])
+        assert retained.deleted_at and retained.daypart == "昼食"
+    assert created["id"] not in {r["id"] for r in menu_rule_service.list_rules("global")["rules"]}
+    assert created["id"] not in {r["id"] for r in menu_rule_service.list_active_rules()}
+    assert menu_rule_service.update_rule(created["id"], {"active": True}, current["revision"]) is None
+    assert not menu_rule_service.ensure_default_rules()
+
 
 
 def test_missing_item_does_not_advance_base_scope(revision_store):
