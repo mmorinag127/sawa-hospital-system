@@ -20,6 +20,7 @@ WORKDIR /app
 
 COPY src ./src
 COPY alembic.ini ./alembic.ini
+COPY alembic/env.py ./alembic/env.py
 COPY alembic/catalog_contracts.json ./alembic/catalog_contracts.json
 COPY migrations ./migrations
 COPY ocr_pipeline ./ocr_pipeline
