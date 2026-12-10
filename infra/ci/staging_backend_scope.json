@@ -94,6 +94,7 @@
     "backend/src/services/system_maintenance_service.py": ["scaling-storage-and-history"],
     "backend/src/api/worker.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_copy_refresh_service.py": ["scaling-storage-and-history"],
+    "backend/src/services/staging_copy_migration.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_copy_refresh_engine.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_copy_may_cohort.py": ["scaling-storage-and-history"],
     "backend/src/services/staging_legacy_menu_archive.py": ["scaling-storage-and-history"],
