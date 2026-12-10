@@ -19,6 +19,8 @@ def upgrade_hospital(destination, port, target, expected, source_heads, target_h
         with database.connect() as connection:
             if connection.execute(text('SELECT current_database()')).scalar_one() != target:
                 raise RefreshError('refresh_copy_upgrade_target_mismatch')
+            # Adoption opens its own transaction after the target identity check.
+            connection.rollback()
             if not source_heads:
                 receipt = adopt(connection)
                 if receipt['source_unchanged'] is not True:
