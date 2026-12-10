@@ -589,26 +589,43 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
         if needs_upgrade_proof:
             from sqlalchemy import create_engine
             from sqlalchemy.engine import URL
+            from src.services.staging_copy_migration import upgrade_hospital
             from src import staging_copy_schema as preservation
             verification = create_engine(URL.create('postgresql+psycopg2', username=destination['user'],
                 password=destination['password'], host='127.0.0.1', port=destination_port, database=target), hide_parameters=True)
             try:
-                with verification.connect().execution_options(postgresql_readonly=True) as connection:
-                    original_columns, preserved = preservation.preserve_before(connection, before)
-                proof = upgrade(destination, destination_port, target, before, original_heads, expected_heads)
-                if (not isinstance(proof, dict) or proof.get("existing_values_preserved") is not True
-                        or proof.get('preserved_tables') != preserved):
-                    raise RefreshError("refresh_copy_upgrade_unverified")
-                # Independently verify the remote migration's receipt from the copied DB itself.
-                with verification.connect().execution_options(postgresql_readonly=True) as connection:
-                    preservation.require_preserved(connection, original_columns, preserved)
+                if upgrade is upgrade_hospital:
+                    # The restored rows already matched the source before migration.
+                    with verification.connect() as connection:
+                        original_columns = preservation.columns(connection)
+                    preserved = {k: v for k, v in before.items() if k != "public.alembic_version"}
+                    upgrade(destination, destination_port, target, before, original_heads, expected_heads)
+                else:
+                    with verification.connect().execution_options(postgresql_readonly=True) as connection:
+                        original_columns, preserved = preservation.preserve_before(connection, before)
+                    proof = upgrade(destination, destination_port, target, before, original_heads, expected_heads)
+                    if (not isinstance(proof, dict) or proof.get("existing_values_preserved") is not True
+                            or proof.get('preserved_tables') != preserved):
+                        raise RefreshError("refresh_copy_upgrade_unverified")
+                    # Independently verify the remote migration's receipt from the copied DB itself.
+                    with verification.connect().execution_options(postgresql_readonly=True) as connection:
+                        preservation.require_preserved(connection, original_columns, preserved)
+                with closing(_connect(destination, destination_port, database=target)) as copied:
+                    after, _ = fingerprints(copied, directory, collect_references=False)
+                    if _heads(copied) != sorted(expected_heads):
+                        raise RefreshError("refresh_copy_upgrade_head_mismatch")
+                    copied.rollback()
+                if upgrade is upgrade_hospital:
+                    with verification.connect() as connection:
+                        current = preservation.columns(connection)
+                        changed = {k: cols for k, cols in original_columns.items() if current.get(k) != cols}
+                        projected = preservation.fingerprints(connection, changed)
+                    for name, digest in preserved.items():
+                        if projected.get(name, after.get(name)) != digest:
+                            raise RefreshError("refresh_copy_upgrade_values_changed")
+                    proof = {"existing_values_preserved": True, "preserved_tables": preserved}
             finally:
                 verification.dispose()
-            with closing(_connect(destination, destination_port, database=target)) as copied:
-                after, _ = fingerprints(copied, directory, collect_references=False)
-                if _heads(copied) != sorted(expected_heads):
-                    raise RefreshError("refresh_copy_upgrade_head_mismatch")
-                copied.rollback()
             if receipt is not None:
                 receipt.update(proof, source_tables=before, source_heads=original_heads, target_heads=sorted(expected_heads))
             before = after

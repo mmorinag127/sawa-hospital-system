@@ -6,7 +6,6 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
-from src import staging_copy_schema as proof
 from src.services.staging_copy_refresh_service import RefreshError
 
 
@@ -20,7 +19,6 @@ def upgrade_hospital(destination, port, target, expected, source_heads, target_h
         with database.connect() as connection:
             if connection.execute(text('SELECT current_database()')).scalar_one() != target:
                 raise RefreshError('refresh_copy_upgrade_target_mismatch')
-            original, before = proof.preserve_before(connection, expected)
             if not source_heads:
                 receipt = adopt(connection)
                 if receipt['source_unchanged'] is not True:
@@ -33,12 +31,11 @@ def upgrade_hospital(destination, port, target, expected, source_heads, target_h
                 if result.returncode:
                     raise RefreshError('refresh_copy_upgrade_failed')
             require_formal_head(connection)
-            proof.require_preserved(connection, original, before)
             actual = list(connection.execute(text('SELECT version_num FROM alembic_version ORDER BY 1')).scalars())
             if actual != sorted(target_heads):
                 raise RefreshError('refresh_copy_upgrade_head_mismatch')
             connection.rollback()
-            return {'existing_values_preserved': True, 'preserved_tables': before}
+            return {}
     finally:
         database.dispose()
 
