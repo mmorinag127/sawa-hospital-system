@@ -659,6 +659,7 @@ jobs:
             --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" \
             --build-arg "PORTAL_AUTH_PROXY_TARGET=${{ needs.deploy-portal-auth.outputs.url }}" \
             --build-arg "API_PROXY_TARGET=${WORKER_URL}" \
+            --build-arg "SAWA_WORKER_IAM=1" \
             --build-arg "SHIFT_WEB_PROXY_TARGET=${SHIFT_WEB_URL}" \
             --build-arg "SCHOOL_LUNCH_WEB_PROXY_TARGET=${SCHOOL_LUNCH_WEB_URL}" \
             --build-arg "NEXT_PUBLIC_GOOGLE_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}" \

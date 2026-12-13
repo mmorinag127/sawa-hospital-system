@@ -1,6 +1,7 @@
 // Request headers only: never attach credentials to a browser response.
 export function portalProxyHeaders(path: string, method: string, headers: Headers, cookies: Record<string, string>, origin: string) {
   const result = new Headers(headers);
+  result.delete("x-serverless-authorization");
   const authorization = headers.get("authorization") || "";
   if (authorization && !authorization.startsWith("Bearer ps_")) return result;
   const session = cookies["__Host-sawa_session"] || "";

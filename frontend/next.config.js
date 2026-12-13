@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  env: { SAWA_WORKER_IAM: process.env.SAWA_WORKER_IAM || "0" },
   output: "standalone",
   experimental: {
     proxyTimeout: 900000,
@@ -67,13 +68,13 @@ const nextConfig = {
         { source: "/school-lunch/:path*", destination: `${schoolLunchTarget}/school-lunch/:path*` },
       );
     }
-    if (portalAuthTarget) {
+    if (portalAuthTarget && (portalAuthTarget !== target || process.env.SAWA_WORKER_IAM !== "1")) {
       routes.unshift(
         { source: "/api/portal/:path*", destination: `${portalAuthTarget}/portal/:path*` },
         { source: "/api/hospital/portal/:path*", destination: `${portalAuthTarget}/portal/:path*` },
       );
     }
-    if (target) {
+    if (target && process.env.SAWA_WORKER_IAM !== "1") {
       routes.push(
         {
           source: "/api/hospital/:path*",

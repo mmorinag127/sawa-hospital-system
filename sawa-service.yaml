@@ -1,0 +1,11 @@
+schema_version: 1
+feature: order
+deploy_units:
+  order-web:
+    context: frontend
+    dockerfile: frontend/Dockerfile
+    test_command: task frontend_test_e2e
+  order-worker:
+    context: backend
+    dockerfile: backend/Dockerfile
+    test_command: task backend_test_us_all

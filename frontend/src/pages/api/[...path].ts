@@ -1,3 +1,4 @@
+import { workerIdentity } from "../../services/workerIdentity";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requestId } from "../../services/requestId";
 import { portalProxyHeaders } from "../../services/portalProxySession";
@@ -24,6 +25,7 @@ export const config = {
 };
 
 const hopByHopHeaders = new Set([
+  "x-serverless-authorization",
   "connection",
   "keep-alive",
   "proxy-authenticate",
@@ -86,11 +88,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   req.once("aborted", abort);
   res.once("close", onClose);
   try {
-    let path = Array.isArray(req.query.path) ? req.query.path.join("/") : req.query.path || "";
-    if (path.startsWith("hospital/portal/")) path = path.slice("hospital/".length);
-    const target = path.startsWith("portal/") ? process.env.PORTAL_AUTH_PROXY_TARGET || getTarget() : getTarget();
-    const query = req.url?.split("?")[1];
-    const url = `${target}/${path}${query ? `?${query}` : ""}`;
+    const incoming = new URL(req.url || "", "http://localhost");
+    const path = incoming.pathname.replace(/^\/api\/(?:hospital(?:\/|$))?/, "");
+    const worker = getTarget();
+    const target = path === "portal" || path.startsWith("portal/") ? process.env.PORTAL_AUTH_PROXY_TARGET || worker : worker;
+    const url = target + "/" + path + incoming.search;
 
     let forwarded: Headers;
     try {
@@ -98,6 +100,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } catch {
       res.status(403).json({ error: "portal_session_request_rejected" });
       return;
+    }
+    if (process.env.SAWA_WORKER_IAM === "1" && target === worker) {
+      try {
+        for (const [key, value] of Object.entries(await workerIdentity(worker))) forwarded.set(key, value);
+      } catch {
+        res.status(503).json({ error: "worker_identity_unavailable" });
+        return;
+      }
     }
     const headers = Object.fromEntries(forwarded.entries());
     headers["x-request-id"] = identifier;

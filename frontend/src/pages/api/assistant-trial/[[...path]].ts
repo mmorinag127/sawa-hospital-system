@@ -1,3 +1,4 @@
+import { workerIdentity } from "../../../services/workerIdentity";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { portalProxyHeaders } from "../../../services/portalProxySession";
 
@@ -22,7 +23,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!token?.startsWith("Bearer ") || !process.env.API_PROXY_TARGET) {
     res.status(401).json({ detail: "SAWAへログインしてください" }); return;
   }
-  const auth = await fetch(`${process.env.API_PROXY_TARGET.replace(/\/$/, "")}/portal/auth/me`, { headers: { Authorization: token }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
+  const auth = await fetch(`${process.env.API_PROXY_TARGET.replace(/\/$/, "")}/portal/auth/me`, { headers: { Authorization: token, ...(process.env.SAWA_WORKER_IAM === "1" ? await workerIdentity(process.env.API_PROXY_TARGET) : {}) }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
   if (!auth.ok) { res.status(auth.status).json({ detail: "SAWAの利用権限を確認できません" }); return; }
   const identity = await auth.json();
   // The experimental service is explicitly a single authorized operator workspace.
