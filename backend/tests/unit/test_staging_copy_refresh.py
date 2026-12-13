@@ -242,7 +242,7 @@ def test_only_stg_copy_job_claims_queued_request_and_publishes_after_verificatio
     monkeypatch.setenv("APP_ENV", "stg")
 
     def build(job, config, progress):
-        assert service._execution_lease() == timedelta(hours=2)
+        assert service._execution_lease() == timedelta(hours=4)
         progress("verifying_manifest", "order")
         assert control["value"]["active"] == OLD
         return publication(job)

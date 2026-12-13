@@ -813,7 +813,7 @@ jobs:
             worker_identity="worker-exec-stg@$PROJECT_ID.iam.gserviceaccount.com"
             gcloud run jobs deploy "$copy_job" --project="$PROJECT_ID" --region="$REGION" \
               --image="$IMAGE" --service-account="$worker_identity" --tasks=1 --max-retries=0 \
-              --cpu=2 --memory=8Gi --task-timeout=7200s --command=python \
+              --cpu=2 --memory=8Gi --task-timeout=14400s --command=python \
               --args=-m,src.staging_copy_job --set-env-vars="APP_ENV=stg,$dataset_env"
             gcloud run jobs add-iam-policy-binding "$copy_job" --project="$PROJECT_ID" --region="$REGION" \
               --member="serviceAccount:$worker_identity" --role=roles/run.invoker

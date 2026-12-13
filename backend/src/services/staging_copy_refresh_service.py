@@ -259,7 +259,7 @@ def claim(request_id, delivery_generation):
 
 
 def _execution_lease():
-    return timedelta(hours=2) if job_runtime() else timedelta(minutes=30)
+    return timedelta(hours=4) if job_runtime() else timedelta(minutes=30)
 
 
 @retry_registry_update
