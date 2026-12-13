@@ -22,9 +22,10 @@ ADAPTER_SHA256 = "e465f15f1bab9addd0b6ac3fae520abf232a2eae71c0bd740c5c4ea7a85a62
 PROVENANCE_SHA256 = "34fab691c43a9ecd0c38e045f1000cfb3a56acd953fa09d926a8240c97f4811e"
 MODEL_REPO = "KotaroKinoshita/yomitoku-text-recognizer-parseq-middle-v2"
 MODEL_REVISION = "1bcaac6ff8eb37edd80b20536e497391f234c038"
-ARTIFACT_DIR = (
-    Path(__file__).resolve().parents[2] / "src" / "data/ocr_models/hakodate_empty_sequence_v1"
-)
+ARTIFACT_DIR = Path(__file__).resolve().with_name("adapter")
+if not ARTIFACT_DIR.is_dir():
+    # Native reference tests use the repository copy instead of the export context.
+    ARTIFACT_DIR = (Path(__file__).resolve().parent / "../../src/data/ocr_models/hakodate_empty_sequence_v1").resolve()
 CONTRACT = "hakodate_initial_eos_parseq_v1"
 
 
