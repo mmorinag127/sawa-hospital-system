@@ -45,34 +45,7 @@ resolve_service_url() {
     --format='value(status.url)'
 }
 
-normalize_workflow_v2_json() {
-  jq -S '
-    walk(
-      if type == "object" then
-        (if has("overlay_url") then .overlay_url = "<signed-url>" else . end)
-        | (if has("preview_url") then .preview_url = "<signed-url>" else . end)
-        | (if has("pdf_url") then .pdf_url = "<signed-url>" else . end)
-        | (if has("sheet_review_base_url") then .sheet_review_base_url = "<signed-url>" else . end)
-        | (if has("context_suggestion") and (.context_suggestion | type) == "object" and (.context_suggestion | has("created_at")) then .context_suggestion.created_at = "<timestamp>" else . end)
-      else
-        .
-      end
-    )
-  ' "$1"
-}
-
-compare_workflow_v2_json() {
-  local left="$1"
-  local right="$2"
-  local diff_file
-  diff_file="$(mktemp)"
-  if ! diff -u <(normalize_workflow_v2_json "$left") <(normalize_workflow_v2_json "$right") >"$diff_file"; then
-    cat "$diff_file"
-    rm -f "$diff_file"
-    return 1
-  fi
-  rm -f "$diff_file"
-}
+source "$SCRIPT_DIR/deploy_order_parity.sh"
 
 mint_ci_identity_token() {
   local active_account
@@ -283,7 +256,7 @@ if [[ "${WORKFLOW_V2_DEPLOY_CHECK}" == "1" ]]; then
   echo "[4/9] call worker workflow-v2 APIs"
   WORKER_WORKFLOW_V2_JSON="$(mktemp)"
   HTTP_CODE="$(
-    curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+    fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
       -o "${WORKER_WORKFLOW_V2_JSON}" \
       -w "%{http_code}" \
       "${SERVICE_URL}/orders/${ORDER_ID}/workflow-v2"
@@ -296,7 +269,7 @@ if [[ "${WORKFLOW_V2_DEPLOY_CHECK}" == "1" ]]; then
 
   WORKER_INSPECTION_V2_JSON="$(mktemp)"
   HTTP_CODE="$(
-    curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+    fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
       -o "${WORKER_INSPECTION_V2_JSON}" \
       -w "%{http_code}" \
       "${SERVICE_URL}/orders/${ORDER_ID}/workflow-v2/inspection"
@@ -311,7 +284,7 @@ if [[ "${WORKFLOW_V2_DEPLOY_CHECK}" == "1" ]]; then
     echo "[5/9] verify web proxy workflow-v2 parity"
     WEB_WORKFLOW_V2_JSON="$(mktemp)"
     WEB_CODE="$(
-      curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+      fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
         -o "${WEB_WORKFLOW_V2_JSON}" \
         -w "%{http_code}" \
         "${WEB_URL}/api/orders/${ORDER_ID}/workflow-v2"
@@ -324,7 +297,7 @@ if [[ "${WORKFLOW_V2_DEPLOY_CHECK}" == "1" ]]; then
 
     WEB_INSPECTION_V2_JSON="$(mktemp)"
     WEB_CODE="$(
-      curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+      fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
         -o "${WEB_INSPECTION_V2_JSON}" \
         -w "%{http_code}" \
         "${WEB_URL}/api/orders/${ORDER_ID}/workflow-v2/inspection"
@@ -366,7 +339,7 @@ fi
 echo "[4/9] call worker current-order APIs"
 WORKER_JSON="$(mktemp)"
 HTTP_CODE="$(
-  curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+  fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
     -o "${WORKER_JSON}" \
     -w "%{http_code}" \
     "${SERVICE_URL}/orders/${ORDER_ID}/ocr-sheet"
@@ -379,7 +352,7 @@ fi
 
 WORKER_DRAFT_JSON="$(mktemp)"
 HTTP_CODE="$(
-  curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+  fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
     -o "${WORKER_DRAFT_JSON}" \
     -w "%{http_code}" \
     "${SERVICE_URL}/orders/${ORDER_ID}/draft-sheet"
@@ -392,7 +365,7 @@ fi
 
 WORKER_WORKFLOW_JSON="$(mktemp)"
 HTTP_CODE="$(
-  curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+  fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
     -o "${WORKER_WORKFLOW_JSON}" \
     -w "%{http_code}" \
     "${SERVICE_URL}/orders/${ORDER_ID}/workflow-state"
@@ -423,7 +396,7 @@ if [[ "${CHECK_WEB_PROXY}" == "1" ]]; then
   echo "[7/9] call web proxy current-order APIs"
   WEB_JSON="$(mktemp)"
   WEB_CODE="$(
-    curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+    fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
       -o "${WEB_JSON}" \
       -w "%{http_code}" \
       "${WEB_URL}/api/orders/${ORDER_ID}/ocr-sheet"
@@ -436,7 +409,7 @@ if [[ "${CHECK_WEB_PROXY}" == "1" ]]; then
 
   WEB_DRAFT_JSON="$(mktemp)"
   WEB_CODE="$(
-    curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+    fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
       -o "${WEB_DRAFT_JSON}" \
       -w "%{http_code}" \
       "${WEB_URL}/api/orders/${ORDER_ID}/draft-sheet"
@@ -449,7 +422,7 @@ if [[ "${CHECK_WEB_PROXY}" == "1" ]]; then
 
   WEB_WORKFLOW_JSON="$(mktemp)"
   WEB_CODE="$(
-    curl -sS -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
+    fetch_order_json -H "Authorization: Bearer ${DEPLOY_ID_TOKEN}" \
       -o "${WEB_WORKFLOW_JSON}" \
       -w "%{http_code}" \
       "${WEB_URL}/api/orders/${ORDER_ID}/workflow-state"
