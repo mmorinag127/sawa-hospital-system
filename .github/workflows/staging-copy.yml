@@ -1,6 +1,13 @@
 name: Hospital staging copy
 
 on:
+  # UTC 17:00 = 02:00 JST the next day. Sunday UTC is Monday JST.
+  schedule:
+    - cron: '0 17 * * *'
+    - cron: '0 17 * * 0'
+    # Verify publication at 04:30 JST without holding a runner during the copy.
+    - cron: '30 19 * * *'
+    - cron: '30 19 * * 0'
   workflow_dispatch:
     inputs:
       action:
@@ -17,7 +24,15 @@ env:
 
 jobs:
   copy:
-    if: github.ref == 'refs/heads/develop' && github.actor_id == '78415202'
+    if: >-
+      github.ref == 'refs/heads/develop' && github.actor_id == '78415202' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'schedule' &&
+        ((vars.STG_BUSINESS_SYNC == 'daily' && (github.event.schedule == '0 17 * * *' || github.event.schedule == '30 19 * * *')) ||
+         (vars.STG_BUSINESS_SYNC == 'weekly' && (github.event.schedule == '0 17 * * 0' || github.event.schedule == '30 19 * * 0')))))
+    concurrency:
+      group: hospital-staging-copy-request
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -25,6 +40,7 @@ jobs:
       - name: Call hospital staging copy
         env:
           OPERATION: ${{ inputs.action }}
+          CRON: ${{ github.event.schedule }}
         shell: bash
         run: |
           set -euo pipefail
@@ -34,13 +50,39 @@ jobs:
             --oauth2-bearer "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" | jq -er .value)
           echo "::add-mask::$token"
-          args=()
-          if [[ "$OPERATION" == start ]]; then
-            id=$(printf '%s' "$GITHUB_RUN_ID" | sha256sum | cut -c1-32)
-            args=(-H 'Content-Type: application/json' --data "{\"request_id\":\"$id\"}")
+          call_copy() {
+            curl --fail --silent --show-error --max-time 30 \
+              --oauth2-bearer "$token" "$@" "$endpoint"
+          }
+          status=$(call_copy)
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            case "$CRON" in
+              '0 17 * * *'|'0 17 * * 0') OPERATION=start ;;
+              '30 19 * * *'|'30 19 * * 0') OPERATION=verify ;;
+              *) exit 2 ;;
+            esac
+            request_key="scheduled-$(TZ=Asia/Tokyo date +%F)"
+          else
+            request_key="$GITHUB_RUN_ID"
+          fi
+          id=$(printf '%s' "$request_key" | sha256sum | cut -c1-32)
+          if [[ "$OPERATION" == verify ]]; then
+            jq -e --arg id "$id" '.job.id == $id and .job.phase == "succeeded" and .active_dataset == ("replay-" + $id)' <<<"$status" >/dev/null || {
+              echo "Scheduled snapshot is not the published dataset. Check the staging refresh status." >&2
+              exit 1
+            }
+          elif [[ "$OPERATION" == start ]]; then
+            jq -e '.configured and (.refresh_components | index("order") != null and index("shift") != null)' <<<"$status" >/dev/null
+            previous=$(jq -r '.job.id // ""' <<<"$status")
+            phase=$(jq -r '.job.phase // "none"' <<<"$status")
+            if [[ "$previous" != "$id" && "$phase" != none && "$phase" != succeeded && "$phase" != failed ]]; then
+              echo "A staging copy is already pending ($phase). No second copy was started." >&2
+              exit 1
+            fi
+            status=$(call_copy -H 'Content-Type: application/json' --data "$(jq -nc --arg id "$id" '{request_id:$id}')")
+            jq -e --arg id "$id" '.id == $id and .phase != null and .phase != "failed"' <<<"$status" >/dev/null
+            echo "Request accepted. Check the staging refresh status for publication."
           elif [[ "$OPERATION" != status ]]; then
             exit 2
           fi
-          curl --fail-with-body --silent --show-error --max-time 30 \
-            --oauth2-bearer "$token" "${args[@]}" "$endpoint" |
-            jq '{request_id:(.id // .job.id), phase:(.phase // .job.phase), active_dataset, configured, blocked_reason}'
+          jq '{request_id:(.id // .job.id), phase:(.phase // .job.phase), active_dataset, configured, blocked_reason}' <<<"$status"

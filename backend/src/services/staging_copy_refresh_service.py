@@ -169,6 +169,8 @@ def request_refresh(request_id):
         if job["phase"] == "queued":
             dispatch(job)
         return job
+    if "replay-" + request_id in registry["snapshots"]:
+        raise RefreshError("refresh_snapshot_already_published")
     if job and job["phase"] not in {"succeeded", "failed"}:
         raise RefreshError("refresh_already_running")
     job = {"id": request_id, "dataset": "replay-" + request_id,

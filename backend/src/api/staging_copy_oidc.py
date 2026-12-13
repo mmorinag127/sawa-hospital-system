@@ -51,6 +51,8 @@ def authorize_refresh(request: Request):
         claims = _claims(token)
     except Exception:
         raise HTTPException(401, "Invalid staging copy workflow token") from None
+    if claims.get("event_name") not in ("workflow_dispatch", "schedule"):
+        raise HTTPException(403, "Staging copy workflow identity required")
     if not all(claims.get(key) == value for key, value in {
         "iss": ISSUER,
         "repository_id": "1133557449",
@@ -58,6 +60,5 @@ def authorize_refresh(request: Request):
         "actor_id": "78415202",
         "workflow_ref": WORKFLOW,
         "ref": "refs/heads/develop",
-        "event_name": "workflow_dispatch",
     }.items()) or claims.get("job_workflow_ref", WORKFLOW) != WORKFLOW:
         raise HTTPException(403, "Staging copy workflow identity required")

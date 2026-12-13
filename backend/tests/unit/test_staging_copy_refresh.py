@@ -694,7 +694,15 @@ def test_refresh_api_enforces_operator_dependency_production_guard_and_body_cont
     assert client.post('/staging-datasets/refresh', json={'request_id': RID}).status_code == 404
 
 
-def test_copy_workflow_identity_is_scoped_to_staging_refresh(control, monkeypatch):
+def test_replaying_a_published_request_after_another_job_does_not_queue(control):
+    control["value"]["snapshots"]["replay-" + RID] = control["value"]["snapshots"][OLD]
+    with pytest.raises(service.RefreshError, match="refresh_snapshot_already_published"):
+        service.request_refresh(RID)
+    assert not control["dispatched"] and control["value"]["active"] == OLD
+
+
+@pytest.mark.parametrize("event", ["workflow_dispatch", "schedule"])
+def test_copy_workflow_identity_is_scoped_to_staging_refresh(control, monkeypatch, event):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from google.auth import jwt
@@ -709,7 +717,7 @@ def test_copy_workflow_identity_is_scoped_to_staging_refresh(control, monkeypatc
         'iss': auth.ISSUER, 'repository_id': '1133557449',
         'repository_owner_id': '78415202', 'actor_id': '78415202',
         'workflow_ref': auth.WORKFLOW, 'ref': 'refs/heads/develop',
-        'event_name': 'workflow_dispatch',
+        'event_name': event,
     }
     real_decode = jwt.decode
     monkeypatch.setattr(jwt, 'decode', lambda token, **kw:
