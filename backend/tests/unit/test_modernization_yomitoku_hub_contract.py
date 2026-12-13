@@ -3,6 +3,8 @@
 import ast
 from importlib import metadata
 import inspect
+import subprocess
+import sys
 from pathlib import Path
 import textwrap
 
@@ -44,6 +46,14 @@ def test_installed_versions_match_the_yomitoku_hub_compatibility_contract():
 
 
 def test_real_local_cache_error_is_the_http_error_caught_by_yomitoku_inherited_mixin():
+    # The application suite imports the exported package via PYTHONPATH.
+    # Inspect the original DBNet in the isolated builder interpreter.
+    subprocess.run([sys.executable, "-I", "-c",
+                    "import runpy,sys; runpy.run_path(sys.argv[1])['_check_builder_mixin']()",
+                    str(Path(__file__).resolve())], check=True)
+
+
+def _check_builder_mixin():
     from huggingface_hub import hub_mixin, PyTorchModelHubMixin
     from huggingface_hub.errors import HfHubHTTPError, LocalEntryNotFoundError
     from yomitoku.models.dbnet_plus import DBNet

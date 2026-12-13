@@ -293,6 +293,26 @@ def interrupted_tests(state, source):
     return sorted(started)
 
 
+def extract_ocr_runtime(image, source, evidence):
+    """Test the application against the packaged model, separate from the exporter."""
+    info = json.loads(subprocess.check_output(
+        ["docker", "image", "inspect", image, "--format", "{{json .}}"], text=True))
+    if (info["Config"]["Labels"].get("sawa.git_sha") != source
+            or info["Os"] != "linux" or info["Architecture"] != "amd64"):
+        raise ValueError("OCR test image differs from the fixed checkout")
+    runtime = evidence / "ocr-runtime"
+    runtime.mkdir()
+    container = subprocess.check_output(
+        ["docker", "create", "--platform", "linux/amd64", info["Id"]], text=True).strip()
+    try:
+        subprocess.run(["docker", "cp", container + ":/app/yomitoku", str(runtime)], check=True)
+    finally:
+        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+    if not (runtime / "yomitoku/weights/sha256.json").is_file():
+        raise ValueError("Missing ONNX model manifest")
+    return runtime.resolve()
+
+
 def main():
     reject_hosted_runner()
     if not clean_tree():
@@ -362,6 +382,10 @@ def main():
     runtime = state.parent / (state.name + '-runtime.sqlite')
     env["DB_URI"] = "sqlite:///" + str(runtime)
     env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("backend", "backend/tests/unit", "infra/ci", "scripts", "."))
+    image = env.get("SAWA_LOCAL_TEST_IMAGE_BACKEND")
+    if image and not contracts:
+        runtime = extract_ocr_runtime(image, source, evidence)
+        env["PYTHONPATH"] = str(runtime) + os.pathsep + env["PYTHONPATH"]
     (evidence / "partition.json").write_text(json.dumps({
         "source_sha": source, "dedicated_modules": DEDICATED_MODULES,
         "general_argv": argv, "database_uri": env["DB_URI"],
