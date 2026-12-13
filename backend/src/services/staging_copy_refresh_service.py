@@ -1,6 +1,7 @@
 """Durable staging copy refresh control. Business/Test databases are never a journal."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 import hashlib
 import json
 import os
@@ -133,6 +134,21 @@ def source_configuration():
         raise RefreshError("production_source_configuration_invalid") from None
 
 
+def retry_registry_update(operation):
+    """On a generation conflict re-read and re-evaluate all eligibility checks."""
+    @wraps(operation)
+    def attempt(*args, **kwargs):
+        from google.api_core.exceptions import PreconditionFailed
+        for _ in range(4):
+            try:
+                return operation(*args, **kwargs)
+            except PreconditionFailed:
+                continue
+        raise datasets.DatasetUnavailable("staging_dataset_registry_busy")
+    return attempt
+
+
+@retry_registry_update
 def status():
     _require_staging()
     registry, generation = datasets.read_registry()
@@ -154,6 +170,7 @@ def status():
             "retained_components": [name for name, entry in config["components"].items() if entry.get("mode") == "retain"]}
 
 
+@retry_registry_update
 def request_refresh(request_id, *, scheduled=False):
     _require_staging()
     if not re.fullmatch(r"[0-9a-f]{32}", request_id):
@@ -225,6 +242,7 @@ def dispatch(job, remaining=3):
     dispatch(current, remaining - 1)
 
 
+@retry_registry_update
 def claim(request_id, delivery_generation):
     registry, generation = datasets.read_registry()
     job = registry.get("refresh")
@@ -244,6 +262,7 @@ def _execution_lease():
     return timedelta(hours=2) if job_runtime() else timedelta(minutes=30)
 
 
+@retry_registry_update
 def checkpoint(claimed, phase, component=None, *, error=None, published=None):
     registry, generation = datasets.read_registry()
     job = registry.get("refresh")

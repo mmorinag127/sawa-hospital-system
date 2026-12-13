@@ -1,12 +1,11 @@
 """Reclaim only published weekly copies. Never force-disconnect a database."""
 from contextlib import ExitStack, closing
 import hashlib
-import json
 import re
 import uuid
 from urllib.parse import urlsplit
 
-from google.api_core.exceptions import NotFound, PreconditionFailed
+from google.api_core.exceptions import NotFound
 from psycopg2 import sql
 
 from src import staging_data as datasets
@@ -19,53 +18,34 @@ BUCKETS = {"order": "sawahospitalsystem-stg-raw", "shift": "sawahospitalsystem-s
 INSTANCES = {"order": "orders-stg", "shift": "shift-stg", "school-lunch": "school-lunch-stg"}
 
 
-def change_pin(identity, *, add=None, release=None, retire=False):
-    # One CAS record per dataset serializes new browser selections with retirement.
-    if not AUTO.fullmatch(identity):
-        raise datasets.DatasetUnavailable("not_automatic")
-    blob = refresh._blob("pins/" + identity + ".json")
-    for _ in range(4):
-        try:
-            try:
-                blob.reload()
-                generation = int(blob.generation)
-                value = json.loads(blob.download_as_bytes(if_generation_match=generation))
-            except NotFound:
-                generation, value = 0, {"pins": [], "retired": False}
-            if value["retired"]:
-                if add:
-                    raise datasets.DatasetUnavailable("copy_retired")
-                return True
-            pins = set(value["pins"])
-            if retire and pins:
-                return False
-            if add:
-                pins.add(add)
-            if release:
-                pins.discard(release)
-            blob.upload_from_string(json.dumps({"pins": sorted(pins), "retired": retire}),
-                                    content_type="application/json", if_generation_match=generation)
-            return True
-        except PreconditionFailed:
-            continue
-    raise datasets.DatasetUnavailable("copy_selection_changed")
+@refresh.retry_registry_update
+def update_selection(identity, token, old_token):
+    # Selection and retirement use the same registry generation. Neither can
+    # commit a stale decision after the other one has succeeded.
+    registry, generation = datasets.read_registry()
+    pins = registry.setdefault("selection_pins", {})
+    if token:
+        if not AUTO.fullmatch(identity) or identity not in registry["snapshots"]:
+            raise datasets.DatasetUnavailable("copy_retired")
+        pins[hashlib.sha256(token.encode()).hexdigest()] = identity
+    if old_token:
+        pins.pop(hashlib.sha256(old_token.encode()).hexdigest(), None)
+    refresh.write_registry(registry, generation)
 
 
 def select(request, response, identity):
     old = request.cookies.get(PIN_COOKIE, "")
-    if AUTO.fullmatch(identity):
-        token = uuid.uuid4().hex
-        change_pin(identity, add=hashlib.sha256(token.encode()).hexdigest())
-        response.set_cookie(PIN_COOKIE, identity + "." + token, secure=True, httponly=True, samesite="strict")
-    elif old:
-        response.delete_cookie(PIN_COOKIE, secure=True, httponly=True, samesite="strict")
-    previous, _, token = old.partition(".")
-    if AUTO.fullmatch(previous) and re.fullmatch("[0-9a-f]{32}", token):
-        change_pin(previous, release=hashlib.sha256(token.encode()).hexdigest())
+    token = uuid.uuid4().hex if AUTO.fullmatch(identity) else ""
+    if token or old:
+        update_selection(identity, token, old)
+        if token:
+            response.set_cookie(PIN_COOKIE, token, secure=True, httponly=True, samesite="strict")
+        else:
+            response.delete_cookie(PIN_COOKIE, secure=True, httponly=True, samesite="strict")
 
 
 def candidates(registry, config):
-    protected = {registry["active"]}
+    protected = {registry["active"], *registry.get("selection_pins", {}).values()}
     protected.update(e["snapshot"]["id"] for e in config["components"].values() if e.get("mode") == "retain")
     entries = registry["snapshots"]
     for entry in entries.values():
@@ -124,15 +104,42 @@ def _remove(identity, entry, config, retire):
             client.bucket(bucket).blob(key).delete(if_generation_match=generation)
         except NotFound:
             pass
-    # Keep the control manifest until every dependent object has been reclaimed.
-    for bucket in reversed(list(BUCKETS.values())):
+    return True
+
+
+def _remove_manifests(identity, entry):
+    if not AUTO.fullmatch(identity) or not entry.get("scheduled") or not re.fullmatch("[0-9a-f]{64}", entry["sha256"]):
+        raise refresh.RefreshError("retention_invalid_manifest")
+    from google.cloud import storage
+    client = storage.Client()
+    path = f"stg-replay/{identity}/manifests/{entry['sha256']}.json"
+    for bucket in BUCKETS.values():
         blob = client.bucket(bucket).blob(path)
         try:
             blob.reload()
             blob.delete(if_generation_match=int(blob.generation))
         except NotFound:
             pass
-    return True
+
+
+@refresh.retry_registry_update
+def _record_progress(identity, entry, *, complete=False):
+    registry, generation = datasets.read_registry()
+    if registry["retiring"].get(identity) != entry or identity in registry["snapshots"]:
+        raise refresh.RefreshError("retention_state_changed")
+    if complete:
+        del registry["retiring"][identity]
+    else:
+        registry["retiring"][identity]["objects_removed"] = True
+    refresh.write_registry(registry, generation)
+
+
+@refresh.retry_registry_update
+def _finish(published):
+    current, generation = datasets.read_registry()
+    if current["refresh"]["dataset"] == published:
+        current["refresh"]["retention_complete"] = True
+        refresh.write_registry(current, generation)
 
 
 def cleanup(config, published):
@@ -144,6 +151,7 @@ def cleanup(config, published):
     work = dict(registry.get("retiring", {}))
     work.update({key: registry["snapshots"][key] for key in candidates(registry, config)})
     for identity, entry in work.items():
+        @refresh.retry_registry_update
         def retire(identity=identity, entry=entry):
             current, generation = datasets.read_registry()
             if (current["active"] != published or identity == published
@@ -151,19 +159,18 @@ def cleanup(config, published):
                 return False
             if current.get("retiring", {}).get(identity) == entry:
                 return identity not in current["snapshots"]
-            if (identity not in candidates(current, config) or current["snapshots"][identity] != entry
-                    or not change_pin(identity, retire=True)):
+            if (identity not in candidates(current, config) or current["snapshots"][identity] != entry):
                 return False
             current.setdefault("retiring", {})[identity] = current["snapshots"].pop(identity)
             refresh.write_registry(current, generation)
             return True
 
-        if _remove(identity, entry, config, retire):
-            current, generation = datasets.read_registry()
-            if current["retiring"].get(identity) == entry:
-                del current["retiring"][identity]
-                refresh.write_registry(current, generation)
-    current, generation = datasets.read_registry()
-    if current["refresh"]["dataset"] == published:
-        current["refresh"]["retention_complete"] = True
-        refresh.write_registry(current, generation)
+        if not entry.get("objects_removed"):
+            if not _remove(identity, entry, config, retire):
+                continue
+            _record_progress(identity, entry)
+            entry = {**entry, "objects_removed": True}
+        if retire(identity, entry):
+            _remove_manifests(identity, entry)
+            _record_progress(identity, entry, complete=True)
+    _finish(published)

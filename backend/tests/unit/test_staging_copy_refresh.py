@@ -1049,7 +1049,8 @@ def test_retention_excludes_manual_dependencies_and_latest_three(control, monkey
     with pytest.raises(service.RefreshError, match="requires_success"):
         retention.cleanup(config, ids[-1])
     registry["refresh"]["phase"] = "succeeded"
-    monkeypatch.setattr(retention, "change_pin", lambda key, **kw: key != ids[2])
+    retention.update_selection(ids[2], "first", "")
+    monkeypatch.setattr(retention, "_remove_manifests", lambda *args: None)
     removed = []
     def remove(key, entry, settings, retire):
         if not retire():
@@ -1064,32 +1065,56 @@ def test_retention_excludes_manual_dependencies_and_latest_three(control, monkey
     assert control["value"]["refresh"]["retention_complete"]
 
 
-def test_retention_pins_protect_each_browser_and_fence_new_selection(monkeypatch):
+def test_retention_pins_protect_each_browser_and_fence_new_selection(control):
     from src.services import staging_copy_retention as retention
-    from google.api_core.exceptions import NotFound
-    class Blob:
-        generation = 0
-        def reload(self):
-            if not self.generation:
-                raise NotFound("empty")
-        def download_as_bytes(self, if_generation_match):
-            assert if_generation_match == self.generation
-            return self.payload
-        def upload_from_string(self, payload, content_type, if_generation_match):
-            assert if_generation_match == self.generation
-            self.generation += 1
-            self.payload = payload.encode()
-    blob = Blob()
-    monkeypatch.setattr(service, "_blob", lambda name: blob)
     key = "replay-auto-" + RID
-    retention.change_pin(key, add="first")
-    retention.change_pin(key, add="second")
-    retention.change_pin(key, release="first")
-    assert not retention.change_pin(key, retire=True)
-    retention.change_pin(key, release="second")
-    assert retention.change_pin(key, retire=True)
+    control["value"]["snapshots"][key] = dict(control["value"]["snapshots"][OLD],
+        uri=f"gs://fixture-stg-raw/stg-replay/{key}/manifest.json")
+    retention.update_selection(key, "first", "")
+    retention.update_selection(key, "second", "")
+    retention.update_selection("test", "", "first")
+    assert list(control["value"]["selection_pins"].values()) == [key]
+    retention.update_selection("test", "", "second")
+    assert control["value"]["selection_pins"] == {}
+    del control["value"]["snapshots"][key]
     with pytest.raises(data.DatasetUnavailable, match="retired"):
-        retention.change_pin(key, add="late")
+        retention.update_selection(key, "late", "")
+
+
+@pytest.mark.parametrize("winner", ["selection", "unrelated", "always_busy"])
+def test_retirement_conflict_never_leaves_a_listed_but_unselectable_copy(control, monkeypatch, winner):
+    from src.services import staging_copy_retention as retention
+    monkeypatch.setattr(service, "job_runtime", lambda: True)
+    ids = ["replay-auto-" + str(i)*32 for i in range(1, 5)]
+    registry = control["value"]
+    for i, key in enumerate(ids):
+        registry["snapshots"][key] = dict(scheduled=True, snapshot_at=str(i), sha256=DIGEST,
+            uri=f"gs://fixture-stg-raw/stg-replay/{key}/manifest.json")
+    registry.update(active=ids[-1], refresh={"phase": "succeeded", "dataset": ids[-1]})
+    write = service.write_registry
+    removed = []
+    def race(value, generation):
+        if ids[0] not in value["snapshots"] and (control["generation"] == 1 or winner == "always_busy"):
+            if winner == "selection":
+                retention.update_selection(ids[0], "racing-user", "")
+            else:
+                control["generation"] += 1
+        write(value, generation)
+    monkeypatch.setattr(service, "write_registry", race)
+    monkeypatch.setattr(retention, "_remove", lambda key, entry, config, retire: retire())
+    monkeypatch.setattr(retention, "_remove_manifests", lambda key, entry: removed.append(key))
+    if winner == "always_busy":
+        with pytest.raises(data.DatasetUnavailable, match="registry_busy"):
+            retention.cleanup({"components": {}}, ids[-1])
+    else:
+        retention.cleanup({"components": {}}, ids[-1])
+    if winner == "unrelated":
+        assert removed == [ids[0]] and ids[0] not in control["value"]["snapshots"]
+        with pytest.raises(data.DatasetUnavailable):
+            retention.update_selection(ids[0], "late", "")
+    else:
+        assert not removed and ids[0] in control["value"]["snapshots"]
+        retention.update_selection(ids[0], "still-available", "")
 
 
 def test_retention_exact_resources_busy_and_wrong_targets(monkeypatch):
@@ -1129,6 +1154,7 @@ def test_retention_exact_resources_busy_and_wrong_targets(monkeypatch):
     manifest["components"]["shift"]["database"] = database
     assert not retire.called and not blob.delete.called
     assert retention._remove(key, entry, config, retire)
+    retention._remove_manifests(key, entry)
     assert retire.call_count == 1
     drops = [str(call.args[0]) for call in cursor.execute.call_args_list if 'DROP DATABASE' in str(call.args[0])]
     assert len(drops) == 3 and all(database in d and 'FORCE' not in d for d in drops)
