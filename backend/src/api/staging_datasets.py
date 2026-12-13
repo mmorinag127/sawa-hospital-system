@@ -55,7 +55,7 @@ def choices(request: Request, response: Response, include_refresh: bool = False)
 
 
 @router.put("/staging-datasets", dependencies=operator)
-def select_dataset(body: Selection, response: Response):
+def select_dataset(body: Selection, response: Response, request: Request):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")
     try:
@@ -63,6 +63,8 @@ def select_dataset(body: Selection, response: Response):
             with db.get_engine().connect() as connection:
                 from sqlalchemy import text
                 connection.execute(text("SELECT 1"))
+        from src.services.staging_copy_retention import select
+        select(request, response, body.dataset)
     except datasets.DatasetUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
     response.set_cookie(datasets.COOKIE, body.dataset, path="/", secure=True,
@@ -89,12 +91,12 @@ def refresh_status(response: Response):
 
 
 @router.post("/staging-datasets/refresh", status_code=202, dependencies=refresh_operator)
-def start_refresh(body: RefreshRequest, response: Response):
+def start_refresh(body: RefreshRequest, response: Response, request: Request):
     if not datasets.staging_runtime():
         raise HTTPException(404, "Not found")
     from src.services import staging_copy_refresh_service as refresh
     response.headers["Cache-Control"] = "no-store"
     try:
-        return refresh.request_refresh(body.request_id)
+        return refresh.request_refresh(body.request_id, scheduled=getattr(request.state, "scheduled_copy", False))
     except (refresh.RefreshError, datasets.DatasetUnavailable) as exc:
         raise HTTPException(409, str(exc)) from None

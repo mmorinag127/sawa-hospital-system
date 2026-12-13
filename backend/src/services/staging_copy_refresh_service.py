@@ -154,14 +154,19 @@ def status():
             "retained_components": [name for name, entry in config["components"].items() if entry.get("mode") == "retain"]}
 
 
-def request_refresh(request_id):
+def request_refresh(request_id, *, scheduled=False):
     _require_staging()
     if not re.fullmatch(r"[0-9a-f]{32}", request_id):
         raise RefreshError("refresh_request_id_invalid")
-    _, source_digest = source_configuration()
+    config, source_digest = source_configuration()
+    if scheduled and any(c.get("mode") == "retain" for c in config["components"].values()):
+        raise RefreshError("scheduled_copy_requires_all_components")
+    identity = ("replay-auto-" if scheduled else "replay-") + request_id
     registry, generation = datasets.read_registry()
     job = registry.get("refresh")
     if job and job["id"] == request_id:
+        if job["dataset"] != identity:
+            raise RefreshError("refresh_request_origin_mismatch")
         if job["source_configuration_sha256"] != source_digest and job["phase"] == "queued":
             job.update(phase="failed", error="refresh_source_configuration_changed", updated_at=now().isoformat())
             write_registry(registry, generation)
@@ -169,11 +174,11 @@ def request_refresh(request_id):
         if job["phase"] == "queued":
             dispatch(job)
         return job
-    if "replay-" + request_id in registry["snapshots"]:
+    if identity in registry["snapshots"] or identity in registry.get("retiring", {}):
         raise RefreshError("refresh_snapshot_already_published")
     if job and job["phase"] not in {"succeeded", "failed"}:
         raise RefreshError("refresh_already_running")
-    job = {"id": request_id, "dataset": "replay-" + request_id,
+    job = {"id": request_id, "dataset": identity, "scheduled": scheduled,
            "phase": "queued", "component": None, "created_at": now().isoformat(),
            "updated_at": now().isoformat(), "source_configuration_sha256": source_digest,
            "error": None, "attempt": None, "lease_until": None, "delivery_generation": 1}
@@ -254,6 +259,11 @@ def checkpoint(claimed, phase, component=None, *, error=None, published=None):
         if claimed["dataset"] in registry["snapshots"]:
             raise RefreshError("refresh_snapshot_already_published")
         registry["snapshots"][published["id"]] = {key: published[key] for key in ("uri", "sha256", "snapshot_at")}
+        entry = registry["snapshots"][published["id"]]
+        if job.get("scheduled"):
+            entry["scheduled"] = True
+        if published.get("dependencies"):
+            entry["dependencies"] = published["dependencies"]
         registry["active"] = published["id"]
         job["completed_at"] = now().isoformat()
         job["missing_at_source"] = published.get("missing_at_source", {})
@@ -280,6 +290,9 @@ def execute(request_id, delivery_generation):
         code = str(exc) if isinstance(exc, RefreshError) else "refresh_failed:" + type(exc).__name__
         checkpoint(job, "failed", error=code)
         return {"terminal": True, "succeeded": False}
+    if job.get("scheduled"):
+        from src.services.staging_copy_retention import cleanup
+        cleanup(config, job["dataset"])
     return {"terminal": True, "succeeded": True, "dataset": job["dataset"]}
 
 

@@ -913,4 +913,5 @@ def build_snapshot(job, config, progress):
             published[destination] = {"uri": uri, "sha256": digest, "snapshot_at": value["snapshot_at"]}
         # Registry activation follows verification of every complete, immutable replica.
         return {"id": job["dataset"], **published[control.netloc],
+                "dependencies": sorted({ref["id"] for ref in value.get("retained_components", {}).values()}),
                 "missing_at_source": {name: len(component["missing_at_source"]) for name, component in value["components"].items() if name not in value.get("retained_components", {})}}

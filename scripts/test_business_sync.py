@@ -25,7 +25,7 @@ class BusinessSyncTest(unittest.TestCase):
               else
                 expected=$(printf 'scheduled-%s' "$(TZ=Asia/Tokyo date +%F)" | sha256sum | cut -c1-32)
                 jq -nc --arg id "$expected" --arg phase "$PHASE" --argjson active "$ACTIVE" --argjson configured "$CONFIGURED" \
-                  '{configured:$configured,refresh_components:["order","shift"],job:{id:$id,phase:$phase},active_dataset:(if $active then "replay-"+$id else "previous" end)}'
+                  '{configured:$configured,refresh_components:["order","shift"],job:{id:$id,phase:$phase,retention_complete:true},active_dataset:(if $active then "replay-auto-"+$id else "previous" end)}'
               fi
             }
             """

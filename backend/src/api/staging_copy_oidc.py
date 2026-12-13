@@ -62,3 +62,4 @@ def authorize_refresh(request: Request):
         "ref": "refs/heads/develop",
     }.items()) or claims.get("job_workflow_ref", WORKFLOW) != WORKFLOW:
         raise HTTPException(403, "Staging copy workflow identity required")
+    request.state.scheduled_copy = claims["event_name"] == "schedule"

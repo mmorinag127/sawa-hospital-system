@@ -727,6 +727,7 @@ def test_copy_workflow_identity_is_scoped_to_staging_refresh(control, monkeypatc
     path = '/staging-datasets/refresh'
     assert client.get(path, headers=headers).status_code == 200
     assert client.post(path, headers=headers, json={'request_id': RID}).status_code == 202
+    assert control["dispatched"][-1]["scheduled"] is (event == "schedule")
     assert client.put('/staging-datasets', headers=headers, json={'dataset': 'test'}).status_code in (401, 403)
     assert client.get('/system/staging-dataset-ready', headers=headers).status_code in (401, 403)
     for key in ('repository_id', 'actor_id', 'workflow_ref', 'ref', 'event_name'):
@@ -1017,3 +1018,118 @@ def test_authored_template_variable_uses_only_explicit_production_bucket(storage
         blocked.copy(reference)
     with pytest.raises(service.RefreshError, match='environment_unresolved'):
         copier.copy('gs://${DB_PASSWORD}/template.xlsx')
+
+
+def test_scheduled_copy_requires_live_sources_and_distinct_identity(control, monkeypatch):
+    monkeypatch.setattr(service, "source_configuration", lambda: (
+        {"components": {"school-lunch": {"mode": "retain"}}}, DIGEST))
+    with pytest.raises(service.RefreshError, match="requires_all_components"):
+        service.request_refresh(RID, scheduled=True)
+    assert not control["dispatched"]
+    monkeypatch.setattr(service, "source_configuration", lambda: ({"components": {}}, DIGEST))
+    job = service.request_refresh(RID, scheduled=True)
+    assert job["scheduled"] and job["dataset"] == "replay-auto-" + RID
+    with pytest.raises(service.RefreshError, match="origin_mismatch"):
+        service.request_refresh(RID)
+
+
+def test_retention_excludes_manual_dependencies_and_latest_three(control, monkeypatch):
+    from src.services import staging_copy_retention as retention
+    monkeypatch.setattr(service, "job_runtime", lambda: True)
+    registry = control["value"]
+    ids = ["replay-auto-" + str(i) * 32 for i in range(1, 7)]
+    for i, key in enumerate(ids):
+        registry["snapshots"][key] = {
+            "scheduled": True, "snapshot_at": f"2026-11-0{i+1}T00:00:00Z",
+            "uri": f"gs://fixture-stg-raw/stg-replay/{key}/manifest.json", "sha256": DIGEST}
+    registry["snapshots"][OLD]["dependencies"] = [ids[1]]
+    registry.update(active=ids[-1], refresh={"phase": "failed", "dataset": ids[-1]})
+    config = {"components": {}}
+    assert retention.candidates(registry, config) == [ids[2], ids[0]]
+    with pytest.raises(service.RefreshError, match="requires_success"):
+        retention.cleanup(config, ids[-1])
+    registry["refresh"]["phase"] = "succeeded"
+    monkeypatch.setattr(retention, "change_pin", lambda key, **kw: key != ids[2])
+    removed = []
+    def remove(key, entry, settings, retire):
+        if not retire():
+            return False
+        assert key not in control["value"]["snapshots"]
+        removed.append(key)
+        return True
+    monkeypatch.setattr(retention, "_remove", remove)
+    retention.cleanup(config, ids[-1])
+    assert removed == [ids[0]]
+    assert set(control["value"]["snapshots"]) == {OLD, *ids[1:]}
+    assert control["value"]["refresh"]["retention_complete"]
+
+
+def test_retention_pins_protect_each_browser_and_fence_new_selection(monkeypatch):
+    from src.services import staging_copy_retention as retention
+    from google.api_core.exceptions import NotFound
+    class Blob:
+        generation = 0
+        def reload(self):
+            if not self.generation:
+                raise NotFound("empty")
+        def download_as_bytes(self, if_generation_match):
+            assert if_generation_match == self.generation
+            return self.payload
+        def upload_from_string(self, payload, content_type, if_generation_match):
+            assert if_generation_match == self.generation
+            self.generation += 1
+            self.payload = payload.encode()
+    blob = Blob()
+    monkeypatch.setattr(service, "_blob", lambda name: blob)
+    key = "replay-auto-" + RID
+    retention.change_pin(key, add="first")
+    retention.change_pin(key, add="second")
+    retention.change_pin(key, release="first")
+    assert not retention.change_pin(key, retire=True)
+    retention.change_pin(key, release="second")
+    assert retention.change_pin(key, retire=True)
+    with pytest.raises(data.DatasetUnavailable, match="retired"):
+        retention.change_pin(key, add="late")
+
+
+def test_retention_exact_resources_busy_and_wrong_targets(monkeypatch):
+    from unittest.mock import MagicMock
+    from google.cloud import storage as gcs
+    from src.services import staging_copy_retention as retention
+    key = "replay-auto-" + RID
+    path = f"stg-replay/{key}/manifests/{DIGEST}.json"
+    entry = dict(uri=f"gs://{retention.BUCKETS['order']}/{path}", sha256=DIGEST, scheduled=True)
+    config = {"components": {}}
+    manifest = {"id": key, "components": {}}
+    database = "sawa_replay_" + RID[:24] + "_1234abcd"
+    for name, bucket in retention.BUCKETS.items():
+        config["components"][name] = dict(destination_service=name, destination_bucket=bucket)
+        ref = f"gs://{bucket}/stg-replay/{key}/{RID}/{name}/objects/{DIGEST}"
+        manifest["components"][name] = dict(database=database, objects={ref: dict(uri=ref, generation="23")})
+    monkeypatch.setattr(service, "job_runtime", lambda: True)
+    monkeypatch.setattr(data, "_read_manifest", lambda *args: manifest)
+    monkeypatch.setattr(engine, "runtime_source", lambda name: (name, {}, None))
+    monkeypatch.setattr(engine, "_database", lambda name, env: {
+        "instance": "sawahospitalsystem:asia-northeast2:" + retention.INSTANCES[name]})
+    monkeypatch.setattr(engine, "_proxy", lambda db: nullcontext(123))
+    conn = MagicMock()
+    cursor = conn.cursor.return_value.__enter__.return_value
+    monkeypatch.setattr(engine, "_connect", lambda *args, **kwargs: conn)
+    client = MagicMock()
+    monkeypatch.setattr(gcs, "Client", lambda: client)
+    blob = client.bucket.return_value.blob.return_value
+    blob.generation = 71
+    retire = MagicMock(return_value=True)
+    cursor.fetchone.return_value = (1,)
+    assert not retention._remove(key, entry, config, retire)
+    cursor.fetchone.return_value = None
+    manifest["components"]["shift"]["database"] = "test"
+    with pytest.raises(service.RefreshError, match="database_mismatch"):
+        retention._remove(key, entry, config, retire)
+    manifest["components"]["shift"]["database"] = database
+    assert not retire.called and not blob.delete.called
+    assert retention._remove(key, entry, config, retire)
+    assert retire.call_count == 1
+    drops = [str(call.args[0]) for call in cursor.execute.call_args_list if 'DROP DATABASE' in str(call.args[0])]
+    assert len(drops) == 3 and all(database in d and 'FORCE' not in d for d in drops)
+    assert [c.kwargs["if_generation_match"] for c in blob.delete.call_args_list] == [23]*3 + [71]*3
