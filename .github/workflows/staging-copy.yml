@@ -3,10 +3,8 @@ name: Hospital staging copy
 on:
   # UTC 17:00 = 02:00 JST the next day. Sunday UTC is Monday JST.
   schedule:
-    - cron: '0 17 * * *'
     - cron: '0 17 * * 0'
     # Verify publication at 04:30 JST without holding a runner during the copy.
-    - cron: '30 19 * * *'
     - cron: '30 19 * * 0'
   workflow_dispatch:
     inputs:
@@ -27,9 +25,8 @@ jobs:
     if: >-
       github.ref == 'refs/heads/develop' && github.actor_id == '78415202' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'schedule' &&
-        ((vars.STG_BUSINESS_SYNC == 'daily' && (github.event.schedule == '0 17 * * *' || github.event.schedule == '30 19 * * *')) ||
-         (vars.STG_BUSINESS_SYNC == 'weekly' && (github.event.schedule == '0 17 * * 0' || github.event.schedule == '30 19 * * 0')))))
+       (github.event_name == 'schedule' && vars.STG_BUSINESS_SYNC == 'weekly' &&
+        (github.event.schedule == '0 17 * * 0' || github.event.schedule == '30 19 * * 0')))
     concurrency:
       group: hospital-staging-copy-request
       cancel-in-progress: false
@@ -57,8 +54,8 @@ jobs:
           status=$(call_copy)
           if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             case "$CRON" in
-              '0 17 * * *'|'0 17 * * 0') OPERATION=start ;;
-              '30 19 * * *'|'30 19 * * 0') OPERATION=verify ;;
+              '0 17 * * 0') OPERATION=start ;;
+              '30 19 * * 0') OPERATION=verify ;;
               *) exit 2 ;;
             esac
             request_key="scheduled-$(TZ=Asia/Tokyo date +%F)"
