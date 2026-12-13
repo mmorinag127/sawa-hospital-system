@@ -81,9 +81,9 @@ test("both hospital prefixes forward the original query and no service token rea
     require: name => name === "axios" ? axios : name.endsWith("workerIdentity") ? identity :
       name.endsWith("portalProxySession") ? session : name.endsWith("requestId") ? {requestId:()=>"request"} : require(name),
   });
-  async function send(prefix) {
+  async function send(prefix, encoding) {
     const req = Object.assign(new EventEmitter(), {url:prefix+"/orders/a%20b?x=a?b&x=2", method:"HEAD", cookies:{},
-      headers:{authorization:"Bearer operator", "x-serverless-authorization":"unexpected"}});
+      headers:{...(encoding ? {"accept-encoding":encoding} : {}),authorization:"Bearer operator", "x-serverless-authorization":"unexpected"}});
     const res = Object.assign(new EventEmitter(), {headers:{}, setHeader(k,v){this.headers[k]=v;},
       status(code){this.code=code;return this;},json(body){this.body=body;},end(){}});
     await handler(req,res);
@@ -97,9 +97,12 @@ test("both hospital prefixes forward the original query and no service token rea
     assert.equal(call.url,worker+"/orders/a%20b?x=a?b&x=2");
     assert.equal(call.headers.authorization,"Bearer operator");
     assert.equal(call.headers["x-serverless-authorization"],"Bearer private");
+    assert.equal(call.headers["accept-encoding"],"identity");
     assert.equal(call.maxRedirects,0);
+    await send(prefix,"gzip, br");
+    assert.equal(seen.at(-1).headers["accept-encoding"],"gzip, br");
   }
   unavailable = true;
   assert.equal((await send("/api/hospital")).code,503);
-  assert.equal(seen.length,2);
+  assert.equal(seen.length,4);
 });

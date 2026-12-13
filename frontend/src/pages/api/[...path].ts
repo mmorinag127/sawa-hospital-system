@@ -110,6 +110,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
     }
     const headers = Object.fromEntries(forwarded.entries());
+    // Axios advertises compression by default, but this proxy forwards raw bytes.
+    headers["accept-encoding"] ||= "identity";
     headers["x-request-id"] = identifier;
     const data = req.method && ["GET", "HEAD"].includes(req.method) ? undefined : req.pipe(limitStream(PROXY_MAX_BODY_BYTES));
 
