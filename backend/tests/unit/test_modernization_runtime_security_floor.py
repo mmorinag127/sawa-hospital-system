@@ -128,11 +128,11 @@ def test_actual_installed_distribution_meets_fixed_security_range(name):
     (BACKEND / "requirements.txt", {
         "fastapi": "0.136.1", "pillow": "13.0.0", "pymupdf": "1.24.14",
         "pdfplumber": "0.11.9", "pdfminer-six": "20251230", "pypdfium2": "5.5.0",
-        "yomitoku": "0.9.5", "huggingface-hub": "0.36.2",
+        "onnxruntime": "1.32.0",
     }),
     (ROOT / "ocr_pipeline" / "requirements.txt", {
         "pillow": "13.0.0", "opencv-python-headless": "4.10.0.84", "pypdfium2": "4.30.0",
-        "yomitoku": "0.9.5", "huggingface-hub": "0.36.2",
+        "onnxruntime": "1.32.0",
     }),
     (ROOT / "agent_runtime/native/school-lunch/backend/requirements.txt", {"pillow": "13.0.0"}),
     (ROOT / "agent_runtime/native/school-lunch/worker/requirements.txt", {"pillow": "13.0.0"}),
@@ -146,8 +146,8 @@ def test_explicit_image_and_ocr_source_pins_remain_unchanged(path, baseline):
 
 
 @pytest.mark.parametrize("path", [
-    BACKEND / "requirements.txt", BACKEND / "constraints-yomitoku-cpu.txt",
-    ROOT / "ocr_pipeline" / "requirements.txt", ROOT / "ocr_pipeline" / "constraints-yomitoku-cpu.txt",
+    BACKEND / "scripts/onnx_ocr/build-requirements.txt",
+    ROOT / "ocr_pipeline/scripts/onnx_ocr/build-requirements.txt",
     ROOT / "agent_runtime/native/school-lunch/worker/requirements.txt",
 ])
 @pytest.mark.parametrize("system,machine,suffix", [("Linux", "x86_64", "+cpu"), ("Darwin", "arm64", "")])

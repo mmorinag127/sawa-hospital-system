@@ -9,7 +9,7 @@ from numbers import Real
 from typing import Any
 
 import numpy as np
-import torch
+
 
 from src.services.recognizer_diagnostics import diagnosed, phase
 
@@ -19,11 +19,20 @@ def _validate_point_identity(points: Any, expected_points: Any) -> None:
         actual = np.asarray(points)
         expected = np.asarray(expected_points)
         valid = (
-            (np.issubdtype(actual.dtype, np.integer) or np.issubdtype(actual.dtype, np.floating))
-            and (np.issubdtype(expected.dtype, np.integer) or np.issubdtype(expected.dtype, np.floating))
+            (
+                np.issubdtype(actual.dtype, np.integer)
+                or np.issubdtype(actual.dtype, np.floating)
+            )
+            and (
+                np.issubdtype(expected.dtype, np.integer)
+                or np.issubdtype(expected.dtype, np.floating)
+            )
             and np.isfinite(actual).all()
             and np.isfinite(expected).all()
-            and (actual.shape == (0,) or (actual.ndim == 3 and actual.shape[1:] == (4, 2)))
+            and (
+                actual.shape == (0,)
+                or (actual.ndim == 3 and actual.shape[1:] == (4, 2))
+            )
             and np.array_equal(actual, expected)
         )
     except (TypeError, ValueError):
@@ -46,7 +55,10 @@ def validate_recognizer_result(result: Any, *, expected_points: Any) -> None:
         ):
             raise ValueError(f"recognizer_result_cardinality_invalid: {key}")
     for text, score, direction, candidates in zip(
-        result["contents"], result["scores"], result["directions"], result["candidates"],
+        result["contents"],
+        result["scores"],
+        result["directions"],
+        result["candidates"],
     ):
         if (
             not isinstance(text, str)
@@ -99,12 +111,20 @@ class YomitokuTextRecognizerTopKWrapper:
         self.max_decode_steps = max(1, int(max_decode_steps))
 
     @diagnosed("recognize")
-    def recognize(self, image_bgr: np.ndarray, *, points: list[list[list[int]]] | None) -> dict[str, Any]:
+    def recognize(
+        self, image_bgr: np.ndarray, *, points: list[list[list[int]]] | None
+    ) -> dict[str, Any]:
         requested_points = deepcopy(points)
         if requested_points is not None:
             _validate_point_identity(points, requested_points)
             if len(requested_points) == 0:
-                return {"contents": [], "scores": [], "directions": [], "candidates": [], "points": []}
+                return {
+                    "contents": [],
+                    "scores": [],
+                    "directions": [],
+                    "candidates": [],
+                    "points": [],
+                }
         with phase("preprocess"):
             preprocess_result = self.recognizer.preprocess(image_bgr, points)
         if not isinstance(preprocess_result, tuple):
@@ -114,8 +134,12 @@ class YomitokuTextRecognizerTopKWrapper:
         elif len(preprocess_result) == 2:
             dataloader, points = preprocess_result
         else:
-            raise ValueError(f"TextRecognizer.preprocess returned {len(preprocess_result)} values")
-        _validate_point_identity(points, points if requested_points is None else requested_points)
+            raise ValueError(
+                f"TextRecognizer.preprocess returned {len(preprocess_result)} values"
+            )
+        _validate_point_identity(
+            points, points if requested_points is None else requested_points
+        )
         contents: list[str] = []
         scores: list[float] = []
         directions: list[str] = []
@@ -136,7 +160,7 @@ class YomitokuTextRecognizerTopKWrapper:
             batch_contents, batch_scores, batch_directions = postprocessed
             batch_candidates = []
             with phase("candidates"):
-                for row in probs.detach().cpu():
+                for row in probs:
                     batch_candidates.append(
                         [
                             candidate.__dict__
@@ -144,8 +168,13 @@ class YomitokuTextRecognizerTopKWrapper:
                         ]
                     )
             validate_recognizer_result(
-                {"contents": batch_contents, "scores": batch_scores, "directions": batch_directions,
-                 "candidates": batch_candidates, "points": batch_points},
+                {
+                    "contents": batch_contents,
+                    "scores": batch_scores,
+                    "directions": batch_directions,
+                    "candidates": batch_candidates,
+                    "points": batch_points,
+                },
                 expected_points=batch_points,
             )
             contents.extend(batch_contents)
@@ -162,29 +191,35 @@ class YomitokuTextRecognizerTopKWrapper:
             "candidates": candidates,
             "points": points,
         }
-        validate_recognizer_result(result, expected_points=points if requested_points is None else requested_points)
+        validate_recognizer_result(
+            result,
+            expected_points=points if requested_points is None else requested_points,
+        )
         return result
 
-    def _run_inference(self, data: Any) -> torch.Tensor:
-        run_inference = getattr(self.recognizer, "_run_inference", None)
-        if callable(run_inference):
-            return run_inference(data)
-        if bool(getattr(self.recognizer, "infer_onnx", False)):
-            sess = getattr(self.recognizer, "sess", None)
-            if sess is None:
-                raise AttributeError("TextRecognizer infer_onnx=True but sess is missing")
-            array = data.numpy() if hasattr(data, "numpy") else np.asarray(data)
-            results = sess.run(["output"], {"input": array})
-            return torch.tensor(results[0])
-        model = getattr(self.recognizer, "model", None)
-        if model is None:
-            raise AttributeError("TextRecognizer has neither _run_inference nor model")
-        device = getattr(self.recognizer, "device", "cpu")
-        with torch.inference_mode():
-            model_input = data.to(device) if hasattr(data, "to") else data
-            return model(model_input).softmax(-1)
+    def _run_inference(self, data: np.ndarray) -> np.ndarray:
+        # Deduplicate only inside this batch and only after all crop transforms.
+        # Bytes are compared in full even when Python hash values collide.
+        if data.ndim != 4 or data.dtype != np.float32 or not len(data):
+            raise ValueError("recognizer_input_batch_invalid")
+        seen: dict[bytes, int] = {}
+        unique = []
+        inverse = []
+        for i, image in enumerate(data):
+            key = image.tobytes()
+            if key not in seen:
+                seen[key] = len(unique)
+                unique.append(i)
+            inverse.append(seen[key])
+        batch = data if len(unique) == len(data) else data[unique]
+        probs = self.recognizer.sess.run(["output"], {"input": batch})[0]
+        if len(probs) != len(batch):
+            raise ValueError("recognizer_result_batch_cardinality_invalid")
+        return probs if len(unique) == len(data) else probs[inverse]
 
-    def _sequence_candidates(self, token_dists: torch.Tensor) -> list[TextRecognizerCandidate]:
+    def _sequence_candidates(
+        self, token_dists: np.ndarray
+    ) -> list[TextRecognizerCandidate]:
         tokenizer = self.recognizer.tokenizer
         greedy_ids = token_dists.argmax(-1).tolist()
         max_steps = min(len(greedy_ids), self.max_decode_steps)
@@ -193,15 +228,18 @@ class YomitokuTextRecognizerTopKWrapper:
         max_steps = max(1, max_steps)
 
         top_k = min(self.token_top_k, int(token_dists.shape[-1]))
-        top_probs, top_ids = torch.topk(token_dists[:max_steps], k=top_k, dim=-1)
-        top_probs_np = top_probs.numpy()
-        top_ids_np = top_ids.numpy()
+        top_ids_np = np.argsort(-token_dists[:max_steps], axis=-1, kind="stable")[
+            :, :top_k
+        ]
+        top_probs_np = np.take_along_axis(token_dists[:max_steps], top_ids_np, axis=-1)
 
         seen_indexes: set[tuple[int, ...]] = set()
         seen_texts: set[str] = set()
         heap: list[tuple[float, tuple[int, ...]]] = []
         start = tuple(0 for _ in range(max_steps))
-        heapq.heappush(heap, (-self._combo_log_score(top_probs_np, top_ids_np, start), start))
+        heapq.heappush(
+            heap, (-self._combo_log_score(top_probs_np, top_ids_np, start), start)
+        )
         seen_indexes.add(start)
 
         results: list[TextRecognizerCandidate] = []
@@ -223,10 +261,18 @@ class YomitokuTextRecognizerTopKWrapper:
                 if next_tuple in seen_indexes:
                     continue
                 seen_indexes.add(next_tuple)
-                heapq.heappush(heap, (-self._combo_log_score(top_probs_np, top_ids_np, next_tuple), next_tuple))
+                heapq.heappush(
+                    heap,
+                    (
+                        -self._combo_log_score(top_probs_np, top_ids_np, next_tuple),
+                        next_tuple,
+                    ),
+                )
         return results
 
-    def _combo_log_score(self, top_probs: np.ndarray, top_ids: np.ndarray, indexes: tuple[int, ...]) -> float:
+    def _combo_log_score(
+        self, top_probs: np.ndarray, top_ids: np.ndarray, indexes: tuple[int, ...]
+    ) -> float:
         eos_id = getattr(self.recognizer.tokenizer, "eos_id", None)
         score = 0.0
         for pos, rank in enumerate(indexes):

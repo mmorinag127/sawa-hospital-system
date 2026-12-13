@@ -5,3 +5,10 @@ torchvision==0.28.0+cpu; platform_system == "Linux" and platform_machine == "x86
 torchvision==0.28.0; platform_system != "Linux" or platform_machine != "x86_64"
 yomitoku==0.9.5
 huggingface-hub==0.36.2
+
+onnx==1.23.2
+timm==1.0.31
+onnxruntime==1.32.0
+numpy==2.4.2
+Pillow==13.0.0
+opencv-python==5.0.0.93

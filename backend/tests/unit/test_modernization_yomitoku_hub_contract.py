@@ -13,10 +13,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLERS = (
-    "backend/requirements.txt",
-    "backend/constraints-yomitoku-cpu.txt",
-    "ocr_pipeline/requirements.txt",
-    "ocr_pipeline/constraints-yomitoku-cpu.txt",
+    "backend/scripts/onnx_ocr/build-requirements.txt",
+    "ocr_pipeline/scripts/onnx_ocr/build-requirements.txt",
 )
 
 

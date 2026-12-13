@@ -7,10 +7,23 @@ from pathlib import Path
 
 BASE_INPUTS = (
     "Dockerfile.base",
+    "scripts/onnx_ocr/build-requirements.txt",
+    "scripts/onnx_ocr/build.py",
+    "scripts/onnx_ocr/core.py",
+    "scripts/onnx_ocr/export_models.py",
+    "scripts/onnx_ocr/fuse.py",
+    "scripts/onnx_ocr/generate.py",
+    "scripts/onnx_ocr/hospital_export.py",
+    "scripts/onnx_ocr/native_adapter.py",
+    "scripts/onnx_ocr/pins.json",
+    "scripts/onnx_ocr/split.py",
+    "scripts/onnx_ocr/verify.py",
+
     "requirements.txt",
-    "constraints-yomitoku-cpu.txt",
+    "src/data/ocr_models/hakodate_empty_sequence_v1/adapter.safetensors",
+    "src/data/ocr_models/hakodate_empty_sequence_v1/provenance.json",
     "scripts/check_no_gpu_packages.py",
-    "scripts/prewarm_yomitoku_models.py",
+
 )
 
 

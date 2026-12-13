@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-import torch
+
 
 from src.services.yomitoku_text_recognizer_topk import YomitokuTextRecognizerTopKWrapper
 
@@ -19,17 +19,24 @@ class _FakeRecognizer:
 
 class _FakeRecognizerTwoValuePreprocess(_FakeRecognizer):
     def preprocess(self, image_bgr, points):
-        return [[0]], points
+        return [np.zeros((1, 3, 8, 8), dtype=np.float32)], points
+
+    @property
+    def sess(self):
+        return self
+
+    def run(self, names, feed):
+        return [self._run_inference(feed["input"])]
 
     def _run_inference(self, data):
-        return torch.tensor(
+        return np.array(
             [
                 [
                     [0.01, 0.80, 0.10, 0.05, 0.04, 0.0, 0.0],
                     [0.90, 0.03, 0.03, 0.02, 0.02, 0.0, 0.0],
                 ]
             ],
-            dtype=torch.float32,
+            dtype=np.float32,
         )
 
     def postprocess(self, probs, batch_points):
@@ -38,19 +45,26 @@ class _FakeRecognizerTwoValuePreprocess(_FakeRecognizer):
 
 class _FakeModel:
     def __call__(self, data):
-        return torch.tensor(
+        return np.array(
             [
                 [
                     [0.01, 0.80, 0.10, 0.05, 0.04, 0.0, 0.0],
                     [0.90, 0.03, 0.03, 0.02, 0.02, 0.0, 0.0],
                 ]
             ],
-            dtype=torch.float32,
+            dtype=np.float32,
         )
 
 
 class _FakeRecognizerWithoutRunInference(_FakeRecognizer):
-    model = _FakeModel()
+    @property
+    def sess(self):
+        return self
+
+    def run(self, names, feed):
+        logits = _FakeModel()(feed['input'])
+        exp = np.exp(logits)
+        return [exp / exp.sum(-1, keepdims=True)]
     device = "cpu"
     infer_onnx = False
 
@@ -65,13 +79,13 @@ def test_sequence_candidates_keep_non_digit_candidates_and_scores() -> None:
         sequence_top_k=4,
         max_decode_steps=3,
     )
-    probs = torch.tensor(
+    probs = np.array(
         [
             [0.01, 0.20, 0.10, 0.60, 0.09, 0.0, 0.0],
             [0.70, 0.05, 0.15, 0.04, 0.06, 0.0, 0.0],
             [0.90, 0.04, 0.03, 0.02, 0.01, 0.0, 0.0],
         ],
-        dtype=torch.float32,
+        dtype=np.float32,
     )
 
     candidates = wrapper._sequence_candidates(probs)
@@ -100,7 +114,7 @@ def test_recognize_accepts_two_value_preprocess_result() -> None:
     assert result["candidates"][0][0]["text"] == "1"
 
 
-def test_run_inference_falls_back_to_model_softmax() -> None:
+def test_run_inference_uses_onnx_probabilities() -> None:
     wrapper = YomitokuTextRecognizerTopKWrapper(
         _FakeRecognizerWithoutRunInference(),
         token_top_k=2,
@@ -108,7 +122,7 @@ def test_run_inference_falls_back_to_model_softmax() -> None:
         max_decode_steps=2,
     )
 
-    probs = wrapper._run_inference(torch.zeros((1, 3, 8, 8), dtype=torch.float32))
+    probs = wrapper._run_inference(np.zeros((1, 3, 8, 8), dtype=np.float32))
 
     assert probs.shape == (1, 2, 7)
-    assert torch.allclose(probs.sum(dim=-1), torch.ones((1, 2)))
+    assert np.allclose(probs.sum(axis=-1), np.ones((1, 2)))

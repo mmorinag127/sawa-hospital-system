@@ -1,0 +1,18 @@
+{
+  "KotaroKinoshita/yomitoku-layout-parser-rtdtrv2-v2": [
+    "6772f1b6ea5b694da2e8fe19cf6d38f453822616",
+    "d6118e5d0ec70d5eafc5cf1b830977a199a12b3223277ba9419f834ddc05f044"
+  ],
+  "KotaroKinoshita/yomitoku-table-structure-recognizer-rtdtrv2-open-beta": [
+    "91103cbcefc7f9d0ba8234fd3caba28b6d564a46",
+    "264fa489afadfc81279f6d880df4643c96133a95289673f2068b276569587eb0"
+  ],
+  "KotaroKinoshita/yomitoku-text-detector-dbnet-v2": [
+    "217e61488f38bbe0e5ae9b281bad7f80a5f7b4f4",
+    "7a9bf8063ac3947473a3d31e1d2b40fad6aa6d5e669ab4b32650578fb40a2b75"
+  ],
+  "KotaroKinoshita/yomitoku-text-recognizer-parseq-middle-v2": [
+    "1bcaac6ff8eb37edd80b20536e497391f234c038",
+    "0fbc62e8654c1ed3d565cce0471b998e42a3bcb40b3dcc8d936a59b480a8b139"
+  ]
+}

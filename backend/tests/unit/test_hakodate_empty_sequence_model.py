@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 import torch
 from torch import nn
 
-from src.services import hakodate_empty_sequence_model as adapter
+from scripts.onnx_ocr import native_adapter as adapter
 
 
 class SmallForward(nn.Module):

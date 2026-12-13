@@ -108,7 +108,7 @@ def test_build_prepares_baseline_before_native_startup_smoke():
         requirements = f'COPY agent_runtime/native/{domain}/backend/requirements.txt '
         install = f'RUN /opt/agent/{domain}/bin/pip install --no-cache-dir -r '
         assert dockerfile.index(requirements) < dockerfile.index(install) < dockerfile.index(source_copy)
-    school_worker = 'COPY agent_runtime/native/school-lunch/worker/requirements.txt '
+    school_worker = 'COPY agent_runtime/school-onnx-requirements.txt '
     assert dockerfile.index(school_worker) < dockerfile.index('RUN /opt/agent/school-lunch/bin/pip install')
 
 

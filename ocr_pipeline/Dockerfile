@@ -1,4 +1,4 @@
-FROM python:3.11-slim-trixie
+FROM python:3.11-slim-trixie AS trusted-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ca-certificates)" ge '20250419+deb13u1' \
@@ -18,22 +18,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY constraints-yomitoku-cpu.txt /tmp/constraints-yomitoku-cpu.txt
-COPY requirements.txt .
-RUN pip install --no-cache-dir \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    -c /tmp/constraints-yomitoku-cpu.txt \
-    -r requirements.txt
+FROM trusted-base AS export-ocr
+WORKDIR /export
+COPY scripts/onnx_ocr/build-requirements.txt /export/
+RUN pip install --no-cache-dir -r build-requirements.txt
+COPY scripts/onnx_ocr/ /converter/
+RUN python /converter/build.py
 
+FROM trusted-base AS runtime
+WORKDIR /app
+COPY requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=export-ocr /export/runtime/yomitoku /app/yomitoku
+COPY scripts/onnx_ocr/verify.py /app/verify_ocr.py
+RUN python /app/verify_ocr.py
 COPY scripts/check_no_gpu_packages.py /tmp/check_no_gpu_packages.py
 RUN python /tmp/check_no_gpu_packages.py
-
-ENV HF_HOME=/opt/hf
-ENV HF_HUB_DISABLE_TELEMETRY=1
-COPY scripts/prewarm_yomitoku_models.py /tmp/prewarm_yomitoku_models.py
-RUN mkdir -p "${HF_HOME}" \
-  && python /tmp/prewarm_yomitoku_models.py
-
 COPY app/ ./app
 COPY src/data ./src/data
 

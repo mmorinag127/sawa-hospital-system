@@ -19,12 +19,12 @@ class RuntimeCvDependencyAlignment(unittest.TestCase):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         dependencies = [Requirement(value) for value in project["project"]["dependencies"]]
         for name, entries in (("opencv-python-headless", requirements),
-                              ("opencv-python", requirements),
                               ("opencv-python-headless", dependencies)):
             matching = [item for item in entries if item.name == name]
             self.assertEqual(len(matching), 1)
             self.assertEqual(str(matching[0].specifier), "==" + CV_VERSION)
         self.assertNotIn("opencv-python", {item.name for item in dependencies})
+        self.assertNotIn("opencv-python", {item.name for item in requirements})
         lock = tomllib.loads((ROOT / "uv.lock").read_text())
         packages = [item for item in lock["package"] if item["name"] == "opencv-python-headless"]
         self.assertEqual(len(packages), 1)

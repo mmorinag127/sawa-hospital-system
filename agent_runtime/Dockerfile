@@ -28,8 +28,11 @@ COPY agent_runtime/native/shift/backend/requirements.txt /opt/sawa-agent/native/
 RUN /opt/agent/shift/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/shift/backend/requirements.txt
 RUN /opt/agent/shift/bin/pip install --no-cache-dir httpx==0.28.1 psutil==7.2.2
 COPY agent_runtime/native/school-lunch/backend/requirements.txt /opt/sawa-agent/native/school-lunch/backend/requirements.txt
-COPY agent_runtime/native/school-lunch/worker/requirements.txt /opt/sawa-agent/native/school-lunch/worker/requirements.txt
-RUN /opt/agent/school-lunch/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/school-lunch/backend/requirements.txt -r /opt/sawa-agent/native/school-lunch/worker/requirements.txt psutil
+COPY agent_runtime/school-onnx-requirements.txt /tmp/school-onnx-requirements.txt
+RUN /opt/agent/school-lunch/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/school-lunch/backend/requirements.txt -r /tmp/school-onnx-requirements.txt psutil
+# The native snapshot stays sealed. Reuse the document model, without activating hospital EOS.
+RUN ln -s /app/yomitoku /opt/agent/school-lunch/lib/python3.11/site-packages/yomitoku \
+ && /opt/agent/school-lunch/bin/python /app/verify_ocr.py
 RUN /opt/agent/shift/bin/pip install --no-cache-dir pyasn1==0.6.5 \
  && /opt/agent/shift/bin/pip check
 COPY scripts/verify_tls_trust.py /tmp/verify_tls_trust.py

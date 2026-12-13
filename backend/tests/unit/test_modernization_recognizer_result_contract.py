@@ -5,7 +5,7 @@ from copy import deepcopy
 import numpy as np
 from PIL import Image
 import pytest
-import torch
+
 
 from src.hakodate_best_method_runtime import run_text_recognizer_corner_noise_trial as direct
 from src.services.yomitoku_text_recognizer_topk import (
@@ -200,14 +200,21 @@ class RecordingRecognizer:
             returned.pop()
         elif self.point_change == "coordinate":
             returned[0][0][0] += 1
-        batches = [torch.zeros((size, 3, 8, 8)) for size in self.batch_sizes]
+        batches = [np.arange(size*192, dtype=np.float32).reshape(size,3,8,8) for size in self.batch_sizes]
         result = (batches, returned)
         return (*result, object()) if self.preprocess_arity == 3 else result
 
+    @property
+    def sess(self):
+        return self
+
+    def run(self, names, feed):
+        return [self._run_inference(feed["input"])]
+
     def _run_inference(self, data):
         self.calls.append(("inference", len(data)))
-        return torch.tensor([[[0.05, 0.9, 0.05], [0.9, 0.05, 0.05]]]
-                            * (len(data) + self.inference_delta), dtype=torch.float32)
+        return np.array([[[0.05, 0.9, 0.05], [0.9, 0.05, 0.05]]]
+                            * (len(data) + self.inference_delta), dtype=np.float32)
 
     def postprocess(self, probs, points):
         self.calls.append(("postprocess", deepcopy(points)))

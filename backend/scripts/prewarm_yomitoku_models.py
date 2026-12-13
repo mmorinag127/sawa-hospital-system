@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
-os.environ.setdefault("HF_HOME", "/opt/hf")
+
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 from yomitoku import DocumentAnalyzer  # noqa: E402
@@ -22,7 +22,7 @@ def main() -> None:
         },
     }
     DocumentAnalyzer(configs=configs, device="cpu", visualize=False)
-    print("yomitoku models cached")
+    print("ONNX models verified")
 
 
 if __name__ == "__main__":

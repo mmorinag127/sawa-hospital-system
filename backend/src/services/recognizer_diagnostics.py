@@ -29,19 +29,12 @@ _PHASES = {"initialize", "recognize", "preprocess", "inference", "postprocess", 
 
 def _metadata():
     result = {}
-    for package in ("yomitoku", "torch", "huggingface-hub"):
+    for package in ("onnxruntime", "numpy", "opencv-python-headless"):
         try:
             value = version(package)
             result[package] = value if re.fullmatch(r"[0-9A-Za-z.+_-]{1,64}", value) else "unavailable"
         except Exception:
             result[package] = "unavailable"
-    torch = sys.modules.get("torch")
-    for name in ("get_num_threads", "get_num_interop_threads"):
-        try:
-            value = getattr(torch, name)()
-            result[name] = value if type(value) is int else None
-        except Exception:
-            result[name] = None
     return result
 
 

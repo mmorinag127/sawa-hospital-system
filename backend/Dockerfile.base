@@ -10,7 +10,6 @@ RUN python -m pip install --no-cache-dir --upgrade --no-deps 'pip @ https://file
 
 RUN python -m pip install --no-cache-dir --upgrade --no-deps setuptools==84.2.1
 
-FROM trusted-base AS runtime
 
 WORKDIR /app
 
@@ -29,16 +28,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
-COPY constraints-yomitoku-cpu.txt /tmp/constraints-yomitoku-cpu.txt
-COPY requirements.txt .
-RUN pip install --no-cache-dir \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    -c /tmp/constraints-yomitoku-cpu.txt \
-    -r requirements.txt
+FROM trusted-base AS export-ocr
+WORKDIR /export
+COPY scripts/onnx_ocr/build-requirements.txt /export/
+RUN pip install --no-cache-dir -r build-requirements.txt
+COPY scripts/onnx_ocr/ /converter/
+COPY src/data/ocr_models/hakodate_empty_sequence_v1/ /converter/adapter/
+RUN python /converter/build.py
 
+FROM trusted-base AS runtime
+ENV PYTHONPATH=/app
+WORKDIR /app
+COPY requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=export-ocr /export/runtime/yomitoku /app/yomitoku
+COPY scripts/onnx_ocr/verify.py /app/verify_ocr.py
+RUN python /app/verify_ocr.py
 COPY scripts/check_no_gpu_packages.py /tmp/check_no_gpu_packages.py
 RUN python /tmp/check_no_gpu_packages.py
-
-COPY scripts/prewarm_yomitoku_models.py /tmp/prewarm_yomitoku_models.py
-RUN mkdir -p "${HF_HOME}" \
-    && python /tmp/prewarm_yomitoku_models.py

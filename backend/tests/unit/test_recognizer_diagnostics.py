@@ -183,10 +183,8 @@ def test_real_timer_cancelled_before_first_snapshot(monkeypatch, caplog, fail):
 def test_metadata_read_only_and_logging_failure_does_not_replace_result(monkeypatch):
     calls = []
     monkeypatch.setattr(diagnostic, 'version', lambda name: calls.append(name) or '0.9.5')
-    monkeypatch.setattr(diagnostic.sys, 'modules', {**sys.modules, 'torch': SimpleNamespace(
-        get_num_threads=lambda: 2, get_num_interop_threads=lambda: 4)})
-    assert diagnostic._metadata() == {'yomitoku': '0.9.5', 'torch': '0.9.5',
-        'huggingface-hub': '0.9.5', 'get_num_threads': 2, 'get_num_interop_threads': 4}
+    assert diagnostic._metadata() == {name: '0.9.5' for name in ('onnxruntime','numpy','opencv-python-headless')}
+    assert calls == ['onnxruntime','numpy','opencv-python-headless']
     def fail(*args, **kwargs):
         raise RuntimeError('SECRET_LOG_ERROR')
     monkeypatch.setattr(diagnostic.logger, 'info', fail)
