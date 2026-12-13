@@ -1,7 +1,14 @@
-import json, os, torch, sys, hashlib
+import hashlib
+import json
+import sys
+
+import torch
 from pathlib import Path
 from omegaconf import OmegaConf
-from yomitoku import DocumentAnalyzer
+from yomitoku.layout_parser import LayoutParser
+from yomitoku.table_structure_recognizer import TableStructureRecognizer
+from yomitoku.text_detector import TextDetector
+from yomitoku.text_recognizer import TextRecognizer
 from importlib.metadata import version
 
 assert version("yomitoku") == "0.9.5"
@@ -9,13 +16,17 @@ torch.set_num_threads(2)
 torch.backends.mha.set_fastpath_enabled(False)
 dest = Path("models")
 dest.mkdir(exist_ok=True)
-a = DocumentAnalyzer(configs={}, device="cpu", visualize=False)
-for name, x in [
-    ("det", a.text_detector),
-    ("layout", a.layout.layout_parser),
-    ("table", a.layout.table_structure_recognizer),
-    ("rec", a.text_recognizer),
-]:
+models = {
+    "det": TextDetector,
+    "layout": LayoutParser,
+    "table": TableStructureRecognizer,
+    "rec": TextRecognizer,
+}
+
+
+@torch.no_grad()
+def export(name):
+    x = models[name](device="cpu", visualize=False)
     cfg = OmegaConf.to_container(x._cfg, resolve=True)
     opts = {
         "visualize": cfg.get("visualize", {}),
@@ -25,7 +36,7 @@ for name, x in [
     if name == "rec":
         opts["tokens"] = x.tokenizer._itos
         (dest / "rec.json").write_text(json.dumps(opts, ensure_ascii=False))
-        continue
+        return
     elif name == "det":
         opts["params"] = cfg["post_process"]
     else:
@@ -52,6 +63,11 @@ for name, x in [
         dynamic_axes=axes,
         dynamo=False,
     )
-    opts["sha256"] = hashlib.sha256(out.read_bytes()).hexdigest()
+    with out.open("rb") as stream:
+        opts["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
     out.with_suffix(".json").write_text(json.dumps(opts, ensure_ascii=False))
     print("done", name, out.stat().st_size, flush=True)
+
+
+if __name__ == "__main__":
+    export(sys.argv[1])

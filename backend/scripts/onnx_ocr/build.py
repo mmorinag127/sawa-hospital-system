@@ -33,9 +33,11 @@ def build():
         target.symlink_to(source.absolute())
         (repo_dir / "refs").mkdir(exist_ok=True)
         (repo_dir / "refs/main").write_text(revision)
-    for name in ["export_models", "split", "fuse", "generate"]:
+    # Release each model and the tracing graph before loading the next one.
+    exports = [["export_models.py", kind] for kind in ("layout", "table", "det", "rec")]
+    for script, *args in exports + [["split.py"], ["fuse.py"], ["generate.py"]]:
         subprocess.run(
-            [sys.executable, str(HERE / (name + ".py"))],
+            [sys.executable, str(HERE / script), *args],
             check=True,
             env=dict(os.environ, HF_HUB_CACHE=str(private), HF_HUB_OFFLINE="1"),
         )
