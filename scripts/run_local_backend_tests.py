@@ -71,9 +71,7 @@ def run_scoped_backend(scope, evidence, env, source, legacy_state, excluded, arg
            if not key.startswith('SAWA_IMPACT_') and key != 'TESTMON_DATAFILE'}
     env.update(SAWA_LOCAL_SOURCE_SHA=source,
                SAWA_SCOPED_BACKEND_REPORT=str(evidence / 'selection.json'),
-               DB_URI='sqlite:///' + str(evidence / 'runtime.sqlite'), APP_ENV='test',
-               PYTHONPATH=os.pathsep.join(str(ROOT / path) for path in
-                   ('backend', 'backend/tests/unit', 'infra/ci', 'scripts', '.')))
+               DB_URI='sqlite:///' + str(evidence / 'runtime.sqlite'), APP_ENV='test')
     argv = [sys.executable, '-m', 'pytest', *modules, '-p', 'scoped_backend_results', '-q',
             '--basetemp=' + str(evidence / 'pytest-temp'),
             '--junitxml=' + str(evidence / 'results.xml'), *arguments]
@@ -330,6 +328,11 @@ def main():
     env = {key: value for key, value in os.environ.items()
            if not key.startswith("DB_")
            and key not in ("DATABASE_URL", "ALEMBIC_DB_URI", "PYTEST_ADDOPTS", "PYTEST_PLUGINS")}
+    env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("backend", "backend/tests/unit", "infra/ci", "scripts", "."))
+    image = env.get("SAWA_LOCAL_TEST_IMAGE_BACKEND")
+    if image and not contracts:
+        ocr_path = extract_ocr_runtime(image, source, evidence)
+        env["PYTHONPATH"] = str(ocr_path) + os.pathsep + env["PYTHONPATH"]
     branch = git("branch", "--show-current")
     mode = os.environ.get("SAWA_LOCAL_TEST_MODE")
     if mode is None:
@@ -381,11 +384,6 @@ def main():
     argv[3:3] = ["-p", "pytest_impact", "-p", "pytest-testmon", "--testmon"]
     runtime = state.parent / (state.name + '-runtime.sqlite')
     env["DB_URI"] = "sqlite:///" + str(runtime)
-    env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("backend", "backend/tests/unit", "infra/ci", "scripts", "."))
-    image = env.get("SAWA_LOCAL_TEST_IMAGE_BACKEND")
-    if image and not contracts:
-        runtime = extract_ocr_runtime(image, source, evidence)
-        env["PYTHONPATH"] = str(runtime) + os.pathsep + env["PYTHONPATH"]
     (evidence / "partition.json").write_text(json.dumps({
         "source_sha": source, "dedicated_modules": DEDICATED_MODULES,
         "general_argv": argv, "database_uri": env["DB_URI"],

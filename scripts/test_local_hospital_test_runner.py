@@ -470,11 +470,16 @@ class ReceiptContractTest(unittest.TestCase):
              patch.object(BACKEND_RUNNER, 'clean_tree', return_value=True), \
              patch.object(BACKEND_RUNNER, 'require_impact_dependencies'), \
              patch.object(BACKEND_RUNNER, 'git', side_effect=lambda *args: str(Path(directory) / 'git') if '--git-common-dir' in args else branch if args == ('branch', '--show-current') else 'a' * 40), \
+             patch.object(BACKEND_RUNNER, 'extract_ocr_runtime', return_value=Path(directory) / 'ocr') as extract, \
              patch.object(BACKEND_RUNNER.sys, 'argv', ['runner']), \
              patch.object(BACKEND_RUNNER, 'run_pytest', side_effect=execute_backend) as execute:
             if mode is None:
                 os.environ.pop('SAWA_LOCAL_TEST_MODE')
+            os.environ['SAWA_LOCAL_TEST_IMAGE_BACKEND'] = 'owned-test-image'
             self.assertEqual(BACKEND_RUNNER.main(), 0)
+            extract.assert_called_once_with('owned-test-image', 'a' * 40, Path(directory) / 'backend-tests')
+            child_env = execute.call_args.args[1]
+            self.assertEqual(child_env['PYTHONPATH'].split(os.pathsep)[0], str(Path(directory) / 'ocr'))
             argv = execute.call_args.args[0]
             self.assertIn('backend/tests', argv)
             partition = json.loads((Path(directory) / 'backend-tests/partition.json').read_text())
@@ -602,12 +607,17 @@ class ReceiptContractTest(unittest.TestCase):
                  str(Path(directory) / 'git') if '--git-common-dir' in args else
                  'codex/owned' if args == ('branch', '--show-current') else
                  'backend/src/api/orders.py' if args[0] == 'diff' else 'a' * 40), \
+             patch.object(BACKEND_RUNNER, 'extract_ocr_runtime', return_value=Path(directory) / 'ocr') as extract, \
              patch.object(BACKEND_RUNNER.sys, 'argv', ['runner']), \
              patch.object(BACKEND_RUNNER, 'require_impact_dependencies') as impact, \
              patch.object(BACKEND_RUNNER, 'run_scoped_backend', return_value=0) as scoped, \
              patch.object(BACKEND_RUNNER, 'run_pytest') as collect:
             os.environ.pop('SAWA_LOCAL_TEST_MODE', None)
+            os.environ['SAWA_LOCAL_TEST_IMAGE_BACKEND'] = 'owned-test-image'
             self.assertEqual(BACKEND_RUNNER.main(), 0)
+            extract.assert_called_once_with('owned-test-image', 'a' * 40, Path(directory) / 'backend-tests')
+            child_env = scoped.call_args.args[2]
+            self.assertEqual(child_env['PYTHONPATH'].split(os.pathsep)[0], str(Path(directory) / 'ocr'))
             self.assertIn('page-read-results-and-response-ownership', scoped.call_args.args[0]['groups'])
             self.assertIn('authentication-and-session', scoped.call_args.args[0]['groups'])
             impact.assert_not_called()
