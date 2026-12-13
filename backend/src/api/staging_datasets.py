@@ -73,6 +73,21 @@ def select_dataset(body: Selection, response: Response, request: Request):
     return {"selected": body.dataset}
 
 
+@router.post("/staging-datasets/renew", dependencies=operator)
+def renew_selection(body: Selection, request: Request):
+    from src.services import staging_copy_retention as retention
+    if not datasets.staging_runtime():
+        raise HTTPException(404, "Not found")
+    token = request.cookies.get(retention.PIN_COOKIE)
+    if not token or not retention.AUTO.fullmatch(body.dataset) or request.cookies.get(datasets.COOKIE) != body.dataset:
+        raise HTTPException(409, "copy_selection_changed")
+    try:
+        retention.update_selection(body.dataset, token, token)
+    except datasets.DatasetUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"selected": body.dataset}
+
+
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: str

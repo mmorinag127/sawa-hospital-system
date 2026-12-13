@@ -27,8 +27,18 @@ def update_selection(identity, token, old_token):
     if token:
         if not AUTO.fullmatch(identity) or identity not in registry["snapshots"]:
             raise datasets.DatasetUnavailable("copy_retired")
-        pins[hashlib.sha256(token.encode()).hexdigest()] = identity
-    if old_token:
+        key = hashlib.sha256(token.encode()).hexdigest()
+        now = refresh.now().timestamp()
+        from src.services.portal_session_service import configured_seconds
+        idle = configured_seconds("PORTAL_SESSION_IDLE_SECONDS")
+        if token == old_token:
+            pin = pins.get(key)
+            if not pin or pin["dataset"] != identity:
+                raise datasets.DatasetUnavailable("copy_selection_changed")
+            if pin["expires"] > now + idle - 60:
+                return
+        pins[key] = {"dataset": identity, "expires": now + idle}
+    if old_token and old_token != token:
         pins.pop(hashlib.sha256(old_token.encode()).hexdigest(), None)
     refresh.write_registry(registry, generation)
 
@@ -44,8 +54,15 @@ def select(request, response, identity):
             response.delete_cookie(PIN_COOKIE, secure=True, httponly=True, samesite="strict")
 
 
+def _live_pins(registry):
+    now = refresh.now().timestamp()
+    return {key: pin for key, pin in registry.get("selection_pins", {}).items()
+            if pin["expires"] > now and pin["dataset"] in registry["snapshots"]}
+
+
 def candidates(registry, config):
-    protected = {registry["active"], *registry.get("selection_pins", {}).values()}
+    protected = {registry["active"]}
+    protected.update(pin["dataset"] for pin in _live_pins(registry).values())
     protected.update(e["snapshot"]["id"] for e in config["components"].values() if e.get("mode") == "retain")
     entries = registry["snapshots"]
     for entry in entries.values():
@@ -138,6 +155,7 @@ def _record_progress(identity, entry, *, complete=False):
 def _finish(published):
     current, generation = datasets.read_registry()
     if current["refresh"]["dataset"] == published:
+        current["selection_pins"] = _live_pins(current)
         current["refresh"]["retention_complete"] = True
         refresh.write_registry(current, generation)
 

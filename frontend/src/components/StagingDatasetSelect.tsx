@@ -15,6 +15,7 @@ export default function StagingDatasetSelect() {
   const [state, setState] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState<Refresh | null>(null);
+  const [renewError, setRenewError] = useState("");
   const [refreshBusy, setRefreshBusy] = useState(false);
   const [refreshError, setRefreshError] = useState("");
   const refreshId = useRef<string | null>(null);
@@ -57,6 +58,38 @@ export default function StagingDatasetSelect() {
     loadChoices();
     return () => { controller.abort(); window.removeEventListener("storage", changed); window.removeEventListener("focus", changed); window.removeEventListener("sawa:auth-generation", loadChoices); };
   }, []);
+
+  // Renew only on actual browser activity. A closed tab cannot keep a copy alive.
+  useEffect(() => {
+    const dataset = state?.selected;
+    if (!dataset?.startsWith("replay-auto-")) return;
+    let next = 0;
+    const controller = new AbortController();
+    const renew = async () => {
+      if (Date.now() < next || document.hidden) return;
+      next = Date.now() + 15 * 60 * 1000;
+      try {
+        const response = await fetch("/api/staging-datasets/renew", {
+          method: "POST", headers: headers(), credentials: "same-origin",
+          signal: controller.signal, body: JSON.stringify({ dataset }),
+        });
+        if (!response.ok) throw new Error("renew_failed");
+        if (!controller.signal.aborted) setRenewError("");
+      } catch {
+        if (!controller.signal.aborted) {
+          next = Date.now() + 60000;
+          setRenewError("コピーの使用状態を更新できません。stg参照DBで対象のコピーを選び直してから操作を再開してください。");
+        }
+      }
+    };
+    const events = ["focus", "pointerdown", "keydown", "scroll"];
+    events.forEach(event => window.addEventListener(event, renew, true));
+    void renew();
+    return () => {
+      controller.abort();
+      events.forEach(event => window.removeEventListener(event, renew, true));
+    };
+  }, [state?.selected]);
 
   const loadRefresh = async (signal?: AbortSignal) => {
     const response = await fetch("/api/staging-datasets/refresh", { headers: headers(), credentials: "same-origin", cache: "no-store", signal });
@@ -160,6 +193,6 @@ export default function StagingDatasetSelect() {
       {refresh?.job?.phase === "succeeded" && Object.values(refresh.job.missing_at_source || {}).some(count => count > 0) ? <p role="status">本番側ですでに見つからない原本: {Object.values(refresh.job.missing_at_source || {}).reduce((sum, count) => sum + count, 0)}件。原本がない状態もコピーに保持しています。</p> : null}
       {refreshError ? <p role="alert">{refreshError}</p> : null}
     </details>
-    {error || state.error ? <span role="alert">{error || state.error}</span> : null}
+    {error || renewError || state.error ? <span role="alert">{error || renewError || state.error}</span> : null}
   </div>;
 }

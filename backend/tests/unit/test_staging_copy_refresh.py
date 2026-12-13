@@ -131,6 +131,7 @@ def test_invalid_copy_stream_blocks_and_removes_temporary_stream(payload, monkey
 
 @pytest.fixture
 def control(monkeypatch):
+    monkeypatch.setenv("PORTAL_SESSION_IDLE_SECONDS", "86400")
     monkeypatch.setenv("K_SERVICE", "worker-stg")
     monkeypatch.setenv("APP_ENV", "stg")
     monkeypatch.setenv("SAWA_STG_REPLAY_MANIFEST_URI", "gs://fixture-stg-raw/stg-replay/replay-original/manifest.json")
@@ -1073,7 +1074,7 @@ def test_retention_pins_protect_each_browser_and_fence_new_selection(control):
     retention.update_selection(key, "first", "")
     retention.update_selection(key, "second", "")
     retention.update_selection("test", "", "first")
-    assert list(control["value"]["selection_pins"].values()) == [key]
+    assert [pin["dataset"] for pin in control["value"]["selection_pins"].values()] == [key]
     retention.update_selection("test", "", "second")
     assert control["value"]["selection_pins"] == {}
     del control["value"]["snapshots"][key]
@@ -1159,3 +1160,47 @@ def test_retention_exact_resources_busy_and_wrong_targets(monkeypatch):
     drops = [str(call.args[0]) for call in cursor.execute.call_args_list if 'DROP DATABASE' in str(call.args[0])]
     assert len(drops) == 3 and all(database in d and 'FORCE' not in d for d in drops)
     assert [c.kwargs["if_generation_match"] for c in blob.delete.call_args_list] == [23]*3 + [71]*3
+
+
+def test_closed_browser_expires_but_other_active_browser_survives(control, monkeypatch):
+    from src.services import staging_copy_retention as retention
+    from src.api.staging_datasets import renew_selection, Selection
+    start = service.now()
+    monkeypatch.setattr(service, "now", lambda: start)
+    keys = ["replay-auto-" + str(i) * 32 for i in range(1, 6)]
+    registry = control["value"]
+    for i, key in enumerate(keys):
+        registry["snapshots"][key] = dict(registry["snapshots"][OLD], scheduled=True,
+            snapshot_at=f"2026-11-0{i+1}T00:00:00Z",
+            uri=f"gs://fixture-stg-raw/stg-replay/{key}/manifest.json")
+    registry.update(active=keys[-1], refresh={"phase": "succeeded", "dataset": keys[-1]})
+    retention.update_selection(keys[0], "closed", "")
+    retention.update_selection(keys[1], "open", "")
+    monkeypatch.setattr(service, "now", lambda: start + timedelta(hours=23))
+    req = SimpleNamespace(cookies={retention.PIN_COOKIE: "open", data.COOKIE: keys[1]})
+    assert renew_selection(Selection(dataset=keys[1]), req)["selected"] == keys[1]
+    monkeypatch.setattr(service, "now", lambda: start + timedelta(hours=24))
+    assert retention.candidates(control["value"], {"components": {}}) == [keys[0]]
+    retention._finish(keys[-1])
+    assert [v["dataset"] for v in control["value"]["selection_pins"].values()] == [keys[1]]
+    with pytest.raises(data.DatasetUnavailable, match="changed"):
+        retention.update_selection(keys[0], "closed", "closed")
+
+
+def test_renewal_cannot_repin_after_switch_or_revive_another_browser(control):
+    from src.services import staging_copy_retention as retention
+    from src.api.staging_datasets import renew_selection, Selection
+    from fastapi import HTTPException
+    key = "replay-auto-" + RID
+    control["value"]["snapshots"][key] = dict(control["value"]["snapshots"][OLD],
+        uri=f"gs://fixture-stg-raw/stg-replay/{key}/manifest.json")
+    retention.update_selection(key, "open", "")
+    for token, selected in [("other", key), ("open", "test"), ("", key)]:
+        req = SimpleNamespace(cookies={retention.PIN_COOKIE: token, data.COOKIE: selected})
+        with pytest.raises(HTTPException) as error:
+            renew_selection(Selection(dataset=key), req)
+        assert error.value.status_code == 409
+    retention.update_selection("test", "", "open")
+    with pytest.raises(data.DatasetUnavailable, match="changed"):
+        retention.update_selection(key, "open", "open")
+    assert not control["value"]["selection_pins"]
