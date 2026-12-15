@@ -541,9 +541,10 @@ def test_projection_receipt_detects_direct_sql_and_rollback(selected_repair, mon
     from src.services.workflow_v2 import sheet as service
     oid, _, evidence = selected_repair
     monkeypatch.setattr(service, "_projections", service.OrderedDict())
-    result, error = service.build_sheet_from_selected_ocr(oid)
+    result, error = service.prepare_shared_sheet(oid)
     assert error is None
     token = result["projection_token"]
+    service._projections.clear()  # Simulate a worker with no local result.
     with db.session_scope() as session:
         original = source_versions(session, oid)
         assert original and original["order_ocr_evidence_runs"]["id"] == evidence["id"]

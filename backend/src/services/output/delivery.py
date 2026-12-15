@@ -980,6 +980,10 @@ def _write_delivery_note(
         template_bytes = load_bytes_from_uri(template_uri)
     except Exception as exc:  # noqa: BLE001
         raise ValueError("delivery_template_load_failed") from exc
+    _render_delivery_note(path, rows, columns, template_bytes, include_menu_name, sheet_name, facility_name)
+
+
+def _render_delivery_note(path, rows, columns, template_bytes, include_menu_name, sheet_name, facility_name):
     workbook = load_workbook(BytesIO(template_bytes))
     if sheet_name:
         if sheet_name not in workbook.sheetnames:

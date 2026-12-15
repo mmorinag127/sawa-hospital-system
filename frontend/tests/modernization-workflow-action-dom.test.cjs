@@ -92,7 +92,7 @@ function fixture() {
   const source = () => ({ data: { order_id: ORDER, selected_ocr_result_id: SELECTED,
     sheet: sheet(RAW), target_cell_map: [], assignment_summary: {}, blockers: [], warnings: [],
     source: 'workflow_v2_selected_ocr_projection' } });
-  t.on('get', `${BASE}/sheet-source`, source);
+  t.on('post', `${BASE}/sheet-source`, source);
   t.on('post', `${BASE}/context`, () => command());
   t.on('post', `${BASE}/ocr-runs`, () => command());
   t.on('post', `${BASE}/ocr-results/${NEXT}/select`, () => {
@@ -154,12 +154,12 @@ test('canonical source reads retain validation budget and show pending generatio
   try {
     for (const call of f.t.calls.filter(call => call.url === `${BASE}/display?scope=summary`
       || call.url === `/orders/${ORDER}`)) assert.equal(call.config.timeout, 180000);
-    f.t.on('get', `${BASE}/sheet-source`, () => pending.promise);
+    f.t.on('post', `${BASE}/sheet-source`, () => pending.promise);
     const before = structuredClone(f.probe.current.sheetPayload);
     await f.h.click(f.h.button('選択OCRからシート生成'));
     assert.ok(f.h.button('原本を検証してシート生成中...').disabled);
     assert.deepEqual(f.probe.current.sheetPayload, before);
-    assert.equal(calls(f, 'get', `${BASE}/sheet-source`).at(-1).config.timeout, 180000);
+    assert.equal(calls(f, 'post', `${BASE}/sheet-source`).at(-1).config.timeout, 180000);
     await f.h.settle(() => pending.resolve(f.source()));
     await f.h.waitFor(() => !f.probe.current.busy);
     assert.deepEqual(f.probe.current.sheetPayload.rows[0].slice(4), CLEAN);
@@ -362,9 +362,9 @@ for (const boundary of ['route', 'order', 'pdf', 'auth', 'session', 'selected', 
 for (const outcome of ['success', 'error']) test(`sheet-source late ${outcome} after independent ${boundary} cannot adopt/feedback/navigate`, async () => {
   const f = await setup(), pending = deferred(); let operation;
   try {
-    f.t.on('get', `${BASE}/sheet-source`, () => pending.promise);
+    f.t.on('post', `${BASE}/sheet-source`, () => pending.promise);
     operation = await start(f.h, () => f.probe.current.generateSheetFromSelectedOcr());
-    assert.equal(calls(f, 'get', `${BASE}/sheet-source`).length, 1);
+    assert.equal(calls(f, 'post', `${BASE}/sheet-source`).length, 1);
     await retire(f, boundary); const before = snapshot(f);
     await settleOld(f, pending, operation, outcome, f.source());
     unchanged(f, before);
@@ -380,7 +380,7 @@ test(`sheet-source ${identity} visible refusal keeps authored sheet`, async () =
     if (identity === 'missing-order') delete response.data.order_id;
     if (identity === 'foreign-evidence') response.data.selected_ocr_result_id = NEXT;
     if (identity === 'missing-evidence') delete response.data.selected_ocr_result_id;
-    f.t.on('get', `${BASE}/sheet-source`, () => response);
+    f.t.on('post', `${BASE}/sheet-source`, () => response);
     await f.h.settle(() => f.probe.current.generateSheetFromSelectedOcr());
     assert.equal(f.probe.current.sheetPayload, before); assert.equal(f.probe.current.sheetDirty, false);
     assert.match(f.probe.current.error, /一致しないシート/);

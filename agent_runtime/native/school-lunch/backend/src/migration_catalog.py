@@ -8,8 +8,8 @@ from sqlalchemy import inspect, text
 from sqlalchemy.engine.reflection import ObjectKind, ObjectScope
 from sqlalchemy.engine import URL, make_url
 
-CATALOG_HEAD = "0032_route_source_references"
-HEAD = "0032_route_source_references"
+CATALOG_HEAD = "0033_computation_cache"
+HEAD = "0033_computation_cache"
 AUTH_TABLES = ("users", "audit_logs", "notifications")
 AUTH_TABLE_REVISION = "0026_auth_support_tables"
 CONTRACT_PATH = Path(__file__).with_name("migration_catalog_contracts.json")

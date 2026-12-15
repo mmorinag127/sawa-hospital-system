@@ -39,7 +39,7 @@ async function setup() {
   t.on('get', `/orders/${ORDER}/week-options`, () => ({ data: { options: [{ week_id: '2026-03@2026-03-02~2026-03-08',
     label: '2026-03-02 / 2026-03-08', date_from: '2026-03-02', date_to: '2026-03-08', selected: true }] } }));
   const source = () => ({ data: { order_id: ORDER, selected_ocr_result_id: OCR, sheet: sheet('7') } });
-  t.on('get', `${ROOT}/sheet-source`, source);
+  t.on('post', `${ROOT}/sheet-source`, source);
   t.on('put', `${ROOT}/sheet`, call => { state.saved = clone(call.body.sheet); state.workflow.revision++;
     return { data: { workflow: clone(state.workflow) } }; });
   const probe = { component: 'OrderWorkflowV2Page', bindings: [
@@ -88,10 +88,10 @@ test('pending actual DOM cell before blur cancels regeneration without losing ex
   const f = await setup();
   try {
     await pendingCell(f, '0');
-    const count = confirmation(f, false), before = snapshot(f), reads = calls(f, 'get', `${ROOT}/sheet-source`).length;
+    const count = confirmation(f, false), before = snapshot(f), reads = calls(f, 'post', `${ROOT}/sheet-source`).length;
     await f.h.settle(() => f.probe.current.generateSheetFromSelectedOcr());
     assert.equal(count(), 1); assert.deepEqual(snapshot(f), before);
-    assert.equal(calls(f, 'get', `${ROOT}/sheet-source`).length, reads);
+    assert.equal(calls(f, 'post', `${ROOT}/sheet-source`).length, reads);
     assert.equal(f.t.calls.filter(call => call.method !== 'get').length, 0);
   } finally { await f.h.close(); }
 });
@@ -111,7 +111,7 @@ test('explicit regeneration accepts only selected source and retires precisely t
 for (const outcome of ['success', 'error']) test(`edit while regeneration awaits fences old ${outcome} and retains exact newer input`, async () => {
   const f = await setup(), wait = deferred(); let operation;
   try {
-    f.t.on('get', `${ROOT}/sheet-source`, () => wait.promise);
+    f.t.on('post', `${ROOT}/sheet-source`, () => wait.promise);
     // No dirty input at click; the later edit must still block adoption.
     await f.h.settle(() => { operation = f.probe.current.generateSheetFromSelectedOcr(); });
     await pendingCell(f, '23'); const before = snapshot(f);
@@ -128,7 +128,7 @@ for (const wrong of ['order', 'selected', 'missing-sheet']) test(`regeneration r
     if (wrong === 'order') response.data.order_id = 'other';
     if (wrong === 'selected') response.data.selected_ocr_result_id = 'other';
     if (wrong === 'missing-sheet') delete response.data.sheet;
-    f.t.on('get', `${ROOT}/sheet-source`, () => response);
+    f.t.on('post', `${ROOT}/sheet-source`, () => response);
     await f.h.settle(() => f.probe.current.generateSheetFromSelectedOcr());
     assert.deepEqual(snapshot(f), before); assert.ok(f.probe.current.error);
   } finally { await f.h.close(); }
@@ -307,7 +307,7 @@ test('workflow editor ref remains protected even when sheetDirty is false, and r
     assert.deepEqual(clone(f.probe.current.contextForm), context); assert.deepEqual(snapshot(f), before);
     await f.h.settle(() => f.probe.current.generateSheetFromSelectedOcr());
     assert.equal(count(), 2); assert.deepEqual(snapshot(f), before);
-    assert.equal(calls(f, 'get', `${ROOT}/sheet-source`).length, 0);
+    assert.equal(calls(f, 'post', `${ROOT}/sheet-source`).length, 0);
   } finally { await f.h.close(); }
 });
 
@@ -507,7 +507,7 @@ test(`regeneration response after ${retirement} cannot overwrite old operator in
   const f = await setup(), wait = deferred(); let operation;
   try {
     await pendingCell(f); confirmation(f, true);
-    f.t.on('get', `${ROOT}/sheet-source`, () => wait.promise);
+    f.t.on('post', `${ROOT}/sheet-source`, () => wait.promise);
     await f.h.settle(() => { operation = f.probe.current.generateSheetFromSelectedOcr(); });
     if (retirement === 'unmount') await f.h.unmount();
     if (retirement === 'logout') await f.h.session(false);

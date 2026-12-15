@@ -46,6 +46,7 @@ CATALOG_HASHES: dict[str, dict[str, str | None]] = {
         "f7c31a9e204b": "16ef38eccac6da6d7736aee5fbf3de2c98b986761c6d9f360f07dc2f9f5af700",
         "c6a9e2f8b104": "16ef38eccac6da6d7736aee5fbf3de2c98b986761c6d9f360f07dc2f9f5af700",
         "a8c31e4f902d": "db57cb1ef8415e4d06d095a0032eb99c35381fe76d282ca6cfa8761b9172b8e2",
+        "44cac4e00101": "7ed58b400d258bb35bd3ab2c89d872c555f246cd407b4c1028a00f8409582ea5",
     },
     "postgresql": {
         "788d8e3b1f0e": "ceff3dae1cf7dc1407ceb0c52a36268cc99efe271e70a92050c769013cde8f40",
@@ -60,6 +61,7 @@ CATALOG_HASHES: dict[str, dict[str, str | None]] = {
         "f7c31a9e204b": "cfc95df957aa0bfd6922fb5f1e961b5af0e52fd3a5a46283aa6d1b75445ef074",
         "c6a9e2f8b104": "0a6cfba861288cde3389a632bbc0ffd4e864a57ba894c54506f5c4cbe82aec5e",
         "a8c31e4f902d": "8487371f906b5bdb3a7c7020086c3b0fb9ae37fda40504b5c3c2ed817ade58dc",
+        "44cac4e00101": "9c7994ae56f12115f66573497c0d67675fbf360acda483a2bc73933298346a6d",
     },
 }
 
@@ -149,7 +151,11 @@ def _unsupported_features(connection: Connection) -> list[str]:
 def catalog_document(connection: Connection) -> dict:
     """Serialize every public table/view and its declared relational structure."""
     unsupported = _unsupported_features(connection)
-    if unsupported:
+    allowed = {f"trigger:invalidate_{table}_{action}" for table in ("assignments", "candidate_staff_statuses")
+               for action in ("insert", "update", "delete", "truncate")}
+    if connection.dialect.name == "postgresql":
+        allowed.update(item.replace("trigger:", "routine:") for item in list(allowed))
+    if set(unsupported) - allowed:
         raise SchemaContractError(f"unsupported catalog features: {unsupported}")
     inspector = inspect(connection)
     document = {"tables": {}, "views": sorted(inspector.get_view_names())}
@@ -218,6 +224,15 @@ def catalog_document(connection: Connection) -> dict:
                 )
             ).mappings()
         ]
+    if unsupported and connection.dialect.name == "postgresql":
+        # Pin trigger enabled state, target relation, full DDL and routine body.
+        document["invalidation"] = [dict(row) for row in connection.execute(text("""
+            SELECT c.relname, t.tgname, t.tgenabled, replace(pg_get_triggerdef(t.oid), quote_ident(current_schema()) || '.', 'public.') AS ddl,
+                   replace(pg_get_functiondef(t.tgfoid), quote_ident(current_schema()) || '.', 'public.') AS definition
+            FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname=current_schema() AND NOT t.tgisinternal
+            ORDER BY c.relname,t.tgname""")).mappings()]
     return _normalize(document)
 
 

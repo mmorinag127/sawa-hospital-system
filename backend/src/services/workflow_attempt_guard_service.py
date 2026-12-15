@@ -319,7 +319,7 @@ def projection_dependencies(session, order_id):
     return dependencies
 
 
-def _order_execution_input(session: Any, order: Any, *, lock: bool = False, original_input: dict[str, Any] | None = None, projection_versions=None) -> dict[str, Any]:
+def _order_execution_input(session: Any, order: Any, *, lock: bool = False, original_input: dict[str, Any] | None = None, projection_versions=None, advancing=False) -> dict[str, Any]:
     from src.services.initial_saved_import_service import get_binding, execution_input
     imported = get_binding(session, order.id, template_version_id=order.template_version_id)
     if imported is not None:
@@ -366,7 +366,18 @@ def _order_execution_input(session: Any, order: Any, *, lock: bool = False, orig
     else:
         evidence = session.get(OrderOcrEvidenceRun, workflow.evidence_run_id, populate_existing=True, with_for_update=lock) if workflow and workflow.evidence_run_id else None
         draft = session.get(OrderSheetDraft, workflow.draft_id, populate_existing=True, with_for_update=lock) if workflow and workflow.draft_id else None
-        cache = session.get(OrderOcrCache, order.id, populate_existing=True, with_for_update=lock)
+        # Once ingest owns a write, keep the cache row identity in subsequent
+        # checkpoints. The immutable original processing input stays complete.
+        from src.services.projection_versions import cache_version
+        boundary = current_nonworkflow_execution()
+        prior = (boundary or {}).get("orders", {}).get(order.id) or {}
+        compact = any("cache_version_v1" in (source.get("cache") or {})
+                      for source in (prior, original_input or {}))
+        cache = None
+        if compact or advancing:
+            cache = cache_version(session, order.id, lock=lock)
+        if cache is None:
+            cache = session.get(OrderOcrCache, order.id, populate_existing=True, with_for_update=lock)
         document = session.get(OrderDocument, order.current_document_id, populate_existing=True, with_for_update=lock) if order.current_document_id else None
     def row_snapshot(row: Any) -> Any:
         if isinstance(row, dict):
@@ -771,7 +782,7 @@ def advance_nonworkflow_order_input(session: Any, boundary: dict[str, Any], orde
     _track_execution_input(session, boundary)
     session.flush()
     original_config = boundary["orders"][order.id]["configured_input"]
-    advanced = _order_execution_input(session, order, original_input=boundary["orders"][order.id])
+    advanced = _order_execution_input(session, order, original_input=boundary["orders"][order.id], advancing=True)
     for key in ("original_template_projection", "original_template_lineage", "original_template_source_proof"):
         if not snapshots_equal(advanced[key], boundary["orders"][order.id].get(key)):
             raise ValueError("original_template_projection_changed")

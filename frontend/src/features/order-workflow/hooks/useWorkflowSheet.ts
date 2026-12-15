@@ -158,11 +158,11 @@ const { orderId } = runtime;
     const { orderId, setSheetPayload, selectedOcrResultRef, invalidateSheetPreSaveChecks, markSheetJsonStale, runAction } = runtime;
     const generateSheetFromSelectedOcr = () =>
     runAction("Step3 sheet source", async ({ adopt }) => {
-      const response = await apiClient.get<{
+      const response = await apiClient.post<{
         order_id: string;
         selected_ocr_result_id: string;
         sheet?: Record<string, unknown>;
-      }>(`/orders/${orderId}/workflow-v2/sheet-source`, {timeout: CANONICAL_SOURCE_READ_TIMEOUT_MS});
+      }>(`/orders/${orderId}/workflow-v2/sheet-source`, {}, {timeout: CANONICAL_SOURCE_READ_TIMEOUT_MS});
       adopt(() => {
         if (response.data.order_id !== orderId
           || response.data.selected_ocr_result_id !== selectedOcrResultRef.current) {

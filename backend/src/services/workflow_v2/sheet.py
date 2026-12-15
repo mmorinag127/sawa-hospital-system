@@ -768,6 +768,31 @@ def _versioned_receipt(order_id, inputs, versions, pdf, legacy):
     return _projection_key(order_id, compact, pdf, False), copy.deepcopy(packet)
 
 
+def _shared_projection(order_id, token=None):
+    from src.services import computation_cache as cache
+    from src.services.workflow_attempt_guard_service import projection_dependencies, capture_selected_pdf_receipt
+    with session_scope() as session:
+        if not cache.available(session):
+            return None
+        current = projection_dependencies(session, order_id)
+        if not current:
+            return None
+        order, error = _get_order_or_error(session, order_id)
+        if error:
+            return None
+        pdf = capture_selected_pdf_receipt(session, order)
+        digest = _projection_key(order_id, current, pdf, False)
+        if not digest:
+            return None
+        body = cache.read(session, cache.identity("sheet/v1", order_id, digest.hex()))
+    if body is None:
+        return None
+    value, packet = json.loads(body)
+    if token is not None and token != value["projection_token"]:
+        return None
+    return value, (digest, packet)
+
+
 def _versioned_match(order_id, receipt):
     from src.services.workflow_attempt_guard_service import projection_dependencies, capture_selected_pdf_receipt
     from src.services.canonical_ocr_artifact_service import validate_packet
@@ -805,6 +830,10 @@ def unchanged_projection(order_id, token):
     with _projection_lock:
         receipt = next((proof for key, (_, proof) in _projections.items()
                         if key.hex() == token), None)
+    if not receipt:
+        shared = _shared_projection(order_id, token)
+        if shared:
+            receipt = shared[1]
     if receipt:
         return _versioned_match(order_id, receipt)
 
@@ -862,6 +891,25 @@ def _recheck_projection(order_id, key, result, original, pdf_receipt, include_le
     return result, None
 
 
+def prepare_shared_sheet(order_id: str):
+    """Publish only on explicit preparation. GET stays strictly read-only."""
+    from src.services import computation_cache as cache
+    result, error = build_sheet_from_selected_ocr(order_id)
+    if error or not result or not result.get("projection_token"):
+        return result, error
+    key = bytes.fromhex(result["projection_token"])
+    with _projection_lock:
+        entry = _projections.get(key)
+    if entry and entry[1]:
+        value, (digest, packet) = entry
+        with session_scope() as derived:
+            if cache.available(derived):
+                target = cache.identity("sheet/v1", order_id, digest.hex())
+                if cache.read(derived, target) is None:
+                    cache.publish(derived, target, cache.encode([value, packet]))
+    return result, None
+
+
 def build_sheet_from_selected_ocr(order_id: str, *, include_legacy_quantity_basis: bool = False) -> tuple[dict[str, Any] | None, str | None]:
     return build_sheet_from_ocr_evidence(order_id, include_legacy_quantity_basis=include_legacy_quantity_basis)
 
@@ -897,6 +945,8 @@ def _build_sheet_from_selected_ocr(
         with _projection_lock:
             previous = next(((value, proof) for value, proof in reversed(_projections.values())
                              if proof and value["order_id"] == order_id), None)
+        if not previous:
+            previous = _shared_projection(order_id)
         if previous and _versioned_match(order_id, previous[1]):
             return copy.deepcopy(previous[0]), None
     with session_scope() as session:

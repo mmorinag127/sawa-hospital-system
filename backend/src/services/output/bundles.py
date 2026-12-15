@@ -369,6 +369,22 @@ def build_daily_output_bundle(
 
 
 
+def _cached_file(operation, order_id, path, dependencies, render):
+    from tempfile import TemporaryDirectory
+    from src.services import computation_cache as cache
+    from src.db import session_scope
+
+    def build():
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / path.name
+            render(target)
+            return target.read_bytes()
+
+    with session_scope() as derived:
+        content = cache.compute(derived, cache.identity(operation, order_id, dependencies), build)
+    path.write_bytes(content)
+
+
 def build_output_preview(order_id: str, output_type: str) -> Dict[str, Any]:
     ctx = _prepare_output_context(order_id, include_bags=output_type in {"labels", "aggregate"}, require_invoice=output_type == "delivery")
     label_profile = ctx["label_profile"]
@@ -392,21 +408,28 @@ def build_output_preview(order_id: str, output_type: str) -> Dict[str, Any]:
             ctx.get("ocr_menu_meta"),
         )
         include_menu_name = bool(invoice_template.get("include_menu_name", False))
-        _write_delivery_note(
-            delivery_path,
-            delivery_rows,
-            invoice_template.get("columns", []),
-            invoice_template.get("template_uri"),
-            include_menu_name,
-            invoice_template.get("sheet_name"),
-            facility_name,
-        )
+        from src.services.output.delivery import load_bytes_from_uri, _render_delivery_note
+        from hashlib import sha256
+        uri = invoice_template.get("template_uri")
+        if not uri:
+            raise ValueError("delivery_template_uri_required")
+        try:
+            template = load_bytes_from_uri(uri)
+        except Exception as exc:
+            raise ValueError("delivery_template_load_failed") from exc
+        columns = invoice_template.get("columns", [])
+        sheet_name = invoice_template.get("sheet_name")
+        _cached_file("delivery/v1", order_id, delivery_path,
+                     [delivery_rows, columns, sha256(template).hexdigest(), include_menu_name, sheet_name, facility_name],
+                     lambda path: _render_delivery_note(path, delivery_rows, columns, template,
+                                                        include_menu_name, sheet_name, facility_name))
         return {"delivery_note": str(delivery_path)}
     if output_type == "aggregate":
         total_rows, total_fields, _ = _build_total_rows(
             ctx["order_lines"], label_profile, facility_name, quantity_rules
         )
-        _write_aggregate_csv(agg_path, total_rows, total_fields)
+        _cached_file("aggregate/v1", order_id, agg_path, [total_rows, total_fields],
+                     lambda path: _write_aggregate_csv(path, total_rows, total_fields))
         return {"aggregate": str(agg_path)}
     raise ValueError(f"invalid output type: {output_type}")
 

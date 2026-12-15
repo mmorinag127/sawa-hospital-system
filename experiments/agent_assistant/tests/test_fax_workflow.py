@@ -60,7 +60,7 @@ class Native:
         if path.endswith('/sheet/pre-save-status'):
             return httpx.Response(200, json={'workflow': wf, 'materialization': {
                 'quantity_ready': True, 'cell_issues': []}})
-        if method != 'GET':
+        if method != 'GET' and not path.endswith('/sheet-source'):
             self.writes.append(path)
             if kwargs.get('revision') != wf['revision']:
                 return httpx.Response(409, json={'error': 'revision'})

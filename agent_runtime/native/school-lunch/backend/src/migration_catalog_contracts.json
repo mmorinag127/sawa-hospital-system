@@ -8157,6 +8157,429 @@
             }
           }
         }
+      },
+      "0033_computation_cache": {
+        "tables": {
+          "alembic_version": "209e56908f4e6f668cf9228c98633dc9d87f6b01a1b9109b487d7d9236fb26d2",
+          "audit_logs": "536eb4717ff3709a998f2585cc790173ab9f26147c4870824b04d3f9fb4ac225",
+          "implementation_price_drafts": "8d1ee5ef59e9f03fe3f577efc283f886c4ccdc9971083a6bdcfd2b24adee8b00",
+          "implementation_price_ocr_jobs": "17a3721c331ba7f3a8f5cb59efb5002fcf1a04d63b0bfec3a36dbba9165330ec",
+          "notifications": "b96a6c52ceb030ad0fdfabdea147d6b6d3a7684ae15a255bf305202290e63615",
+          "school_lunch_daily_work_schedules": "20b0e36825f3940e8c1f2b23f754e28a84f8b99c19433ba75a03f892cf2a8758",
+          "school_lunch_documents": "d70301a013928f3aaada040ee9c744c0794e575ff6dd0caede34edfb20feb4e3",
+          "school_lunch_facilities": "50f3c84b54aee2786d2ba01aabd303625a889aaa138dda4d00169c5ed72853e3",
+          "school_lunch_ingredients": "530faca84110dc819c2e68b047fa083d0d66763d905e58fbe1f408fe04392dd5",
+          "school_lunch_kitchen_layouts": "268f532a41c2e3bddc1a4bacb539e0349235a7c0b3504106523b49b8253dc513",
+          "school_lunch_menu_assignees": "4d6d6cc25d37e4a6728983c3060ea2d5f09e1ef67e83b0c50dc1e3cdb97efc31",
+          "school_lunch_menu_executions": "02bfa8009153d83af868b8c52c8afdd357056c9c6d919418238969d9533b3ba5",
+          "school_lunch_menu_ingredients": "bad4b08abbc1f3f39178c6e74e3866b9522f7edd9fd9fd5049127ce4cb612b5f",
+          "school_lunch_menu_variants": "2251d982f2079059568e9acc5df0fe1885d9371b8d3aa91f31211ee1523d96ac",
+          "school_lunch_monthly_procurement": "d0577585b1aab3081534f1e167b907ddc1ff3dad846c333e4746b7a1895b14a3",
+          "school_lunch_process_bindings": "bf20c8aa5f80940180421bae78daba6894cfcdf5b78319782d9397a4d88f7202",
+          "school_lunch_process_pattern_applications": "d0d91a755b0b3b81ca4191dc55e23eebd50504b2e48fc81a33eae372a85a7485",
+          "school_lunch_process_pattern_revisions": "d8451ed297e8dd3632f79475bb95e4782adbb2679a05268642a63144755a9bcb",
+          "school_lunch_process_patterns": "ef9b8f2f2506dfa3f5199c0fbb040bfeea654f0a553ca6f9ed029859c1e98d8a",
+          "school_lunch_process_proposals": "5a142c29283cd914f9b755572bde4087571989b8855948ada74b5775ddf431c9",
+          "school_lunch_process_recipes": "e17cec827d983602a88dfe7df5246649bb80b009ca15a20ec01cd57c8519cef0",
+          "school_lunch_process_revisions": "f202be11a7fa6b8255d9049af9b6a545d324574a8a9273c05c48e031160840a2",
+          "school_lunch_process_route_artifacts": "ee2df7bf9acf125c76d3044160c86eccfa6ed8a0e1c5a69723e880f0bfba9d1a",
+          "school_lunch_process_route_profile_revisions": "20a88a42a582e91ad318fb2f29be4f0779517df3456c297f9c04b6cccadf9703",
+          "school_lunch_process_route_profiles": "9594d007bf1b1887592b96332427d3446ced7a6b0fb3ad02a16efecf5a3327e9",
+          "school_lunch_process_steps": "5e96163e635aca1fbf1d09f9bab254fb0eff45a37576b31ed3e89fda279344e0",
+          "school_lunch_route_diagrams": "fbb23ad2451ebd0d33fdd010d50a4e5e99546163a0f52e35fa9a29a04ad60194",
+          "school_lunch_route_source_sessions": "371761e39c2a1641ada5ba17315e26a68596c0b8e338b11236284c3dbbe33118",
+          "school_lunch_shared_menu_adoptions": "3639284997a8fd7a041220536352608eefc8e5499c8f9b4c488e454ef07062dc",
+          "school_lunch_shared_menu_revisions": "ca4fecd82bfa98051cb6b47cd63e755866c0270fbda8aab7f46af7c661ba01c2",
+          "school_lunch_shared_menu_vocabulary": "f5cc175a90f6b8ab9ee144da4585c599705f603f3476a4bf8665e8b36feec337",
+          "school_lunch_shared_menus": "e263afbe04e993b0c5708fe670e91b16b01186fb1ead51ed3f2b376b3dd92505",
+          "school_lunch_source_reviews": "60e88f69ca4fe9d66ae11e5935ab1447c49d736717430989dd8240463fdd03ec",
+          "school_lunch_staff": "57f7837279bb44c6b561492b2bbd5e2a941c6eacdb5c6624525c9f61454a7644",
+          "school_lunch_timing_profiles": "1b634c13ad436d462a9361568b1b967a2b7a642ca7a50312173d8b6df69d46b2",
+          "school_lunch_work_schedule_assignees": "addd0d1ac2f53871cb9857a6a4983415a78706eee7091017f42e47b3989d1adb",
+          "school_lunch_work_schedule_rows": "776352b8c602f6982fc89448fa19786e1dd2da99e66c6f28a4593b4c3eb8ac9b",
+          "school_lunch_work_schedule_tasks": "a592ec3bcd61b3e653d7fa3474daf12ec8b02b7fbe81283b885477b30033bf3f",
+          "users": "518d26cd7d06ee2e5bfd90b15edbdf12b8fdc37acb5d79488a4d2e9e8c08768e",
+          "computation_cache": "9f2b2592c19fe8a79b47690dbf03906acdf36b68df2b40a748caa7b80d4be5c5"
+        },
+        "sequences": {
+          "school_lunch_daily_work_schedules_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_daily_work_schedules",
+              "column": "id"
+            }
+          },
+          "school_lunch_facilities_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_facilities",
+              "column": "id"
+            }
+          },
+          "school_lunch_ingredients_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_ingredients",
+              "column": "id"
+            }
+          },
+          "school_lunch_kitchen_layouts_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_kitchen_layouts",
+              "column": "id"
+            }
+          },
+          "school_lunch_menu_assignees_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_menu_assignees",
+              "column": "id"
+            }
+          },
+          "school_lunch_menu_executions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_menu_executions",
+              "column": "id"
+            }
+          },
+          "school_lunch_menu_ingredients_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_menu_ingredients",
+              "column": "id"
+            }
+          },
+          "school_lunch_menu_variants_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_menu_variants",
+              "column": "id"
+            }
+          },
+          "school_lunch_monthly_procurement_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_monthly_procurement",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_pattern_applications_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_pattern_applications",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_pattern_revisions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_pattern_revisions",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_patterns_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_patterns",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_proposals_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_proposals",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_recipes_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_recipes",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_revisions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_revisions",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_route_artifacts_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_route_artifacts",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_route_profile_revisions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_route_profile_revisions",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_route_profiles_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_route_profiles",
+              "column": "id"
+            }
+          },
+          "school_lunch_process_steps_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_process_steps",
+              "column": "id"
+            }
+          },
+          "school_lunch_route_diagrams_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_route_diagrams",
+              "column": "id"
+            }
+          },
+          "school_lunch_route_source_sessions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_route_source_sessions",
+              "column": "id"
+            }
+          },
+          "school_lunch_shared_menu_adoptions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_shared_menu_adoptions",
+              "column": "id"
+            }
+          },
+          "school_lunch_shared_menu_revisions_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_shared_menu_revisions",
+              "column": "id"
+            }
+          },
+          "school_lunch_shared_menus_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_shared_menus",
+              "column": "id"
+            }
+          },
+          "school_lunch_staff_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_staff",
+              "column": "id"
+            }
+          },
+          "school_lunch_timing_profiles_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_timing_profiles",
+              "column": "id"
+            }
+          },
+          "school_lunch_work_schedule_assignees_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_work_schedule_assignees",
+              "column": "id"
+            }
+          },
+          "school_lunch_work_schedule_rows_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_work_schedule_rows",
+              "column": "id"
+            }
+          },
+          "school_lunch_work_schedule_tasks_id_seq": {
+            "type": "integer",
+            "start": "1",
+            "min": "1",
+            "max": "2147483647",
+            "increment": "1",
+            "cache": "1",
+            "cycle": false,
+            "owner": {
+              "table": "school_lunch_work_schedule_tasks",
+              "column": "id"
+            }
+          }
+        }
       }
     },
     "sqlite": {
@@ -9029,6 +9452,51 @@
           "school_lunch_work_schedule_rows": "1cbf28a7f63303772128b6c161a7df4d6da20743ad7f90c4f45ed24f33c5616e",
           "school_lunch_work_schedule_tasks": "36c641a5bc1107ae08932b7b24e3f2d71520269752e1abcd32308d8691d876d5",
           "users": "03842f98b202bf0501f3ed65f04c1c0c03cb2dbae5c7db7b95d0785869b402b8"
+        },
+        "sequences": {}
+      },
+      "0033_computation_cache": {
+        "tables": {
+          "alembic_version": "61894de23a2d6e6424ef166d9b4729cf271a40620159d2a97dfacc2155584831",
+          "audit_logs": "b5d9877010bb2b41a70fbf33559c16fcddcd6efaf2201e4501d2d1e62ff0fba1",
+          "implementation_price_drafts": "b5265add5fc0d2d39583b2f1d5a79a777edc0ed649a41e5f1cb74739e41bad1e",
+          "implementation_price_ocr_jobs": "2e819ba70c47fef9583aba554c42a77da5dff535d514d8ab7853be5eced21498",
+          "notifications": "c7820781a680138347286ee8ea0ef2fb28364fbfe835f24dc4a388ddbd2818b5",
+          "school_lunch_daily_work_schedules": "d85308af9eb49484203fd3374e6b2bed2ea8b88ca958e7e4fbf72bedbf109870",
+          "school_lunch_documents": "bfeef2e2775fbaccc1a6cc203724863c7769e4665f40bffcde390c9739e865fc",
+          "school_lunch_facilities": "1c6faca66225e32953e05bfb02cbb29351a60bbd63cf77ed5a22da16e1d83d89",
+          "school_lunch_ingredients": "3c422906fc5687fc258d0264a5ddda28aee5c3b0eef35e925a23effdc04f382d",
+          "school_lunch_kitchen_layouts": "05b6ba41a4230754f0f33f5d4d47ea8e001e0e222382cc55d839ab28fbbf5134",
+          "school_lunch_menu_assignees": "e98093d9220c49366312100d352881a8d5d08c5fc85ea6993e4e20b5eac60152",
+          "school_lunch_menu_executions": "4665e4cc4d04620bea5ed57c1ddd61a27ec6b156e1d292a4afab4c2b5850c6a3",
+          "school_lunch_menu_ingredients": "db585ab634b3fc970aa6d4d4a985ae934044ad4af08db3ca155898a0342ab5fb",
+          "school_lunch_menu_variants": "dd8a5c5634115f447874fe3381eb440f5644ce212ea667c1218042a46d08fc0a",
+          "school_lunch_monthly_procurement": "bd0a930786d1ff304be1ae81b913e0561a09aae7a0677904e9a013f472556b9b",
+          "school_lunch_process_bindings": "16618518dca3cc931eb7707fd61611f9ac17bb3c5f29805bfe02e80055b79c68",
+          "school_lunch_process_pattern_applications": "afd2b29f5c5b232a0fa12a2cbbd7ee715d432fb152ecfc9ccfa51143784d91ef",
+          "school_lunch_process_pattern_revisions": "64d0033cdd8c7a7d76332d38e7f0fc1668725ad7d93d1bfe8acf5d9c3cc69934",
+          "school_lunch_process_patterns": "7bba2e790d30bc66376b682294b80fa4c1f6747547203c84230be90acb2359a5",
+          "school_lunch_process_proposals": "edc6aa24f8187c86468057d88075ace8fe5581f99ab74ff2102666452b0ac49a",
+          "school_lunch_process_recipes": "f93060689515ff311800aebebbcfea99f93460f46d2b091029dd4cb9f280afab",
+          "school_lunch_process_revisions": "36e2506f7d11789a1a6f6e7c4744f72bef06a66ffcd7ebed969a51f58e9f41c1",
+          "school_lunch_process_route_artifacts": "94cb8550858cef3725533095be1b4b5684f4e4eeaaae76adac3fa0ff072aad7d",
+          "school_lunch_process_route_profile_revisions": "66eaa702458c1df50ca72ff501766dd71e7d3e920bbb2a180f5daf83bc263609",
+          "school_lunch_process_route_profiles": "e0de9b949a1fa0044455e67422c2e217b0daf2a40ecedbe906263917aeff710f",
+          "school_lunch_process_steps": "9b656754ca9d7dd7427767b9ceb4c7bab5dcaef66ae4cf1095797d1fd2986d8b",
+          "school_lunch_route_diagrams": "06c47f09de57a6f6506d509f5f2fa303dd1a648e2a892ddceba613f5755d9255",
+          "school_lunch_route_source_sessions": "384146f30b399a2c77610537f51c64d283d23c92da6842192c0a3bb1eb4c1398",
+          "school_lunch_shared_menu_adoptions": "a1afa4c6aafa97b1eca8d6e6489918bf24d201fca823158fca8bc1700102d0c7",
+          "school_lunch_shared_menu_revisions": "abba20be21cd137ea130f72326b30474338506eb81e1e6a9e6136f6c1f64169d",
+          "school_lunch_shared_menu_vocabulary": "ee1fd2d1eab7f78e00c321807b05cb02ade9d7485f0eee9fd4eaa41e1cc4ee4d",
+          "school_lunch_shared_menus": "937f3e3ec1ff8276f8f4cfa9f9f24949d8b273c45e32bb8ae668a316c92e45c3",
+          "school_lunch_source_reviews": "b764b7b0e7379148c714744ceae3b143292a4e6fd4a728a6846ce00d1a87593d",
+          "school_lunch_staff": "190fd8e2eb81e76ed600a11869cc283a344b6599c32c06d4cf1ad6fe261dc7cb",
+          "school_lunch_timing_profiles": "0aeb4610646390169ec85c4615901aef86b54500af1307f59d3d59c4a81bbef3",
+          "school_lunch_work_schedule_assignees": "e61dbe96709c1f4ee384d039012235b4cb5a8eaf6c9bbadc6522b9d016e90ea6",
+          "school_lunch_work_schedule_rows": "1cbf28a7f63303772128b6c161a7df4d6da20743ad7f90c4f45ed24f33c5616e",
+          "school_lunch_work_schedule_tasks": "36c641a5bc1107ae08932b7b24e3f2d71520269752e1abcd32308d8691d876d5",
+          "users": "03842f98b202bf0501f3ed65f04c1c0c03cb2dbae5c7db7b95d0785869b402b8",
+          "computation_cache": "471cea75bd53d3f3eec56116bc253d3b08d20110986dd857237b388384ece232"
         },
         "sequences": {}
       }
@@ -48820,6 +49288,171 @@
           "PRIMARY KEY (id)"
         ]
       ]
+    },
+    "471cea75bd53d3f3eec56116bc253d3b08d20110986dd857237b388384ece232": {
+      "checks": [],
+      "columns": [
+        {
+          "autoincrement": null,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "slot",
+          "nullable": false,
+          "type": "VARCHAR(255)"
+        },
+        {
+          "autoincrement": null,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "type": "VARCHAR(64)"
+        },
+        {
+          "autoincrement": null,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "body",
+          "nullable": false,
+          "type": "BLOB"
+        },
+        {
+          "autoincrement": null,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "checksum",
+          "nullable": false,
+          "type": "VARCHAR(64)"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [],
+      "native": [
+        [
+          "index",
+          "sqlite_autoindex_computation_cache_1",
+          null
+        ],
+        [
+          "table",
+          "computation_cache",
+          "CREATE TABLE computation_cache (\n\tslot VARCHAR(255) NOT NULL, \n\tversion VARCHAR(64) NOT NULL, \n\tbody BLOB NOT NULL, \n\tchecksum VARCHAR(64) NOT NULL, \n\tPRIMARY KEY (slot)\n)"
+        ]
+      ],
+      "pk": {
+        "constrained_columns": [
+          "slot"
+        ],
+        "name": null
+      },
+      "unique": []
+    },
+    "9f2b2592c19fe8a79b47690dbf03906acdf36b68df2b40a748caa7b80d4be5c5": {
+      "checks": [],
+      "columns": [
+        {
+          "autoincrement": false,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "slot",
+          "nullable": false,
+          "type": "VARCHAR(255)"
+        },
+        {
+          "autoincrement": false,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "type": "VARCHAR(64)"
+        },
+        {
+          "autoincrement": false,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "body",
+          "nullable": false,
+          "type": "BYTEA"
+        },
+        {
+          "autoincrement": false,
+          "computed": null,
+          "default": null,
+          "identity": null,
+          "name": "checksum",
+          "nullable": false,
+          "type": "VARCHAR(64)"
+        }
+      ],
+      "foreign_keys": [],
+      "indexes": [],
+      "native_columns": [
+        [
+          "slot",
+          "character varying(255)",
+          "\"default\"",
+          "",
+          ""
+        ],
+        [
+          "version",
+          "character varying(64)",
+          "\"default\"",
+          "",
+          ""
+        ],
+        [
+          "body",
+          "bytea",
+          "-",
+          "",
+          ""
+        ],
+        [
+          "checksum",
+          "character varying(64)",
+          "\"default\"",
+          "",
+          ""
+        ]
+      ],
+      "native_constraints": [
+        [
+          "computation_cache_pkey",
+          "p",
+          true,
+          false,
+          false,
+          true,
+          0,
+          true,
+          "PRIMARY KEY (slot)"
+        ]
+      ],
+      "native_indexes": [
+        [
+          "computation_cache_pkey",
+          "CREATE UNIQUE INDEX computation_cache_pkey ON public.computation_cache USING btree (slot)"
+        ]
+      ],
+      "pk": {
+        "comment": null,
+        "constrained_columns": [
+          "slot"
+        ],
+        "dialect_options": {
+          "postgresql_include": []
+        },
+        "name": "computation_cache_pkey"
+      },
+      "unique": []
     }
   }
 }

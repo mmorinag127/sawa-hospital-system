@@ -86,9 +86,20 @@ def _build_bag_rows_for_candidate(*, order: Order, lines: list[dict[str, Any]], 
         label_comparison = output_builder.capture_missing_label_comparison(configured, order.facility_code, enriched_lines)
         if label_comparison is not None:
             materialization_candidate["label_comparison"] = label_comparison
-        bag_rows = output_builder.build_bag_payload_for_materialization(
-            order_payload, order_lines=enriched_lines, configured_input=configured, label_comparison=label_comparison,
-        )
+        from sqlalchemy.orm import object_session
+        from src.services import computation_cache as cache
+
+        def calculate():
+            return output_builder.build_bag_payload_for_materialization(
+                order_payload, order_lines=enriched_lines, configured_input=configured, label_comparison=label_comparison,
+            )
+
+        owner = object_session(order) if isinstance(order, Order) else None
+        if owner is not None and cache.available(owner):
+            key = cache.identity("bags/v1", order.id, [order_payload, enriched_lines, configured, label_comparison])
+            bag_rows = json.loads(cache.compute(owner, key, lambda: _canonical_payload_json(calculate()).encode()))
+        else:
+            bag_rows = calculate()
         if not isinstance(bag_rows, list):
             raise BaggingOutputUnresolved("bagging_output_invalid")
         return bag_rows

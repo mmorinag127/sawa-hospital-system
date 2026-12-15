@@ -91,7 +91,32 @@ def candidate_state(session, candidate):
     return _read_candidate_state(session, candidate)
 
 
+def _state_key(candidate):
+    from .computation_cache import identity
+    return identity("candidate/v1", candidate.id, [candidate.id, candidate.solve_run_id])
+
+
+def publish_candidate_state(session, candidate):
+    """Publish in the generating transaction. Child-table triggers evict on edits."""
+    from . import computation_cache as cache
+    session.flush()
+    state = _load_candidate_rows(session, candidate)
+    if cache.available(session):
+        cache.publish(session, _state_key(candidate), cache.encode(state))
+    return state
+
+
 def _read_candidate_state(session, candidate):
+    import json
+    from . import computation_cache as cache
+    if session.info.get("candidate_read_states") is not None and cache.available(session):
+        data = cache.read(session, _state_key(candidate))
+        if data is not None:
+            return json.loads(data)
+    return _load_candidate_rows(session, candidate)
+
+
+def _load_candidate_rows(session, candidate):
     return {
         "assignments": [_row_values(row, {"id", "candidate_id"}) for row in session.query(models.Assignment).filter_by(
             candidate_id=candidate.id,

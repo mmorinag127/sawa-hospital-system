@@ -1636,7 +1636,7 @@ def run_prepared_period_solve(prepared: PreparedPeriodSolve, *, commit: bool = T
     from .assignment_validation import validate_assignments
     from .operational_constraints import candidate_time_rows
     from .candidate_validation import validate_candidate
-    from .validation_snapshot import candidate_state
+    from .validation_snapshot import publish_candidate_state
     session.flush()
     period_dates = calendar_dates
     for saved_candidate in session.query(CandidateSchedule).filter_by(solve_run_id=solve_run.id).all():
@@ -1653,7 +1653,7 @@ def run_prepared_period_solve(prepared: PreparedPeriodSolve, *, commit: bool = T
             **saved_candidate.score_breakdown_json,
             "generation_time_snapshot": {
                 "rule_source": generation_source,
-                "candidate_state": candidate_state(session, saved_candidate),
+                "candidate_state": publish_candidate_state(session, saved_candidate),
                 "validation": (validate_candidate(saved_candidate.id, session)
                     if commit else validate_candidate(saved_candidate.id, session, settings_override=rule_config)),
                 "time_rows": candidate_time_rows(session, saved_candidate.id),

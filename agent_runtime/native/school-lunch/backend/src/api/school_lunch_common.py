@@ -816,7 +816,18 @@ def export_work_schedule(schedule_id: int, request: Request, format: Literal["st
         schedule = deepcopy(schedule)
         work_schedule_service.check_schedule_export_sources([schedule], schedule_export_sources(expected_sources))
         work_schedule_service.validate_work_schedule_export(session, schedule)
-        workbook = work_schedule_service.generate_work_schedule_workbook(schedule, original=format == "original")
+        # All authorization and source checks above run on every request.
+        if format == "original":
+            workbook = work_schedule_service.generate_work_schedule_workbook(schedule, original=True)
+        else:
+            from src.services import computation_cache as cache
+            from sqlalchemy.orm import Session as CacheSession
+            key = cache.identity("work-schedule/xlsx/v1", schedule_id, schedule)
+            bind = session.get_bind()
+            # The export owns this read-only snapshot. Release it before writing derived data.
+            session.rollback()
+            with CacheSession(bind=bind) as derived, derived.begin():
+                workbook = cache.compute(derived, key, lambda: work_schedule_service.generate_work_schedule_workbook(schedule, original=False))
     except work_schedule_service.WorkScheduleNotFound as exc:
         raise HTTPException(status_code=409 if expected_sources is not None else 404, detail=str(exc)) from exc
     except work_schedule_service.WorkScheduleConflict as exc:

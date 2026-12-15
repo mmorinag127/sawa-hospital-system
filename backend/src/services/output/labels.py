@@ -785,25 +785,31 @@ def build_label_workbook_for_order(order_id: str, *, target_date: dt_date | None
         bags = _append_zero_quantity_label_bags_for_order_context(bags, ctx, target_date)
     if not bags:
         raise ValueError("label rows not found")
-    workbook = Workbook()
-    workbook.remove(workbook.active)
-    used_titles: set[str] = set()
     facility_config = ctx.get("facility_config") or {}
     order_for_outputs = ctx.get("order_for_outputs") or ctx.get("order") or {}
     facility_code = str(order_for_outputs.get("facility") or "").strip()
     facility_name = str(facility_config.get("facility_name") or facility_code or "").strip()
-    sheet_name = _create_daily_labels_sheet(
-        workbook,
-        used_titles,
-        title_seed=_daily_label_sheet_name(facility_code, facility_name),
-        bags=bags,
-        label_profile=ctx["label_profile"],
-        facility_name=facility_name,
-    )
+    from src.services import computation_cache as cache
+    from src.db import session_scope
+    from io import BytesIO
+
+    def render():
+        workbook = Workbook()
+        workbook.remove(workbook.active)
+        _create_daily_labels_sheet(workbook, set(), title_seed=_daily_label_sheet_name(facility_code, facility_name),
+                                   bags=bags, label_profile=ctx["label_profile"], facility_name=facility_name)
+        output = BytesIO()
+        workbook.save(output)
+        return output.getvalue()
+
     date_part = target_date.isoformat() if target_date else "all"
-    filename = _safe_output_filename(f"{date_part}_{facility_name or sheet_name}_labels.xlsx", f"{order_id}_labels.xlsx")
+    title = facility_name or _safe_sheet_title(_daily_label_sheet_name(facility_code, facility_name), "ラベル", set())
+    filename = _safe_output_filename(f"{date_part}_{title}_labels.xlsx", f"{order_id}_labels.xlsx")
     path = local_directory(state.OUTPUT_DIR) / f"{order_id}_labels_{date_part}_{uuid4().hex}.xlsx"
-    workbook.save(path)
+    key = cache.identity("labels/v1", f"{order_id}/{date_part}", [bags, ctx["label_profile"], facility_code, facility_name])
+    with session_scope() as derived:
+        content = cache.compute(derived, key, render)
+    path.write_bytes(content)
     return path, filename
 
 

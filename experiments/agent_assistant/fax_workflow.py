@@ -220,7 +220,15 @@ class FaxWorkflow:
             if params.get("projection_token") and workflow.get("unchanged_projection") == cached[1]:
                 sheet = deepcopy(cached[2])
             else:
-                sheet = (await self.get(run, f"/orders/{order_id}/workflow-v2/sheet-source", **query)).json()
+                path = f"/orders/{order_id}/workflow-v2/sheet-source"
+                if legacy_quantity_basis:
+                    sheet = (await self.get(run, path, **query)).json()
+                else:
+                    response = await self.tools.sandbox.request(
+                        run, "hospital", "POST", path, authorization=self.tools.authorizations.get(run["id"]))
+                    if not response.is_success:
+                        raise Conflict(f"FAXのシートを準備できません（HTTP {response.status_code}）")
+                    sheet = response.json()
                 if not legacy_quantity_basis and sheet.get("projection_token"):
                     self._last_projection = (identity, sheet["projection_token"], deepcopy(sheet))
             if sheet.get("selected_ocr_result_id") != workflow["selected_ocr_result_id"]:

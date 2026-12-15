@@ -1,6 +1,6 @@
 {
   "source_revision": "0d2ef803f3ce864ecb96877471d40e0a5e0088d9",
-  "working_diff_sha256": "22b18dfa4cc738ab5e30d421933fca5a83531161730fca982346d8a88c748a03",
+  "working_diff_sha256": "c9f34f8c4ed106a6b9f4491e9a9edcfde247e1bec28bdbd964d237e86c4f727a",
   "files": {
     "backend/Dockerfile": "d7dc4741f834057c899428ef53d52ef222af59272917ba9f08d255e8de2a2d31",
     "backend/alembic.ini": "a19975a026a14db3e2df558cf079c07a6725f2aa66d9ad94c460115c09c40925",
@@ -55,7 +55,7 @@
     "backend/src/api/process_patterns.py": "69d5b5b8aa8f4b821dd7dc1a532db5a22b767813e1298ff1a1979e64ac4b91ae",
     "backend/src/api/route_diagram_contract.py": "056e8bfb90e6832b678482cff1cd4c273bcb36ebb51207711007f384c0c60bfd",
     "backend/src/api/route_diagrams.py": "bd6704cf28f932cc1f3b5ca360daafb4aa5ac6c8ed9b4773d5ee6ed1173cdde4",
-    "backend/src/api/school_lunch_common.py": "6420047d873696e7ec1326b674c4de3b00ed375a09c5d7e7ab4dac60d7ab4462",
+    "backend/src/api/school_lunch_common.py": "d210c40df96d93b30ad0378ed28914d9c29e728b8f8ad2307456b615f4a1f7fe",
     "backend/src/api/school_lunch_timing.py": "7dd1443544aa161036d3237b7d28a556b54a9fb61c62d185e28ae3e273f7e6f9",
     "backend/src/api/school_lunch_timing_contract.py": "ed93abfd0fdf9a170381775aa2e743faf049cd3fbd573d99371578715172044c",
     "backend/src/api/school_lunch_variants.py": "c4a41b890621feddb314527530f0c428141ff684715a19795ec6357aadbe8b2b",
@@ -76,8 +76,8 @@
     "backend/src/data/work_schedule_original.xlsx": "20b8b0e58fc9aee7cae0ed0f6d8730028abc8da9f4e0c0513039bccaefc0976a",
     "backend/src/db.py": "9c49857c22d549debad972d92c1f91f78164ad413791bfc822877e6486ca1ce8",
     "backend/src/main.py": "09e99af1ea42adf8892b0c8efb121145afdcd5324eb194aed1354094cc605b2b",
-    "backend/src/migration_catalog.py": "64475b21c7b810775c2f03976eac6e74f8c9d1840eead31d5c497072cbd1efce",
-    "backend/src/migration_catalog_contracts.json": "5e7b8d18b07ed9545ef7c480798be9269e6c34a1fbdfc85dbe77752144a3741c",
+    "backend/src/migration_catalog.py": "f5650a2cfb58b4ce4c025ed7be0eb032456082d9d2e2e7f4032e96cb92181cb2",
+    "backend/src/migration_catalog_contracts.json": "c6d37e6218dd11991f9859cfc146f4f37abae74c2fc2c907cfa3d08c8c88632f",
     "backend/src/models/__init__.py": "893f14d6120d74ea3aa4e3948704c1d65b9d8981576b3f54dd03854c13262be4",
     "backend/src/models/implementation_price_draft.py": "235a585be084748f28a7e03b0a060352ff4272d6883a60a0eaef805a3a4f1d43",
     "backend/src/models/implementation_price_ocr_job.py": "6e4e79ae9768eeb2eafddac574484f0ac34fdebeaa616876ed612bd950fd37db",
@@ -189,7 +189,9 @@
     "worker/service/__init__.py": "f7c2bef8d21b43d78c690fb9d54cb26ef47e6bdbeb8d68a886dae59ac079e290",
     "worker/service/main.py": "799dcae2ff7911edd723fec689948189b0375bcc107428224bb97bc486706cd4",
     "worker/service/runtime.py": "12d9df172baefb6f665b007aef4dd5688252460719119218cfc7dfe8d14740fd",
-    "worker/service/shared_backend.py": "d0c48c70fe1edfc0c93fd6ae70df7f3a47a52693d938a4379854fae42e2d62b3"
+    "worker/service/shared_backend.py": "d0c48c70fe1edfc0c93fd6ae70df7f3a47a52693d938a4379854fae42e2d62b3",
+    "backend/src/services/computation_cache.py": "9f140ac8156c97447a4c29d81122ba765cb6f3f66d1a2e92636faa4337169171",
+    "backend/migrations/versions/0033_computation_cache.py": "787ee289de6adf63b10d69c57da6ef5c1dcd6e305343242728e010a6ac3d7a04"
   },
   "security_patches": [
     {
@@ -207,6 +209,11 @@
   "upstream_base_revision": "e32dfaee0feebc755c1807eb13878b6770549a4c",
   "upstream_delta_sha256": "0b8fa17dae63e7ea6ab879ede608151f67aa2ae251cae5de930bf5502392fa6a",
   "retained_extensions": [
+    {
+      "path": "backend/migrations/versions/0033_computation_cache.py",
+      "upstream_sha256": null,
+      "bundled_sha256": "787ee289de6adf63b10d69c57da6ef5c1dcd6e305343242728e010a6ac3d7a04"
+    },
     {
       "path": "backend/src/api/implementation_price_tables.py",
       "upstream_sha256": "be5a2ab683ed6d1c67377c873b7f0d7ad84b464f5e84117dac7ec0ba5686c780",
@@ -233,6 +240,21 @@
       "bundled_sha256": "bd6704cf28f932cc1f3b5ca360daafb4aa5ac6c8ed9b4773d5ee6ed1173cdde4"
     },
     {
+      "path": "backend/src/api/school_lunch_common.py",
+      "upstream_sha256": "6420047d873696e7ec1326b674c4de3b00ed375a09c5d7e7ab4dac60d7ab4462",
+      "bundled_sha256": "d210c40df96d93b30ad0378ed28914d9c29e728b8f8ad2307456b615f4a1f7fe"
+    },
+    {
+      "path": "backend/src/migration_catalog.py",
+      "upstream_sha256": "64475b21c7b810775c2f03976eac6e74f8c9d1840eead31d5c497072cbd1efce",
+      "bundled_sha256": "f5650a2cfb58b4ce4c025ed7be0eb032456082d9d2e2e7f4032e96cb92181cb2"
+    },
+    {
+      "path": "backend/src/migration_catalog_contracts.json",
+      "upstream_sha256": "5e7b8d18b07ed9545ef7c480798be9269e6c34a1fbdfc85dbe77752144a3741c",
+      "bundled_sha256": "c6d37e6218dd11991f9859cfc146f4f37abae74c2fc2c907cfa3d08c8c88632f"
+    },
+    {
       "path": "backend/src/schemas/menu_process.py",
       "upstream_sha256": "7b910a7364c76c3056f9165a00b34e8fb892275f7d7060a07768fa2d65ff32c3",
       "bundled_sha256": "98c3b8a056639a9beccbc150da13aab1cd77542584128218490f0eb248abd06b"
@@ -241,6 +263,11 @@
       "path": "backend/src/services/agent_daily_process.py",
       "upstream_sha256": null,
       "bundled_sha256": "1f540016d30302f06c037a0bae1767af1dd9ae49c711e835c70d5b86b0b5caf7"
+    },
+    {
+      "path": "backend/src/services/computation_cache.py",
+      "upstream_sha256": null,
+      "bundled_sha256": "9f140ac8156c97447a4c29d81122ba765cb6f3f66d1a2e92636faa4337169171"
     },
     {
       "path": "backend/src/services/implementation_price_table_service.py",

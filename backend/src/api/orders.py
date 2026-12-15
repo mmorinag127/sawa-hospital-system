@@ -1817,6 +1817,15 @@ def get_order_workflow_v2_sheet(order_id: str):
     return _workflow_v2_or_404(order_workflow_v2_service.get_saved_sheet(order_id))
 
 
+@router.post("/{order_id}/workflow-v2/sheet-source", dependencies=[Depends(require_role("operator"))])
+def prepare_order_workflow_v2_sheet_source(order_id: str):
+    from src.services.workflow_v2.sheet import prepare_shared_sheet
+    payload = _workflow_v2_or_404(prepare_shared_sheet(order_id))
+    if payload.get("source") == "workflow_v2_selected_ocr_projection":
+        return JSONResponse(content=payload)
+    return payload
+
+
 @router.get("/{order_id}/workflow-v2/sheet-source", dependencies=[Depends(require_role("operator"))])
 def get_order_workflow_v2_sheet_source(order_id: str, include_legacy_quantity_basis: bool = False):
     payload = _workflow_v2_or_404(order_workflow_v2_service.build_sheet_from_selected_ocr(
