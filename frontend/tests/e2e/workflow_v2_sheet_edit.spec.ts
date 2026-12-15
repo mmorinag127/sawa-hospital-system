@@ -297,7 +297,7 @@ test("workflow-v2 preserves local input and compares the latest saved cells on a
   expect(writes).toBe(1);
 });
 
-test("workflow-v2 does not silently replace a newer saved sheet during save preflight", async ({ page }) => {
+test("workflow-v2 does not silently replace a newer saved sheet when saving with a stale revision", async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page);
   const firstQuantity = page.locator('[data-sheet-row="0"][data-sheet-col="3"]');
   await expect(firstQuantity).toHaveValue("1");
@@ -307,7 +307,11 @@ test("workflow-v2 does not silently replace a newer saved sheet during save pref
   await page.getByRole("button", {name: "シートを保存"}).click();
   await expect(page.getByRole("region", {name: "編集中と最新保存の差分"})).toContainText("最新保存「456」");
   await expect(firstQuantity).toHaveValue("1");
-  expect(mounted.getWorkflowMutationHeaders()).toEqual([]);
+  expect(mounted.getWorkflowMutationHeaders()).toEqual([
+    { path: `/api/orders/${mounted.orderId}/workflow-v2/sheet`, ifMatch: '"7"' },
+  ]);
+  expect(mounted.sheet.rows[0][3]).toBe("456");
+  expect(mounted.workflow.saved_sheet_id).toBe("SHEET-ANOTHER-OPERATOR");
 });
 
 test("workflow-v2 lets operators resolve a blocked output cell without inventing zero", async ({ page }) => {

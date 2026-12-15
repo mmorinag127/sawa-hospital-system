@@ -226,8 +226,13 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       return;
     }
     if (path.endsWith(`/orders/${orderId}/workflow-v2/sheet`) && method === "PUT") {
+      const ifMatch = route.request().headers()["if-match"];
+      workflowMutationHeaders.push({ path, ifMatch });
+      if (ifMatch !== `"${workflowPayload.revision}"`) {
+        await route.fulfill({ status: 409, json: { detail: { error: "workflow_revision_conflict" } } });
+        return;
+      }
       savePayload = route.request().postDataJSON();
-      workflowMutationHeaders.push({ path, ifMatch: route.request().headers()["if-match"] });
       nextWorkflowRevision += 1;
       Object.assign(sheetPayload, savePayload.sheet);
       Object.assign(workflowPayload, { revision: nextWorkflowRevision, saved_sheet_id: "SHEET-E2E-002" });

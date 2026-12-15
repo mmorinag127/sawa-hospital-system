@@ -19,7 +19,8 @@ for (const status of [200, 409] as const) test(`current OCR selection uses the e
     ] };
   let sheetReads = 0;
   await page.route("**/workflow-v2/sheet-source", async route => {
-    expect(route.request().method()).toBe("GET");
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({});
     expect(mounted.workflow.selected_ocr_result_id).toBe("OCR-E2E-002");
     sheetReads++;
     await route.fulfill({ status: 200, json: { order_id: mounted.orderId,
