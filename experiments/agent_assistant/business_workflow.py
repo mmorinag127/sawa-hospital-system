@@ -458,13 +458,27 @@ class BusinessWorkflow:
             # still refuses any mutation whose result is unknown.
             await run_blocking(self.activate, run)
             await self.tools.sandbox.start(await run_blocking(self.store.get, ident))
-            await self.complete(await run_blocking(self.store.get, ident), review)
-            await self.release_completed(await run_blocking(self.store.get, ident))
-            await run_blocking(self.checkpoint, ident, phase='completed')
+            # Model work is quiescent. Fetch its receipts while the independent
+            # native commands run, but settle charges only after completion.
+            gemini = getattr(self.providers, 'gemini', None) if run.get('provider') == 'gemini' else None
+            usage = (asyncio.create_task(gemini.fetch_usage(ident))
+                     if gemini and run.get('session_id') else None)
+            try:
+                await self.complete(await run_blocking(self.store.get, ident), review)
+                await self.release_completed(await run_blocking(self.store.get, ident))
+                await run_blocking(self.checkpoint, ident, phase='completed')
+            except BaseException:
+                if usage is not None:
+                    usage.cancel()
+                    await asyncio.gather(usage, return_exceptions=True)
+                raise
             try:
                 if not (await run_blocking(self.store.get, ident))['session_id'] and not await run_blocking(self.store.events, ident, kinds=('gemini_dispatch', 'agent.custom_tool_use')):
                     await run_blocking(self.store.release_unstarted_model, ident, run['generation'])
                     await run_blocking(self.store.event, ident, 'business_no_model_usage', {'reason': 'モデル接続を開始せず正規APIだけで業務完了'})
+                elif usage is not None:
+                    await gemini.refresh_usage(ident, release=True, terminal_generation=run['generation'],
+                                               receipts=await usage)
                 else:
                     await self.providers.refresh_usage(ident, release=True, terminal_generation=run['generation'])
             except Exception:
@@ -515,12 +529,13 @@ class BusinessWorkflow:
             await run_blocking(self.activate, run)
             run = await run_blocking(self.store.get, ident)
             from .fax_preparation import can_prepare_review, enabled, prepare
+            checked = {}
             if (run['task_id'] == 'hospital_review_faxes' and not enabled(run)
                     and not run.get('session_id') and not review
-                    and await can_prepare_review(self.tools, run)):
+                    and await can_prepare_review(self.tools, run, checked=checked)):
                 await run_blocking(self.checkpoint, ident, fax_harness=2)
                 run = await run_blocking(self.store.get, ident)
-            if enabled(run) and not await prepare(self, run):
+            if enabled(run) and not await prepare(self, run, checked=checked):
                 return True
             if await self.choose_layout(run):
                 return False

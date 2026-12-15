@@ -1584,7 +1584,10 @@ def _enqueue_workflow_v2_evidence_rerun(
 
 
 @router.get("/{order_id}/workflow-v2", dependencies=[Depends(require_role("operator"))])
-def get_order_workflow_v2(order_id: str, references_only: bool = False, projection_token: str | None = None):
+def get_order_workflow_v2(order_id: str, references_only: bool = False, projection_token: str | None = None,
+                          identity_only: bool = False):
+    if identity_only:
+        return _workflow_v2_or_404(order_workflow_v2_service.get_workflow_readonly(order_id, identity_only=True))
     if references_only:
         from src.services.workflow_v2.projection import get_workflow_references
         references = _workflow_v2_or_404(get_workflow_references(order_id))
@@ -1872,8 +1875,8 @@ def review_and_save_sheet(order_id: str, body: WorkflowV2SheetSaveBody,
 
 @router.post("/{order_id}/workflow-v2/bag-and-confirm", dependencies=[Depends(require_role("operator"))])
 def bag_and_confirm_order(order_id: str, expected_revision: int = Depends(_require_workflow_if_match)):
-    bagged = run_order_workflow_v2_bagging(order_id, expected_revision)
-    return confirm_order_workflow_v2(order_id, None, _receipt_revision(bagged))
+    return _workflow_v2_or_404(order_workflow_v2_service.run_bagging(
+        order_id, expected_revision=expected_revision, confirm=True))
 
 
 @router.put("/{order_id}/workflow-v2/sheet", dependencies=[Depends(require_role("operator"))])

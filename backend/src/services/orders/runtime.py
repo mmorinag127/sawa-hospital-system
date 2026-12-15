@@ -158,20 +158,17 @@ def _capture_synchronous_cache_write_input(order_id: str, *, write_session: Any 
         else:
             input_versions = synchronous_input_versions(order, evidence, draft, cache, seal_ocr=for_materialization)
             input_versions["selected_pdf_receipt"] = pdf_receipt
-        if _for_read_projection:
-            # Only the canonical menu payload is consumed by the read candidate.
-            # Keep the full acceptance payload: its digest covers every key.
+        if for_materialization or _for_read_projection:
+            # Selection was checked above. The menu builder consumes stored OCR
+            # fields only. The write fence still owns the full input versions.
             from src.services.recognition_acceptance_service import KEY as acceptance_key
             payload = evidence.payload_json if isinstance(evidence.payload_json, dict) else {}
             if (evidence.artifact_manifest_json or {}).get(acceptance_key) is not None:
-                read_payload = deepcopy(payload)
+                menu_payload = deepcopy(payload)
             else:
-                read_payload = ocr_evidence_service._extract_evidence_payload(
-                    {key: value for key, value in payload.items()
-                     if key not in {"diagnostic_pipeline_output", "_ocr_execution"}},
-                    _analysis=_analysis,
-                )
-            captured_evidence = {"id": evidence.id, "payload_json": read_payload}
+                menu_payload = ocr_evidence_service._normalized_evidence_fields(
+                    payload, copy_fields=False, omit_execution=_for_read_projection)
+            captured_evidence = {"id": evidence.id, "payload_json": menu_payload}
         else:
             captured_evidence = ocr_evidence_service._serialize_evidence_run(evidence, include_payload=True, _analysis=_analysis)
         return {

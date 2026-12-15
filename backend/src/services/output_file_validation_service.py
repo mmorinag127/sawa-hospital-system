@@ -58,7 +58,10 @@ def _validate_content(order_id: str, kind: str, content: bytes):
     else:
         paths = output_builder.build_output_preview(order_id, kind)
         path = paths["delivery_note" if kind == "delivery" else "aggregate"]
-    expected = business_content(Path(path).read_bytes(), kind)
+    generated = Path(path).read_bytes()
+    if generated == content:
+        return
+    expected = business_content(generated, kind)
     if received != expected:
         raise ValueError("output_business_content_mismatch:" + kind)
 

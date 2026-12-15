@@ -447,7 +447,8 @@ def _persist_ocr_rerun_completion(
 ):
     if is_selected_pdf_failure(error):
         own_payload = None
-    with _ocr_result_transaction() as session:
+    from src.services.canonical_ocr_artifact_service import completion_analysis
+    with completion_analysis(), _ocr_result_transaction() as session:
         if not _workflow_attempt_write_fence(session, job_id, order_id, source_failure=error):
             raise ValueError("reparse_attempt_superseded")
         job = session.get(OcrJob, job_id)
@@ -488,6 +489,8 @@ def _persist_ocr_rerun_completion(
                     raise ValueError(projection_error or "native_ingest_projection_blocked")
                 original = processing_start_read_input()
                 configured = original["configured_input"]
+                from src.services.projection_versions import publish_assignment
+                publish_assignment(session, order_id, evidence["id"], configured["facility"], bundle.get("assignment"))
                 quantity_review = _materialization_quantity_cell_issues(fields=sheet.get('fields'),
                     rows_payload=sheet.get('rows'), template=configured['facility']['fax_template'])
                 from src.services.sheet_quantity_value_service import pending_cells

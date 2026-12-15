@@ -70,7 +70,7 @@ class Native:
                 wf['saved_sheet_id'] = 'S'+order_id
             if path.endswith(('/confirm', '/bag-and-confirm')):
                 wf['state'] = 'confirmed'
-            wf['revision'] += 3 if path.endswith('/review-and-save') else 2 if path.endswith('/bag-and-confirm') else 1
+            wf['revision'] += 3 if path.endswith('/review-and-save') else 1
             return httpx.Response(200, json={'workflow': wf})
         if path.endswith('/document'):
             return httpx.Response(200, content=self.pdf, headers={'content-type': 'application/pdf'})

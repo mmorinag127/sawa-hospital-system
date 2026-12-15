@@ -307,3 +307,22 @@ def test_stop_during_create_keeps_receipt_without_executing_late_tools(tmp_path,
             assert bool(cancelled)==(outcome=='in_progress')
         await agent.client.aclose()
     asyncio.run(scenario())
+
+
+def test_usage_collection_is_read_only_and_rejects_new_interactions(tmp_path, monkeypatch):
+    from experiments.agent_assistant.store import Conflict
+    async def scenario():
+        async def handler(request):
+            return httpx.Response(200, json=interaction('first'))
+        agent, store, _, _, run = fixture(tmp_path, monkeypatch, handler)
+        ident = run['id']
+        store.event(ident, 'gemini_response', {'id': 'first', 'dispatch': 'a'})
+        before = store.get(ident)
+        receipts = await agent.fetch_usage(ident)
+        assert store.get(ident) == before
+        store.event(ident, 'gemini_response', {'id': 'second', 'dispatch': 'b'})
+        with pytest.raises(Conflict, match='未確定'):
+            await agent.refresh_usage(ident, release=True, receipts=receipts)
+        assert store.get(ident)['reserved'] == before['reserved']
+        await agent.client.aclose()
+    asyncio.run(scenario())

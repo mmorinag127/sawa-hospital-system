@@ -3,7 +3,8 @@
 from copy import deepcopy
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
-from contextvars import copy_context
+from contextvars import copy_context, ContextVar
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -47,10 +48,27 @@ def _submit_transfer(function, *args):
     return future
 
 
+_current_analysis = ContextVar("ocr_completion_analysis", default=None)
+
+
+@contextmanager
+def completion_analysis():
+    token = _current_analysis.set(_EvidenceAnalysis())
+    try:
+        yield
+    finally:
+        _current_analysis.reset(token)
+
+
+def operation_analysis():
+    return _current_analysis.get() or _EvidenceAnalysis()
+
+
 class _EvidenceAnalysis:
     """Successful pure work owned by one evidence operation, never a read cache."""
 
     def __init__(self):
+        self.structure = None
         self.recognition_review = None
         self.assignment = None
         self.target_plan = None
@@ -108,13 +126,15 @@ def _analysis_input_bytes(value):
         containers.add(identity)
         active.add(identity)
         if kind is dict:
-            if any(type(key) is not str for key in item):
-                raise ValueError("non_native_analysis_input")
-            for entry in item.values():
-                native(entry)
+            for key, entry in item.items():
+                if type(key) is not str:
+                    raise ValueError("non_native_analysis_input")
+                if entry is not None and type(entry) not in (str, bool, int):
+                    native(entry)
         else:
             for entry in item:
-                native(entry)
+                if entry is not None and type(entry) not in (str, bool, int):
+                    native(entry)
         active.remove(identity)
 
     try:

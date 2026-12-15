@@ -533,3 +533,68 @@ def test_outer_payload_subclass_get_item_review_mismatch_cannot_reuse_success(pa
     new = outcome(lambda: orders._validate_hakodate_owned_artifacts(changed, source, _analysis=analysis))
     assert old == new == ("error", ValueError, "hakodate_recognition_review_invalid")
     assert review.call_count == 2
+
+
+def test_completion_reuses_only_unchanged_structure(packet_row, monkeypatch):
+    from src.services.orders import hakodate
+    payload = packet_row("ready").payload_json
+    source = payload["hakodate_repair_source_receipt"]
+    check = Mock(wraps=hakodate._validate_owned_structure)
+    monkeypatch.setattr(hakodate, "_validate_owned_structure", check)
+    live = Mock(wraps=artifacts.validate_payload)
+    monkeypatch.setattr(artifacts, "validate_payload", live)
+    with artifacts.completion_analysis():
+        hakodate._validate_hakodate_owned_artifacts(payload, source)
+        hakodate._validate_hakodate_owned_artifacts(deepcopy(payload), source)
+        assert check.call_count == 1 and live.call_count == 2
+        changed = deepcopy(payload)
+        changed["hakodate_ocr_evidence"]["records"][0]["evidence_id"] = ""
+        with pytest.raises(ValueError):
+            hakodate._validate_hakodate_owned_artifacts(changed, source)
+        assert check.call_count == 2
+    with artifacts.completion_analysis():
+        hakodate._validate_hakodate_owned_artifacts(payload, source)
+        assert check.call_count == 3
+
+
+def test_template_reuse_restores_files_and_invalidates_inputs(tmp_path, monkeypatch):
+    from src.services import ocr_structure_template as templates
+    master = tmp_path / "master.xlsx"
+    master.write_bytes(b"original")
+    monkeypatch.setattr(templates.forms, "MASTER_TEMPLATE_PATH", master)
+    monkeypatch.setattr(templates, "_templates", templates.OrderedDict())
+    calls = []
+    def prepare(name, week="week", menu="menu", facility="f"):
+        xlsx, pdf = tmp_path / (name + ".xlsx"), tmp_path / (name + ".pdf")
+        def build():
+            calls.append(name)
+            xlsx.write_bytes(b"workbook")
+            pdf.write_bytes(b"pdf")
+            return [1], [2], [3]
+        result = templates.prepare(xlsx, pdf, {"facility": facility}, week, [menu], "sheet", 2, 3, build)
+        assert xlsx.read_bytes() == b"workbook" and pdf.read_bytes() == b"pdf"
+        return result
+    prepare("one")[0].clear()
+    assert prepare("two")[0] == [1]
+    prepare("three", week="changed")
+    prepare("four", menu="changed")
+    prepare("five", facility="changed")
+    master.write_bytes(b"edited")
+    prepare("six")
+    assert calls == ["one", "three", "four", "five", "six"]
+
+
+def test_reused_structure_rechecks_changed_records(packet_row, monkeypatch):
+    from src.services.orders import hakodate
+    payload = packet_row("ready").payload_json
+    source = payload["hakodate_repair_source_receipt"]
+    review = Mock(wraps=hakodate._validate_hakodate_recognition_review)
+    monkeypatch.setattr(hakodate, "_validate_hakodate_recognition_review", review)
+    with artifacts.completion_analysis():
+        hakodate._validate_hakodate_owned_artifacts(payload, source)
+        changed = deepcopy(payload)
+        changed["hakodate_ocr_evidence"]["records"][0]["probe"] = "changed"
+        if "hakodate_ocr_evidence_records" in changed:
+            changed["hakodate_ocr_evidence_records"][0]["probe"] = "changed"
+        hakodate._validate_hakodate_owned_artifacts(changed, source)
+        assert review.call_count == 2

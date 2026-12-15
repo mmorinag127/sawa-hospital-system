@@ -141,15 +141,30 @@ class Gemini(Managed):
             if e['kind'] == 'gemini_rejected': responses.add(e['payload']['dispatch'])
         return dispatches - responses
 
-    async def refresh_usage(self, ident, release=False, *, terminal_generation=None):
+    async def interaction_ids(self, ident):
+        events = await run_blocking(self.store.events, ident, kinds=('gemini_response',))
+        return tuple(dict.fromkeys(e['payload']['id'] for e in events))
+
+    async def fetch_usage(self, ident):
+        """Read provider receipts without touching the run or releasing its budget."""
+        receipts = {}
+        for interaction_id in await self.interaction_ids(ident):
+            value = await self.request('GET', '/' + quote(interaction_id, safe=''))
+            if value.get('id') != interaction_id:
+                raise Conflict('Gemini実行IDが一致しません')
+            receipts[interaction_id] = value
+        return receipts
+
+    async def refresh_usage(self, ident, release=False, *, terminal_generation=None, receipts=None):
         if terminal_generation is None:
             terminal_generation = (await run_blocking(self.store.get, ident))['generation']
-        ids = list(dict.fromkeys(e['payload']['id'] for e in await run_blocking(self.store.events, ident, kinds=('gemini_response',))))
-        if not ids: raise Conflict('Geminiの実行結果が未確定です。予約額を保持します')
-        for interaction_id in ids:
-            value = await self.request('GET', '/' + quote(interaction_id, safe=''))
-            if value.get('id') != interaction_id: raise Conflict('Gemini実行IDが一致しません')
-            if release and value.get('status') not in QUIET: raise Conflict('Geminiの停止確認待ちです')
+        if receipts is None:
+            receipts = await self.fetch_usage(ident)
+        if not receipts or tuple(receipts) != await self.interaction_ids(ident):
+            raise Conflict('Geminiの実行結果が未確定です。予約額を保持します')
+        for value in receipts.values():
+            if release and value.get('status') not in QUIET:
+                raise Conflict('Geminiの停止確認待ちです')
             await run_blocking(self.record_usage, ident, value)
         if release:
             if await run_blocking(self.unsettled, ident): raise Conflict('Geminiの送信結果が未確定です。再送せず予約額を保持します')
@@ -230,7 +245,7 @@ class Gemini(Managed):
                 if output_limit < 1:
                     await run_blocking(self.store.update, ident, expected_generation=generation, status='budget_reached')
                     return
-                body = {'model': pin['model'], 'input': inputs, 'system_instruction': system_for(self.tools),
+                body = {'model': pin['model'], 'input': inputs, 'system_instruction': system_for(self.tools, run=run),
                     'store': True, 'background': False, 'generation_config': {'max_output_tokens': output_limit},
                     'tools': [{'type': 'function', 'name': d['name'], 'description': d['description'], 'parameters': d['input_schema']} for d in model_definitions(self.tools, run)]}
                 if pin.get('thinking_level'):

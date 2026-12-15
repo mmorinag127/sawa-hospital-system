@@ -265,7 +265,7 @@ def _current_bagging_result(session: Any, row: OrderWorkflowState) -> dict[str, 
 
 
 @workflow_command
-def run_bagging(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
+def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any] | None, str | None]:
     with session_scope() as session:
         order, error = _get_order_or_error(session, order_id)
         if error:
@@ -331,6 +331,15 @@ def run_bagging(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
         meta["anomaly_review"] = None
         meta["output_bundle_id"] = output_bundle["output_bundle_id"]
         meta["output_bundle"] = None
+        if confirm:
+            from .confirmation import confirm_prepared
+            # Keep the original revision until the final write fence. No
+            # intermediate workflow is visible or committed on failure.
+            meta.update(bagging_result=bagging_result, output_bundle=output_bundle)
+            result, error = confirm_prepared(session, order, workflow, meta, None)
+            if error:
+                session.rollback()
+            return result, error
         _write_workflow_meta(workflow, meta)
         workflow.state = "output_review"
         workflow.headline = "袋分け結果と出力内容を確認してください"

@@ -1,4 +1,7 @@
 """Small, transactionally maintained identities for selected projection inputs."""
+import json
+import zlib
+
 from sqlalchemy import inspect, text
 
 
@@ -34,3 +37,31 @@ def cache_version(session, order_id, *, lock):
         query += " FOR UPDATE OF c, v"
     token = session.execute(text(query), {"oid": order_id}).scalar_one_or_none()
     return {"order_id": order_id, "cache_version_v1": token} if token else None
+
+
+def assignment_key(order_id, version, facility_id, template_id, facility):
+    from src.services import computation_cache as cache
+    return cache.identity("hakodate-assignment/v2", order_id,
+                          [version, facility_id, template_id or None, facility])
+
+
+def publish_assignment(session, order_id, evidence_id, facility, assignment):
+    from src.services import computation_cache as cache
+    if not assignment or not cache.available(session) or not inspect(session.connection()).has_table("projection_input_versions"):
+        return
+    token = session.execute(text("SELECT token FROM projection_input_versions "
+                                 "WHERE source='order_ocr_evidence_runs' AND row_id=:id"),
+                            {"id": evidence_id}).scalar_one_or_none()
+    if token:
+        key = assignment_key(order_id, {"id": evidence_id, "token": token},
+                             assignment["facility_id"], assignment["template_id"], facility)
+        # The editor never consumes raw evidence or per-record assignments.
+        fields = ("target_cells", "sheet_output", "metrics", "status", "assignment_mode", "blockers", "warnings")
+        projection = {name: assignment[name] for name in fields if name in assignment}
+        cache.publish(session, key, zlib.compress(cache.encode(projection), level=1))
+
+
+def read_assignment(session, key):
+    from src.services import computation_cache as cache
+    body = cache.read(session, key)
+    return json.loads(zlib.decompress(body)) if body is not None else None

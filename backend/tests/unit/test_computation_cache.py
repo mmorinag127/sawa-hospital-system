@@ -38,3 +38,19 @@ def test_profile_sets_are_unordered_but_not_interchangeable_with_list_or_text():
     assert key({"甲", "乙"}) != key(["乙", "甲"])
     assert key(date(2026, 1, 4)) != key("2026-01-04")
     assert key({1: "value"}) != key({"1": "value"})
+
+
+def test_assignment_requires_matching_evidence_and_configuration():
+    from src.services.projection_versions import assignment_key, publish_assignment, read_assignment
+    with Session(create_engine("sqlite://")) as session:
+        session.execute(text("CREATE TABLE computation_cache(slot TEXT PRIMARY KEY, version TEXT, body BLOB, checksum TEXT)"))
+        session.execute(text("CREATE TABLE projection_input_versions(source TEXT, row_id TEXT, token TEXT)"))
+        session.execute(text("INSERT INTO projection_input_versions VALUES ('order_ocr_evidence_runs','e','a')"))
+        assignment = {"facility_id": "f", "template_id": "t", "target_cells": [1]}
+        publish_assignment(session, "o", "e", {"fields": [1]}, assignment)
+        def read(token="a", fields=(1,), template="t"):
+            return read_assignment(session, assignment_key("o", {"id": "e", "token": token}, "f", template, {"fields": list(fields)}))
+        assert read() == {"target_cells": [1]}
+        assert read(token="b") is None
+        assert read(fields=(2,)) is None
+        assert read(template="other") is None

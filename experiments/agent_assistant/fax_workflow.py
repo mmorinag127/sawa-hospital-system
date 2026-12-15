@@ -173,6 +173,7 @@ class FaxWorkflow:
         query = {"params": {"wait_seconds": 30}} if wait else {}
         source = (await self.get(run, f"/ingest/uploads/{item['fax_id']}", **query)).json()
         snap = item["snapshot"]
+        previous = dict(snap)
         for original, actual in (("sha256", "content_sha256"), ("facility_id", "facility_hint"), ("week", "week_hint")):
             if not snap.get(original) or snap[original] != source.get(actual):
                 raise Conflict("FAXの原本・施設・対象週が依頼開始時から変更されています")
@@ -183,7 +184,8 @@ class FaxWorkflow:
                 raise Conflict("FAXと注文・原本の対応が変更されています")
             if source.get(actual):
                 snap[key] = source[actual]
-        await run_blocking(self.set, run["id"], item["fax_id"], snapshot=snap)
+        if snap != previous:
+            await run_blocking(self.set, run["id"], item["fax_id"], snapshot=snap)
         return source
 
     def accepted_recovery(self, run, item):
@@ -268,7 +270,8 @@ class FaxWorkflow:
                 elif status != "completed" and not await run_blocking(self.accepted_recovery, run,item):
                     raise Conflict("FAX取込が要確認または失敗です。履歴を確認してください")
                 elif source.get("current_order_id"):
-                    wf = (await self.get(run, f"/orders/{source['current_order_id']}/workflow-v2")).json()
+                    wf = (await self.get(run, f"/orders/{source['current_order_id']}/workflow-v2",
+                                         params={"identity_only": "true"})).json()
                     if observed_workflows is not None:
                         observed_workflows[source["current_order_id"]] = wf
                     if wf.get("state") == "confirmed":

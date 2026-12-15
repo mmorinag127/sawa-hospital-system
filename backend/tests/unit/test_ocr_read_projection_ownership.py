@@ -190,7 +190,7 @@ def test_dict_subclass_keeps_deepcopy():
     assert original["nested"] == ["raw"]
 
 
-def test_only_selectability_and_metadata_summary_borrow_other_edit_consumers_keep_copies():
+def test_only_read_validators_and_metadata_summary_borrow_edit_consumers_keep_copies():
     calls = []
     helper_calls = []
     for path in (ROOT / "backend/src").rglob("*.py"):
@@ -204,8 +204,27 @@ def test_only_selectability_and_metadata_summary_borrow_other_edit_consumers_kee
                     (isinstance(node.func, ast.Name) and node.func.id == "_payload_for_evidence_with_accepted_values")
                     or (isinstance(node.func, ast.Attribute) and node.func.attr == "_payload_for_evidence_with_accepted_values")):
                 helper_calls.append((path, node))
-    assert len(calls) == 7
-    summary_calls = [(path, node) for path, node in calls if node.keywords]
+    assert len(calls) == 10
+    borrowed = set()
+    summary_calls = []
+    for path, node in calls:
+        if not node.keywords:
+            continue
+        if isinstance(node.keywords[0].value, ast.Name):
+            summary_calls.append((path, node))
+            continue
+        if isinstance(node.keywords[0].value, ast.Compare):
+            assert path.name == "sheet.py" and len(node.keywords) == 1
+            assert node.keywords[0].arg == "copy_payload" and ast.unparse(node.keywords[0].value) == "compact is None"
+        else:
+            assert [(k.arg, ast.literal_eval(k.value)) for k in node.keywords] == [("copy_payload", False)]
+        owner = next(f for f in ast.parse(path.read_text()).body
+                     if isinstance(f, ast.FunctionDef) and f.lineno <= node.lineno <= f.end_lineno)
+        borrowed.add((path.name, owner.name))
+    assert borrowed == {("sheet.py", "unchanged_projection"), ("sheet.py", "_recheck_projection"),
+                        ("hakodate.py", "_validate_selected_hakodate_artifacts"),
+                        ("ocr_evidence_service.py", "_validated_selection"),
+                        ("sheet.py", "_build_sheet_from_selected_ocr")}
     assert len(summary_calls) == 1
     summary_path, summary_call = summary_calls[0]
     assert summary_path.name == "ocr_evidence_service.py"
@@ -238,7 +257,7 @@ def test_only_selectability_and_metadata_summary_borrow_other_edit_consumers_kee
     assert [(keyword.arg, ast.literal_eval(keyword.value)) for keyword in node.keywords] == [("copy_payload", False)]
     tree = ast.parse(path.read_text())
     function = next(item for item in tree.body if isinstance(item, ast.FunctionDef)
-                    and item.name == "evidence_run_selectability_error")
+                    and item.name == "_check_selectability")
     assert function.lineno <= node.lineno <= function.end_lineno
     def _service_bucket(file_path):
         if file_path.parent.name == "orders" or file_path.name == "order_service.py":
@@ -249,8 +268,8 @@ def test_only_selectability_and_metadata_summary_borrow_other_edit_consumers_kee
 
     assert {name: sum(_service_bucket(path) == name for path, _ in calls) for name in
             ("ocr_evidence_service.py", "order_service", "order_workflow_v2_service")} == {
-                "ocr_evidence_service.py": 1, "order_service": 4, "order_workflow_v2_service": 2}
-    assert sum(not node.keywords for _, node in calls) == 6
+                "ocr_evidence_service.py": 2, "order_service": 4, "order_workflow_v2_service": 4}
+    assert sum(not node.keywords for _, node in calls) == 4
 
 
 @pytest.mark.parametrize("mode", ["ready", "review", "accepted", "diagnostic", "operatorEdited"])

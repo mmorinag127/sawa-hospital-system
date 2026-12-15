@@ -285,9 +285,9 @@ def classify_evidence_payload(payload: object, *, expected_hakodate_source: dict
             "status": status or None,
             "stage": stage or None,
         }
-    from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
+    from src.services.canonical_ocr_artifact_service import operation_analysis
     if _analysis is None:
-        _analysis = _EvidenceAnalysis()
+        _analysis = operation_analysis()
     hakodate_state = _summarize_hakodate_payload(payload, expected_source=expected_hakodate_source, _analysis=_analysis)
     if isinstance(hakodate_state, dict):
         blockers = [str(item).strip() for item in (hakodate_state.get("blockers") or []) if str(item).strip()]
@@ -321,8 +321,16 @@ def classify_evidence_payload(payload: object, *, expected_hakodate_source: dict
 
 
 def _extract_evidence_payload(payload: dict[str, Any], *, _analysis=None, copy_fields=True) -> dict[str, Any]:
+    extracted = _normalized_evidence_fields(payload, copy_fields=copy_fields)
+    enriched = evidence_manifest_service.ensure_evidence_manifest(extracted, _analysis=_analysis)
+    return dict(enriched) if isinstance(enriched, dict) else extracted
+
+
+def _normalized_evidence_fields(payload, *, copy_fields=True, omit_execution=False):
     extracted: dict[str, Any] = {}
     for key in _EVIDENCE_META_KEYS + _EVIDENCE_ARTIFACT_KEYS:
+        if omit_execution and key in {"diagnostic_pipeline_output", "_ocr_execution"}:
+            continue
         if key in payload:
             extracted[key] = copy.deepcopy(payload.get(key)) if copy_fields else payload.get(key)
     resolution = template_resolution_service.normalize_template_resolution_state(
@@ -341,8 +349,7 @@ def _extract_evidence_payload(payload: dict[str, Any], *, _analysis=None, copy_f
             extracted["grid_column_edges"] = copy.deepcopy(effective_grid_metadata.get("grid_column_edges"))
         if not extracted.get("grid_row_edges") and isinstance(effective_grid_metadata.get("grid_row_edges"), list):
             extracted["grid_row_edges"] = copy.deepcopy(effective_grid_metadata.get("grid_row_edges"))
-    enriched = evidence_manifest_service.ensure_evidence_manifest(extracted, _analysis=_analysis)
-    return dict(enriched) if isinstance(enriched, dict) else extracted
+    return extracted
 
 
 def payload_has_quantity_column_semantics(payload: dict[str, Any] | None) -> bool:
@@ -522,8 +529,8 @@ def build_evidence_run_record(
     normalized_order_id = str(order_id or "").strip()
     if not normalized_order_id:
         return None
-    from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
-    analysis = _EvidenceAnalysis()
+    from src.services.canonical_ocr_artifact_service import operation_analysis
+    analysis = operation_analysis()
     payload_state = classify_evidence_payload(payload, _analysis=analysis)
     if not isinstance(payload, dict):
         return None
@@ -616,7 +623,7 @@ def persist_evidence_run(
             expected_workflow_revision=expected_workflow_revision,
         ):
             return None
-        if record["status"] == "ready" and isinstance(payload, dict) and _extract_hakodate_target_cells(payload):
+        if record["status"] == "ready" and isinstance(payload, dict) and _extract_hakodate_target_cells(payload, copy_records=False):
             from src.services import order_service
             from src.services.workflow_attempt_guard_service import processing_start_configured_input, processing_start_pdf_receipt
             expected_source = order_service._hakodate_owned_source(processing_start_configured_input(), processing_start_pdf_receipt())
@@ -711,7 +718,7 @@ def persist_evidence_run(
         )
         session.add(run)
         session.flush()
-        created = _serialize_evidence_run(run, include_payload=True)
+        created = _serialize_evidence_run(run, include_payload=True, _fresh_record=True)
         created["created"] = True
         if write_session is not None:
             from src.models.order_current_state import OrderCurrentState
@@ -760,7 +767,7 @@ def get_evidence_run(evidence_run_id: str) -> dict[str, Any] | None:
 
 def get_selected_evidence_run(order_id: str, *, require_selectable: bool = True) -> dict[str, Any] | None:
     from src.models.order_workflow_state import OrderWorkflowState
-    from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
+    from src.services.canonical_ocr_artifact_service import operation_analysis
 
     with session_scope() as session:
         workflow = session.get(OrderWorkflowState, order_id)
@@ -770,7 +777,7 @@ def get_selected_evidence_run(order_id: str, *, require_selectable: bool = True)
             or row.template_version_id != workflow.template_version_id
         ):
             return None
-        analysis = _EvidenceAnalysis()
+        analysis = operation_analysis()
         if not evidence_run_is_selectable(row, _analysis=analysis):
             if require_selectable:
                 return None
@@ -802,24 +809,18 @@ class _EvidenceReadOperation:
 
     def selectability_error(self, row, *, _analysis=None):
         from sqlalchemy import inspect
-        from src.services.canonical_ocr_artifact_service import _analysis_input_bytes
 
         if not self.active:
             raise ValueError("evidence_read_operation_closed")
         model = inspect(row, raiseerr=False)
         if model is None or model.session is not self.session:
             return evidence_run_selectability_error(row, _analysis=_analysis)
-        binding = _analysis_input_bytes([
-            row.id, row.order_id, row.template_version_id, row.schema_version,
-            row.producer_version, row.source, row.status, row.artifact_digest,
-            row.payload_json, row.artifact_manifest_json, row.capabilities_json,
-            row.degraded_reasons_json,
-        ])
+        binding = _selection_binding(row)
         if (binding is not None and self._selected is not None
                 and self._selected[0] is row and self._selected[1] == binding):
             return None
         self._selected = None
-        error = evidence_run_selectability_error(row, _analysis=_analysis)
+        error = _validated_selection(row, _analysis, binding)
         if error is None and binding is not None and len(binding) <= 64 * 1024 * 1024:
             self._selected = (row, binding)
         return error
@@ -831,14 +832,15 @@ _selectable = OrderedDict()
 _selectable_lock = Lock()
 
 
-def _selection_key(row):
+def _selection_binding(row):
     from src.services.canonical_ocr_artifact_service import _analysis_input_bytes
-    if (not isinstance(row, OrderOcrEvidenceRun) or type(row.payload_json) is not dict
-            or not row.payload_json.get("hakodate_canonical_pipeline")):
-        return None
-    binding = _analysis_input_bytes([row.id, row.order_id, row.status, row.source, row.producer_version,
-                                     row.artifact_digest, row.payload_json, row.artifact_manifest_json])
-    return hashlib.sha256(binding).digest() if binding is not None else None
+    return _analysis_input_bytes([
+            row.id, row.order_id, row.template_version_id, row.schema_version,
+            row.producer_version, row.source, row.status, row.artifact_digest,
+            row.payload_json, row.artifact_manifest_json, row.capabilities_json,
+            row.degraded_reasons_json,
+        ])
+
 
 
 def evidence_run_selectability_error(row: OrderOcrEvidenceRun, *, _analysis=None, _read_operation=None) -> str | None:
@@ -846,7 +848,14 @@ def evidence_run_selectability_error(row: OrderOcrEvidenceRun, *, _analysis=None
         if not isinstance(_read_operation, _EvidenceReadOperation):
             raise ValueError("evidence_read_operation_invalid")
         return _read_operation.selectability_error(row, _analysis=_analysis)
-    key = _selection_key(row)
+    return _validated_selection(row, _analysis, _selection_binding(row) if isinstance(row, OrderOcrEvidenceRun) else None)
+
+
+def _validated_selection(row, _analysis, binding):
+    key = None
+    if (binding is not None and isinstance(row, OrderOcrEvidenceRun)
+            and type(row.payload_json) is dict and row.payload_json.get("hakodate_canonical_pipeline")):
+        key = hashlib.sha256(binding).digest()
     if key is not None:
         with _selectable_lock:
             hit = key in _selectable
@@ -960,22 +969,30 @@ def _serialize_evidence_run(
     *,
     include_payload: bool,
     _analysis=None,
+    _fresh_record=False,
 ) -> dict[str, Any]:
-    from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
+    from src.services.canonical_ocr_artifact_service import operation_analysis
     if _analysis is None:
-        _analysis = _EvidenceAnalysis()
-    payload_json = _extract_evidence_payload(row.payload_json if isinstance(row.payload_json, dict) else {},
-        _analysis=_analysis, copy_fields=include_payload)
-    acceptance = (row.artifact_manifest_json or {}).get(recognition_acceptance.KEY)
-    if acceptance is not None:
-        payload_json = copy.deepcopy(row.payload_json) if include_payload else dict(row.payload_json)
+        _analysis = operation_analysis()
     manifest = copy.deepcopy(row.artifact_manifest_json) if isinstance(row.artifact_manifest_json, dict) else None
-    capabilities = _build_capabilities(recognition_acceptance.payload_for_evidence(row, copy_payload=include_payload)
-        if acceptance is not None else payload_json, _analysis=_analysis)
-    capabilities["legacy_editable"] = bool(str(row.schema_version or "").startswith("v1_legacy"))
-    if row.status == "diagnostic_only" and acceptance is None and not evidence_run_is_selectable(row, _analysis=_analysis):
-        capabilities = {key: False for key in capabilities}
-    degraded_reasons = _build_degraded_reasons(payload_json, capabilities, _analysis=_analysis)
+    if _fresh_record and row.status == "ready" and recognition_acceptance.KEY not in (manifest or {}):
+        # This insert already normalized the payload and computed both summaries.
+        # Keep the caller's copy detached and still check selectability below.
+        payload_json = copy.deepcopy(row.payload_json)
+        capabilities = dict(row.capabilities_json)
+        degraded_reasons = copy.deepcopy(row.degraded_reasons_json)
+    else:
+        payload_json = _extract_evidence_payload(row.payload_json if isinstance(row.payload_json, dict) else {},
+            _analysis=_analysis, copy_fields=include_payload)
+        acceptance = (row.artifact_manifest_json or {}).get(recognition_acceptance.KEY)
+        if acceptance is not None:
+            payload_json = copy.deepcopy(row.payload_json) if include_payload else dict(row.payload_json)
+        capabilities = _build_capabilities(recognition_acceptance.payload_for_evidence(row, copy_payload=include_payload)
+            if acceptance is not None else payload_json, _analysis=_analysis)
+        capabilities["legacy_editable"] = bool(str(row.schema_version or "").startswith("v1_legacy"))
+        if row.status == "diagnostic_only" and acceptance is None and not evidence_run_is_selectable(row, _analysis=_analysis):
+            capabilities = {key: False for key in capabilities}
+        degraded_reasons = _build_degraded_reasons(payload_json, capabilities, _analysis=_analysis)
     serialized = {
         "id": row.id,
         "order_id": row.order_id,

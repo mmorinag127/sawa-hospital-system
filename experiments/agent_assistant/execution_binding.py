@@ -18,7 +18,7 @@ def digest(value):
 
 def binding(tools, run, system):
     from .managed import system_for
-    system = system_for(tools, system)
+    system = system_for(tools, system, run=run)
     task_id = run.get('task_id')
     contract = CONTRACTS.get(task_id)
     sources = {}

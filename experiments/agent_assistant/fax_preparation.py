@@ -1,4 +1,6 @@
 """Server-owned FAX preparation; the model receives complete review materials."""
+import asyncio
+import hashlib
 import json
 
 from .sandbox import run_blocking
@@ -9,7 +11,7 @@ def enabled(run):
     return run.get('task_id') in ('hospital_pending_faxes', 'hospital_review_faxes') and run.get('task_inputs', {}).get('business_workflow', {}).get('fax_harness') == 2
 
 
-async def can_prepare_review(tools, run):
+async def can_prepare_review(tools, run, *, checked=None):
     """Recovery, unselected evidence and failed OCR retain the interactive flow."""
     await tools.faxes.initialize(run)
     items = await run_blocking(tools.faxes.items, run['id'])
@@ -20,6 +22,8 @@ async def can_prepare_review(tools, run):
         wf = (await tools.faxes.get(run, f"/orders/{source['current_order_id']}/workflow-v2")).json()
         if not wf.get('selected_ocr_result_id') or wf.get('blockers') or wf.get('state') != 'ocr_selected':
             return False
+        if checked is not None:
+            checked[item['fax_id']] = (source['current_order_id'], wf)
     return bool(items)
 
 
@@ -37,7 +41,17 @@ async def start_pending(engine, run, items):
     await engine.call(run, 'wait_for_native_idle', {'domain': 'hospital'}, 'business:fax-native-idle')
 
 
-async def prepare(engine, run):
+def _page_count(content, expected_hash):
+    import fitz
+    if hashlib.sha256(content).hexdigest() != expected_hash:
+        raise Conflict('確認用原本のハッシュが依頼開始時と一致しません')
+    with fitz.open(stream=content, filetype='pdf') as document:
+        if not len(document):
+            raise Conflict('確認用原本にページがありません')
+        return len(document)
+
+
+async def prepare(engine, run, *, checked=None):
     tools, faxes = engine.tools, engine.tools.faxes
     if await run_blocking(tools.store.latest_event, run['id'], 'fax_preparation'):
         return True
@@ -58,7 +72,10 @@ async def prepare(engine, run):
         order = source['current_order_id']
         if not order:
             raise Conflict('OCR完了FAXに対応する注文がありません')
-        workflow = (await faxes.get(run, f'/orders/{order}/workflow-v2')).json()
+        observed = (checked or {}).get(item['fax_id'])
+        if observed and observed[0] != order:
+            raise Conflict('FAXの注文が変わりました。対象を確認してください')
+        workflow = observed[1] if observed else (await faxes.get(run, f'/orders/{order}/workflow-v2')).json()
         if workflow.get('state') == 'confirmed':
             raise Conflict('この注文は既に確定済みです。対象FAXを再確認してください')
         if item['state'] in ('pending', 'processing'):
@@ -74,14 +91,20 @@ async def prepare(engine, run):
                 'ids': {'order_id': order, 'ocr_result_id': choices[0]['ocr_result_id']},
                 'expected_revision': workflow['revision'], 'reason': '同じ原本・施設・週の一意なOCRを採用'}},
                 'business:fax-select:' + item['fax_id'] + ':' + choices[0]['ocr_result_id'])
-        captured = await faxes.capture(run, item, references_only=True)
-        document = await faxes.get(run, f'/orders/{order}/document')
-        import hashlib
-        if hashlib.sha256(document.content).hexdigest() != item['snapshot']['sha256']:
-            raise Conflict('確認用原本のハッシュが依頼開始時と一致しません')
-        artifact = await run_blocking(tools.artifact, run['id'], document.content, 'FAX-' + item['fax_id'] + '.pdf')
+        # Both reads use the order selected above. Publish neither result
+        # until the original digest and the sheet lineage have been checked.
+        data = (await faxes.get(run, f'/orders/{order}/document')).content
+        pages, captured = await asyncio.gather(
+            run_blocking(_page_count, data, item['snapshot']['sha256']),
+            faxes.capture(run, item, references_only=True), return_exceptions=True)
+        for result in (pages, captured):
+            if isinstance(result, BaseException):
+                raise result
+        if observed and captured['revision'] != workflow['revision']:
+            raise Conflict('確認資料の準備中に注文が変更されました')
+        artifact = await run_blocking(tools.artifact, run['id'], data, 'FAX-' + item['fax_id'] + '.pdf')
         materials.append({'fax_id': item['fax_id'], 'signature': captured['signature'],
-                          'revision': captured['revision'], 'original': artifact})
+                          'revision': captured['revision'], 'original': artifact, 'pages': pages})
     await run_blocking(tools.store.event, run['id'], 'fax_preparation', {'items': materials})
     return True
 
@@ -91,7 +114,7 @@ async def content(tools, run):
     if not event:
         raise Conflict('サーバーで準備したFAX確認資料がありません')
     blocks = [{'type': 'text', 'text':
-        '全FAXのOCR・採用・原本照合はサーバーが済ませています。各原本画像と直後の数量シートを照合し、'
+        '全FAXのOCR・採用・原本照合はサーバーが済ませています。各数量シートと直後の全ページの原本画像を照合し、'
         '全件分のrequest_fax_approvalをまとめて提出してください。取得・待機・保存は呼び出しません。'
         '数量や空欄を推測しないでください。保存済み編集は保持し、疑わしい文字はsummaryに具体的に示します。'
         'quantity_review.cell_issuesは袋詰めと同じ検査で特定した未確定セルです。全件を原本で確認してください。'
@@ -110,14 +133,13 @@ async def content(tools, run):
             'quantity_review': await tools.faxes.quantity_review(run, item, captured),
             'sheet': {key: captured['sheet'][key] for key in ('header', 'fields', 'rows')}},
             ensure_ascii=False, separators=(',', ':'))})
-        def pages():
-            import fitz
-            from pathlib import Path
-            with tools.store.read() as db:
-                row = db.execute('SELECT path FROM artifacts WHERE id=? AND run_id=?', (material['original']['id'], run['id'])).fetchone()
-            with fitz.open(stream=Path(row['path']).read_bytes(), filetype='pdf') as document:
-                return len(document)
-        for page in range(1, await run_blocking(pages) + 1):
-            image = await run_blocking(tools.read_page, run['id'], {'artifact_id': material['original']['id'], 'page': page})
+        original = material['original']
+        first = await run_blocking(tools.read_page, run['id'], {'artifact_id': original['id'], 'page': 1})
+        count = first['page_count']
+        if material.get('pages', count) != count:
+            raise Conflict('確認用原本のページ数が変更されています')
+        blocks.extend(first['_content'])
+        for page in range(2, count + 1):
+            image = await run_blocking(tools.read_page, run['id'], {'artifact_id': original['id'], 'page': page})
             blocks.extend(image['_content'])
     return blocks

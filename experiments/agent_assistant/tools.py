@@ -43,6 +43,8 @@ class Tools:
 
     def definitions(self, domains):
         from .catalog import OWNER_INPUT_OPERATIONS
+        from copy import deepcopy
+        parameters = Arguments.model_json_schema()
         helpers = [dict(name=name,description=description,input_schema={'type':'object','properties':properties,'required':list(properties),'additionalProperties':False}) for name,description,properties in [
             ('prepare_shift_review','選択されたシフト業務を正規API・OR-Toolsで処理し、登録済み条件と勤務案を利用者の承認画面に提出する。入力・版・証跡はサーバー管理。',{}),
             ('complete_shift_work','利用者承認後、承認した勤務候補だけを確定し正規勤務表を出力・再照合して完了する。',{}),
@@ -56,7 +58,7 @@ class Tools:
                      + " parameters.idsはURLのパス項目だけ：" + json.dumps(re.findall(r"\{([^}]+)\}", op.path),ensure_ascii=False)
                      + ("。学校IDはparameters.query.facility_idに指定し、月指定APIではparameters.query.monthも指定する。" if op.domain=='school-lunch' else "。")
                      + (" 動線図のversionはMCPが保存状態から設定する。モデルによる指定・原本上書きは不要。" if name=='lunch_generate_route' else ""),
-                     input_schema={"type": "object", "properties": {"parameters": Arguments.model_json_schema()}, "required": ["parameters"], "additionalProperties": False})
+                     input_schema={"type": "object", "properties": {"parameters": deepcopy(parameters)}, "required": ["parameters"], "additionalProperties": False})
                 for name, op in OPERATIONS.items() if op.domain in domains and name not in OWNER_INPUT_OPERATIONS] + [
             dict(name="ask_lunch_process_question", description="日次の全献立・全食材の各工程について、一緒・別々の調理を先に確認し、別々なら食材ごとに登録設備から作業場所・使用する釜を順に質問する。工程表に不足する開始・終了時刻、担当者、汚染区分、作業段階も質問する。全回答後は変更禁止のprocess_savesを返す。そのままlunch_save_processで保存する。入力変更・利用者の訂正依頼後のみrestart=trueで再質問できる。", input_schema={"type":"object","properties":{"restart":{"type":"boolean"}},"additionalProperties":False}),
             dict(name="choose_task_layout", description="チャットで利用者が回答した図面だけを日次業務に採用する。", input_schema={"type":"object","properties":{"layout_id":{"type":"integer","minimum":1}},"required":["layout_id"],"additionalProperties":False}),
@@ -640,11 +642,12 @@ class Tools:
         with fitz.open(stream=content, filetype="pdf") as document:
             if args["page"] > len(document):
                 raise ValueError("ページがありません")
+            page_count = len(document)
             page = document[args["page"]-1]
             if page.rect.width * page.rect.height * 2.25 > 16_000_000:
                 raise ValueError("原本ページが画像化上限を超えています")
             pixels = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5)).tobytes("png")
-        return {"ok": True, "artifact_id": args["artifact_id"], "page": args["page"],
+        return {"ok": True, "artifact_id": args["artifact_id"], "page": args["page"], "page_count": page_count,
                 "_content": [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.b64encode(pixels).decode()}}]}
 
     def hospital_output_commands(self, run_id, artifact_ids):
@@ -708,7 +711,8 @@ class Tools:
         for check in checks.values():
             order_id = check["order_id"]
             if order_id not in workflows:
-                workflows[order_id] = (await self.faxes.get(run, f"/orders/{order_id}/workflow-v2")).json()
+                workflows[order_id] = (await self.faxes.get(
+                    run, f"/orders/{order_id}/workflow-v2", params={"identity_only": "true"})).json()
             wf = workflows[order_id]
             if wf.get("state") != "confirmed" or wf.get("revision") != check["revision"] or wf.get("confirmed_snapshot_id") != check["confirmed_snapshot_id"]:
                 raise Conflict("帳票検査中に注文が変わりました。再出力が必要です")

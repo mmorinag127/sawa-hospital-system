@@ -85,7 +85,15 @@ def editable_sheet(sheet):
 
 
 def pending_cells(sheet):
-    clean = editable_sheet(sheet)
+    # Only value normalization and the review list matter here. Do not clone
+    # the assignment history or confidence/provenance matrices for a read.
+    if not isinstance(sheet, dict):
+        return []
+    clean = editable_sheet({key: sheet[key] for key in ("fields", "rows", KEY) if key in sheet} |
+                           {"hakodate_evidence_projection": {"applied": [
+                               {k: cell.get(k) for k in ("row_index", "field", "value")}
+                               for cell in (sheet.get("hakodate_evidence_projection") or {}).get("applied", [])
+                           ]}})
     if not isinstance(clean, dict):
         return []
     return [item for item in clean.get(KEY, [])

@@ -166,3 +166,42 @@ def test_review_packet_requires_selected_complete_ocr_and_never_restarts(tmp_pat
         assert not calls and not native.writes
         assert len(store.latest_event(run['id'], 'fax_preparation')['payload']['items']) == 2
     asyncio.run(scenario())
+
+
+def test_parallel_preparation_preserves_all_pages_and_rejects_changed_pdf(tmp_path):
+    import fitz
+    async def scenario():
+        store, native, tools, run, engine, _ = setup(tmp_path)
+        with fitz.open() as pdf:
+            for i in range(2):
+                pdf.new_page().insert_text((20, 30), str(i))
+            native.pdf = pdf.tobytes()
+        for source in native.sources.values():
+            source['content_sha256'] = hashlib.sha256(native.pdf).hexdigest()
+        assert await prepare(engine, run)
+        blocks = await packet_content(tools, run)
+        assert sum(block['type'] == 'image' for block in blocks) == 2 * len(native.sources)
+        artifact = store.latest_event(run['id'], 'fax_preparation')['payload']['items'][0]['original']
+        with store.read() as db:
+            path = db.execute("SELECT path FROM artifacts WHERE id=?", (artifact['id'],)).fetchone()[0]
+        from pathlib import Path
+        Path(path).write_bytes(b'changed')
+        with pytest.raises(Conflict, match='原本が変更'):
+            await packet_content(tools, run)
+    asyncio.run(scenario())
+
+
+def test_fax_system_is_bound_to_the_available_actions_and_data_scope(tmp_path):
+    from experiments.agent_assistant.managed import SYSTEM, system_for
+    from experiments.agent_assistant.execution_binding import binding, digest
+    _, native, tools, run, _, _ = setup(tmp_path)
+    run = dict(run, provider='gemini')
+    for task in ('hospital_pending_faxes', 'hospital_review_faxes'):
+        run['task_id'] = task
+        for direct in (False, True):
+            native.direct = direct
+            prompt = system_for(tools, run=run)
+            assert ('通常の業務データ' if direct else '隔離された試用データ') in prompt
+            assert 'ask_operator' in prompt and 'シフト' not in prompt
+            assert binding(tools, run, SYSTEM)['system_sha256'] == digest(prompt)
+    assert system_for(tools, run=dict(run, task_inputs={})) == system_for(tools)

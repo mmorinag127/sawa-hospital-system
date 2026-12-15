@@ -78,6 +78,8 @@ def test_real_low_score_hold_then_explicit_original_fax_operator_save(numeric_fa
         assert original_sheet["rows"][item["row_index"]][original_sheet["fields"].index("remarks")] == ""
     for item in projection["applied"]:
         assert item["value"] == original_expected[item["sheet_cell"]]
+        assert "metadata" not in item["assignment_cell"]
+        assert item["assignment_cell"]["evidence_ids"]
         assert item["assignment_cell"]["assignment_confidence"] == round(by_cell[item["sheet_cell"]]["confidence"], 4)
     assert low_cells <= {item["sheet_cell"] for item in projection["applied"]}
     with db.session_scope() as session:

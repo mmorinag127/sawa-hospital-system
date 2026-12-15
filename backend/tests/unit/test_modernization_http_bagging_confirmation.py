@@ -111,7 +111,7 @@ def test_http_bagging_then_confirmation_preserves_owned_saved_quantities(owned_b
     assert [row[4] for row in fixture.saved()["rows"]] == ["7", "", "", "0"]
 
 
-@pytest.mark.parametrize("action", ["bagging", "confirm"])
+@pytest.mark.parametrize("action", ["bagging", "confirm", "bag-and-confirm"])
 def test_http_stale_revision_stops_without_database_mutation(owned_bagging, surface, action):
     fixture = owned_bagging
     shared_fixture, client = surface
@@ -150,3 +150,50 @@ def test_http_changed_saved_quantity_after_bagging_refuses_confirmation(owned_ba
     assert [row[4] for row in fixture.saved()["rows"]] == ["9", "", "", "0"]
     assert database_snapshot() == before
     assert_no_confirmation(fixture)
+
+
+def test_combined_confirmation_publishes_one_revision(owned_bagging, surface):
+    fixture, client = surface
+    before = revision(fixture)
+    saved = fixture.saved()
+    response = post(client, fixture, "bag-and-confirm", before)
+    assert response.status_code == 200, response.text
+    assert revision(fixture) == before + 1
+    with fixture.session_scope() as session:
+        state = session.get(OrderWorkflowState, fixture.order_id)
+        assert state.state == "confirmed"
+        assert state.confirmed_snapshot_id == response.json()["confirmed_snapshot_id"]
+        snapshot = session.get(OrderConfirmedSnapshot, state.confirmed_snapshot_id)
+        assert snapshot.snapshot_json["saved_sheet"] == saved
+        assert artifacts.confirmed_snapshot_artifact_payloads(
+            session, snapshot, expected_order_id=fixture.order_id,
+        ) is not None
+        assert [line["quantity_original"] for line in snapshot.snapshot_json["order_lines"]] == [7, 0]
+
+
+def test_combined_confirmation_rolls_back_artifacts(owned_bagging, surface, monkeypatch):
+    from src.services.workflow_v2 import confirmation
+    fixture, client = surface
+    def fail(*args):
+        raise ValueError("forced_confirmation_failure")
+    monkeypatch.setattr(confirmation._get_order_service_module(), "_materialize_confirmed_lines_from_candidate", fail)
+    before = database_snapshot()
+    response = post(client, fixture, "bag-and-confirm", revision(fixture))
+    assert response.status_code >= 400 and "forced_confirmation_failure" in response.text
+    assert database_snapshot() == before
+    assert_no_confirmation(fixture)
+
+
+def test_confirmed_identity_avoids_menu_reconstruction(owned_bagging, surface, monkeypatch):
+    from src.services.workflow_v2 import commands
+    fixture, client = surface
+    response = post(client, fixture, "bag-and-confirm", revision(fixture))
+    assert response.status_code == 200, response.text
+    def unexpected(*args, **kwargs):
+        pytest.fail("identity lookup rebuilt the menu")
+    monkeypatch.setattr(commands, "_workflow_menu_amount_resolution", unexpected)
+    before = database_snapshot()
+    result = client.get(f"/orders/{fixture.order_id}/workflow-v2?identity_only=true")
+    assert result.json() == {"state": "confirmed", "revision": revision(fixture),
+                             "confirmed_snapshot_id": response.json()["confirmed_snapshot_id"]}
+    assert database_snapshot() == before

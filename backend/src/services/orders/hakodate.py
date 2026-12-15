@@ -193,6 +193,45 @@ def _validate_hakodate_owned_artifacts(payload, expected_source, *, allow_review
         raise ValueError("hakodate_expected_cells_changed")
     if not isinstance(expected, list) or not expected or any(not isinstance(cell, str) or not cell for cell in expected) or len(set(expected)) != len(expected):
         raise ValueError("hakodate_expected_cells_missing")
+    from src.services import canonical_ocr_artifact_service
+    if _analysis is None:
+        _analysis = canonical_ocr_artifact_service._current_analysis.get()
+    # Only the in-memory structural checks are reusable. Reopen every live
+    # artifact and check the review against its current bytes below.
+    binding = record_binding = None
+    if type(_analysis) is canonical_ocr_artifact_service._EvidenceAnalysis and type(payload) is dict:
+        # Review depends on the records, not on the shape of the source receipt.
+        # Bind records separately so a second receipt can reuse the same review.
+        bind = canonical_ocr_artifact_service._analysis_input_bytes
+        fields = ("hakodate_preprocessing", "hakodate_target_cell_map", "hakodate_ocr_evidence_records")
+        evidence = payload.get("hakodate_ocr_evidence")
+        if type(evidence) is dict and "records" in evidence:
+            record_binding = bind(evidence["records"])
+            structure = bind([expected_source, {k: payload[k] for k in fields if k in payload}])
+            if record_binding is not None and structure is not None:
+                binding = (structure, record_binding)
+    if binding is not None and binding == _analysis.structure:
+        records = payload["hakodate_ocr_evidence"]["records"]
+    else:
+        records = _validate_owned_structure(payload, expected_source, source, expected, _analysis)
+        if binding is not None:
+            _analysis.structure = binding
+    verified_inputs = canonical_ocr_artifact_service.validate_payload(payload, _analysis=_analysis)
+    review_inputs = None
+    if _analysis is not None and type(payload) is dict:
+        binding = canonical_ocr_artifact_service._analysis_input_bytes([
+            {key: payload[key] for key in ("hakodate_recognition_review",) if key in payload},
+            records if record_binding is None else None,
+        ])
+        if binding is not None and canonical_ocr_artifact_service._verified_input_types(verified_inputs):
+            review_inputs = (record_binding, binding, verified_inputs)
+    if review_inputs is None or _analysis.recognition_review != review_inputs:
+        _validate_hakodate_recognition_review(payload, records, verified_inputs)
+        if review_inputs is not None:
+            _analysis.recognition_review = deepcopy(review_inputs)
+
+
+def _validate_owned_structure(payload, expected_source, source, expected, _analysis):
     targets = (_extract_hakodate_target_cells_from_payload(payload, copy_records=False) if _analysis is None
                else _analysis.target_cells(payload, copy_records=False))
     _validate_hakodate_target_identities(targets)
@@ -238,19 +277,7 @@ def _validate_hakodate_owned_artifacts(payload, expected_source, *, allow_review
         + [(record.get("engine_metadata") or {}).get("source_receipt") for record in records],
         source,
     )
-    from src.services import canonical_ocr_artifact_service
-    verified_inputs = canonical_ocr_artifact_service.validate_payload(payload, _analysis=_analysis)
-    review_inputs = None
-    if _analysis is not None and type(payload) is dict:
-        binding = canonical_ocr_artifact_service._analysis_input_bytes([
-            {key: payload[key] for key in ("hakodate_recognition_review",) if key in payload}, records,
-        ])
-        if binding is not None and canonical_ocr_artifact_service._verified_input_types(verified_inputs):
-            review_inputs = (binding, verified_inputs)
-    if review_inputs is None or _analysis.recognition_review != review_inputs:
-        _validate_hakodate_recognition_review(payload, records, verified_inputs)
-        if review_inputs is not None:
-            _analysis.recognition_review = deepcopy(review_inputs)
+    return records
 
 
 def _validate_selected_hakodate_artifacts(evidence, captured, *, allow_review=False, _analysis=None):
@@ -259,7 +286,7 @@ def _validate_selected_hakodate_artifacts(evidence, captured, *, allow_review=Fa
     from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
     if _analysis is None:
         _analysis = _EvidenceAnalysis()
-    payload = payload_for_evidence(evidence) if isinstance(evidence, dict) else None
+    payload = payload_for_evidence(evidence, copy_payload=False) if isinstance(evidence, dict) else None
     source = (payload or {}).get("hakodate_repair_source_receipt")
     execution = (payload or {}).get("_ocr_execution")
     if not isinstance(source, dict) or not isinstance(execution, dict) or execution.get("evidence_run_id") != evidence.get("id"):
@@ -540,38 +567,36 @@ def _build_live_hakodate_manifest_item(
     config_service._validate_authored_facility_config(facility_config, selected_template_id)
     if not isinstance(facility_config, dict):
         raise ValueError("facility_config_missing")
-    structure_xlsx = master_order_form_template_service.build_facility_template_xlsx(
-        facility_config=facility_config,
-        output_path=structure_dir / f"{facility_id}_{order_id}_master_facility_template.xlsx",
-        week_value=week_code,
-        week_menu_entries=deepcopy((synchronous_write_input or review_start_input)["physical_menu_entries"]),
-    )
-    structure_pdf = structure_dir / f"{structure_xlsx.stem}.pdf"
-    template_sheet_name = master_order_form_template_service.FACILITY_TEMPLATE_SHEET_NAME
-    render_workbook_path_to_pdf(
-        structure_xlsx,
-        output_path=structure_pdf,
-        sheet_name=template_sheet_name,
-    )
+    from src.services import ocr_structure_template
     from src.services.hakodate_fixed_quad_registration_service import (
         build_fixed_quad_template_registration,
         registration_template_axes_from_workbook,
         render_pdf_page_to_bgr,
     )
 
-    # The accepted Hakodate runtime treats step2_png as the rectified FAX canvas,
-    # not as the template image. Keep the runtime contract identical to the
-    # locally accepted manifest by generating that rectified canvas here.
-    accepted_canvas_width = 2362
-    accepted_canvas_height = 4273
-    template_image = render_pdf_page_to_bgr(str(structure_pdf), width=accepted_canvas_width)
-    template_bbox = _estimate_hakodate_template_bbox_from_rendered_image(template_image)
-    template_axes_x, template_axes_y = registration_template_axes_from_workbook(
-        structure_xlsx,
-        sheet_name=template_sheet_name,
-        canvas_width=accepted_canvas_width,
-        canvas_height=accepted_canvas_height,
-        table_bbox=template_bbox,
+    structure_xlsx = structure_dir / f"{facility_id}_{order_id}_master_facility_template.xlsx"
+    structure_pdf = structure_xlsx.with_suffix(".pdf")
+    template_sheet_name = master_order_form_template_service.FACILITY_TEMPLATE_SHEET_NAME
+    accepted_canvas_width, accepted_canvas_height = 2362, 4273
+    entries = (synchronous_write_input or review_start_input)["physical_menu_entries"]
+
+    def build_template():
+        master_order_form_template_service.build_facility_template_xlsx(
+            facility_config=facility_config, output_path=structure_xlsx,
+            week_value=week_code, week_menu_entries=deepcopy(entries),
+        )
+        render_workbook_path_to_pdf(structure_xlsx, output_path=structure_pdf, sheet_name=template_sheet_name)
+        image = render_pdf_page_to_bgr(str(structure_pdf), width=accepted_canvas_width)
+        bbox = _estimate_hakodate_template_bbox_from_rendered_image(image)
+        x, y = registration_template_axes_from_workbook(
+            structure_xlsx, sheet_name=template_sheet_name, canvas_width=accepted_canvas_width,
+            canvas_height=accepted_canvas_height, table_bbox=bbox,
+        )
+        return bbox, x, y
+
+    template_bbox, template_axes_x, template_axes_y = ocr_structure_template.prepare(
+        structure_xlsx, structure_pdf, facility_config, week_code, entries, template_sheet_name,
+        accepted_canvas_width, accepted_canvas_height, build_template,
     )
     registration_dir = structure_dir / f"{facility_id}_{order_id}_fixed_quad"
     verify_selected_pdf_bytes(pdf_bytes_override)
@@ -2094,7 +2119,9 @@ def _apply_hakodate_sheet_output_to_sheet_payload(
                     "value": value,
                     "confidence_tier": confidence_tier,
                     "classification": classification,
-                    "assignment_cell": cell,
+                    # The evidence run owns crop geometry, candidates and pixel
+                    # statistics. Keep the cell linkage and decision in the sheet.
+                    "assignment_cell": {k: v for k, v in cell.items() if k != "metadata"},
                 }
             )
             continue
