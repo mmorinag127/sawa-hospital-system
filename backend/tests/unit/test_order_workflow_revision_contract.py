@@ -250,6 +250,11 @@ def test_every_public_workflow_mutator_finalizes_before_its_success_snapshot(com
         assert ast.unparse(statements[-1].value.elts[-1]) == "None"
         assert finalizer < len(statements) - 1
         assert "_serialize_workflow(workflow)" in ast.unparse(statements[-1])
+    elif command_name == "final_confirm":
+        command, _ = _workflow_source_function(command_name)
+        assert ast.unparse(command.body[-1].body[-1]) == "return confirm_prepared(session, order, workflow, meta, confirmed_by)"
+        command_source = _workflow_source_segment("confirm_prepared")
+        assert command_source.index("_finalize_workflow_mutation(") < command_source.rindex("_serialize_workflow(")
     else:
         command_source = _workflow_source_segment(command_name)
 

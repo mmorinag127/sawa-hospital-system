@@ -465,7 +465,8 @@ def test_read_operation_never_survives_response_or_changed_input(monkeypatch):
     calls = []
     row = OrderOcrEvidenceRun(id="owned", order_id="order", payload_json={"unknown": [1, "1"]},
         artifact_manifest_json={}, capabilities_json={}, degraded_reasons_json=[])
-    monkeypatch.setattr(evidence, "evidence_run_selectability_error", lambda actual, **kwargs: calls.append(actual) or None)
+    monkeypatch.setattr(evidence, "_validated_selection",
+                        lambda actual, analysis, binding: calls.append((actual, binding)) or None)
     with Session() as session:
         session.add(row)
         with evidence._EvidenceReadOperation(session) as operation:
@@ -475,6 +476,7 @@ def test_read_operation_never_survives_response_or_changed_input(monkeypatch):
             row.payload_json = {"unknown": [1, "changed"]}
             assert operation.selectability_error(row) is None
             assert len(calls) == 2
+            assert calls[0][1] != calls[1][1]
         with pytest.raises(ValueError, match="evidence_read_operation_closed"):
             operation.selectability_error(row)
         with evidence._EvidenceReadOperation(session) as next_response:

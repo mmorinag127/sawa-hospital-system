@@ -53,6 +53,11 @@ def test_historic_content_rejection_builds_editable_sheet_without_acceptance(rev
     with_basis, error = workflow.build_sheet_from_selected_ocr(identity, include_legacy_quantity_basis=True)
     assert error is None, error
     legacy = with_basis.pop("legacy_quantity_basis")
+    # The two response shapes have distinct projection identities.
+    regular_token = bytes.fromhex(result.pop("projection_token"))
+    legacy_token = bytes.fromhex(with_basis.pop("projection_token"))
+    assert len(regular_token) == len(legacy_token) == 32
+    assert regular_token != legacy_token
     assert with_basis == result
     quantity_columns = [index for index, field in enumerate(sheet["fields"]) if field.startswith("qty.")]
     raw = review["review_cells"][0]["raw_text"]
