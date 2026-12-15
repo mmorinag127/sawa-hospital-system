@@ -273,8 +273,6 @@ class Tools:
                                   'review_id': result['review']['id']}
                 elif name == "finish_work":
                     await self.flow.finish(run, raw.get("artifact_ids", []))
-                    if self.faxes.active(run):
-                        await self.faxes.refresh(run)
                     checks = await self.verify_hospital_outputs(run, raw.get("artifact_ids", []))
                     result = await run_blocking(self.finish, run_id, raw, command_id, hospital_checks=checks, expected_generation=generation)
                 else:
@@ -534,6 +532,10 @@ class Tools:
             if any(item.get('unit_price_tax_included') is not None and item.get('unit_price_tax_excluded') is not None for item in costs):
                 raise ValueError('cost_itemsは税込単価・税抜単価の片方だけ指定してください。同じ金額でも両方は送れません。回答済みの金額・税率は変更せず、形式だけ修正してください。')
         path = build_path(op, args.ids)
+        from .fax_preparation import enabled
+        if enabled(run) and (command_id or "").startswith("workflow_") and name in ('hospital_save_sheet', 'hospital_confirm_order'):
+            suffix = 'sheet/review-and-save' if name == 'hospital_save_sheet' else 'bag-and-confirm'
+            path = path.rsplit('/', 1)[0] + '/' + suffix
         if op.method != 'GET' and await run_blocking(self.pending_native_jobs, run, op.domain):
             return {'ok':False,'status':409,'native_busy':True,
                 'next_step':'wait_for_native_idleにdomain='+op.domain+'を渡し、同じ依頼のローカル保存完了を待つ。更新はまだ送信していない。待機後に最新の版を取得して操作する。'}
@@ -664,30 +666,50 @@ class Tools:
     async def verify_hospital_outputs(self, run, artifact_ids):
         checks = {}
         outputs = await run_blocking(self.hospital_output_commands, run["id"], artifact_ids)
+        groups = {}
         for artifact_id, target in outputs.items():
-            def read_artifact():
-                with self.store.read() as db:
-                    row = db.execute("SELECT * FROM artifacts WHERE id=? AND run_id=?", (artifact_id, run["id"])).fetchone()
-                if row is None:
-                    raise Conflict("検査対象の帳票がありません")
-                content = Path(row["path"]).read_bytes()
-                if hashlib.sha256(content).hexdigest() != target["sha256"] or len(content) != row["size"]:
-                    raise Conflict("帳票が変更されています")
-                return row, content
-            row, content = await run_blocking(read_artifact)
-            response = await self.sandbox.request(run, "hospital", "POST", "/outputs/validate-received",
-                body={"order_id": target["order_id"], "kind": target["kind"]},
-                files={"artifact_file": (row["name"], content, "application/octet-stream")},
-                authorization=self.authorizations.get(run["id"]))
-            if not response.is_success:
-                raise Conflict("帳票の内容検査に失敗しました。完了できません：" + response.text[:2000])
-            check = response.json()
-            if check.get("valid") is not True or any(check.get(key) != value for key, value in target.items()) or not check.get("confirmed_snapshot_id") or type(check.get("revision")) is not int:
-                raise Conflict("帳票の検査結果と注文・ファイルが一致しません")
-            checks[artifact_id] = check
+            groups.setdefault(target["order_id"], []).append((artifact_id, target))
+
+        def read_artifact(artifact_id, target):
+            with self.store.read() as db:
+                row = db.execute("SELECT * FROM artifacts WHERE id=? AND run_id=?", (artifact_id, run["id"])).fetchone()
+            if row is None:
+                raise Conflict("検査対象の帳票がありません")
+            content = Path(row["path"]).read_bytes()
+            if hashlib.sha256(content).hexdigest() != target["sha256"] or len(content) != row["size"]:
+                raise Conflict("帳票が変更されています")
+            return row["name"], content, "application/octet-stream"
+
+        for order_id, items in groups.items():
+            complete = len(items) == 3 and {target["kind"] for _, target in items} == {"labels", "delivery", "aggregate"}
+            for batch in ([items] if complete else [[item] for item in items]):
+                files = {target["kind"] if complete else "artifact_file": await run_blocking(read_artifact, aid, target)
+                         for aid, target in batch}
+                body = {"order_id": order_id}
+                if not complete:
+                    body["kind"] = batch[0][1]["kind"]
+                path = "/outputs/validate-received-set" if complete else "/outputs/validate-received"
+                response = await self.sandbox.request(run, "hospital", "POST", path, body=body, files=files,
+                    authorization=self.authorizations.get(run["id"]))
+                if not response.is_success:
+                    raise Conflict("帳票の内容検査に失敗しました。完了できません：" + response.text[:2000])
+                receipts = response.json()
+                for aid, target in batch:
+                    check = receipts.get(target["kind"]) if complete else receipts
+                    if (not isinstance(check, dict) or check.get("valid") is not True
+                            or any(check.get(key) != value for key, value in target.items())
+                            or not check.get("confirmed_snapshot_id") or type(check.get("revision")) is not int):
+                        raise Conflict("帳票の検査結果と注文・ファイルが一致しません")
+                    checks[aid] = check
         # Recheck after all three validations; concurrent changes invalidate the batch.
+        workflows = {}
+        if self.faxes.active(run):
+            await self.faxes.refresh(run, observed_workflows=workflows)
         for check in checks.values():
-            wf = (await self.faxes.get(run, f"/orders/{check['order_id']}/workflow-v2")).json()
+            order_id = check["order_id"]
+            if order_id not in workflows:
+                workflows[order_id] = (await self.faxes.get(run, f"/orders/{order_id}/workflow-v2")).json()
+            wf = workflows[order_id]
             if wf.get("state") != "confirmed" or wf.get("revision") != check["revision"] or wf.get("confirmed_snapshot_id") != check["confirmed_snapshot_id"]:
                 raise Conflict("帳票検査中に注文が変わりました。再出力が必要です")
         return checks

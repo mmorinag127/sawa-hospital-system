@@ -1,5 +1,7 @@
 """Selected scopes and version-bound human review shared by the named tasks."""
 import asyncio
+from contextvars import ContextVar
+from functools import wraps
 from bisect import bisect_left
 from copy import deepcopy
 from datetime import date
@@ -115,6 +117,21 @@ def shift_confirmation_content(data, *, before=None):
     return result
 
 
+_operation_reads = ContextVar("operation_reads", default=None)
+
+
+def _share_reads(method):
+    """One read-only decision, never spanning the native write or user wait."""
+    @wraps(method)
+    async def scoped(*args, **kwargs):
+        token = _operation_reads.set({})
+        try:
+            return await method(*args, **kwargs)
+        finally:
+            _operation_reads.reset(token)
+    return scoped
+
+
 class TaskFlow:
     def __init__(self, tools):
         self.tools, self.store = tools, tools.store
@@ -148,17 +165,26 @@ class TaskFlow:
                 query = {'limit': 200, 'before_id': ids[-1]}
         op = OPERATIONS[name]
         parameters = parameters or {}
+        cache = _operation_reads.get()
+        if cache is not None:
+            key = (run['id'], name, digest([parameters.get('ids', {}), parameters.get('query', {})]))
+            if key in cache:
+                return deepcopy(cache[key])
         response = await self.tools.sandbox.request(run, op.domain, 'GET', build_path(op, parameters.get('ids',{})),
             params=parameters.get('query',{}), authorization=self.tools.authorizations.get(run['id']))
         if not response.is_success or 'application/json' not in response.headers.get('content-type',''):
             raise Conflict(f'{op.description}（HTTP {response.status_code}）')
         from .daily_scope import selected
-        return selected(run,name,public_intake_data(name,response.json()))
+        data = selected(run,name,public_intake_data(name,response.json()))
+        if cache is not None:
+            cache[key] = deepcopy(data)
+        return data
 
     async def options(self, task_id, inputs, owner, authorization):
         spec = TASKS[task_id]
         inputs = dict(inputs)
         source_id = inputs.pop('source_run_id',None)
+        direct = getattr(self.tools.sandbox, 'direct', False)
         source_copy = None
         if source_id is not None:
             durable = getattr(self.tools.sandbox,'durable_store',None)
@@ -285,7 +311,7 @@ class TaskFlow:
             elif kind in ('month','staff'):
                 staff = rows(await self.read(run,'shift_get_staff'))
                 if kind=='staff':
-                    period=await self.read(run,'shift_get_period',{'query':{'month':inputs['month']}})
+                    period = period_matches[0] if task_id == 'shift_absence' else await self.read(run, 'shift_get_period', {'query': {'month': inputs['month']}})
                     if not period['start_date']<=inputs['absence_date']<period['end_date_exclusive']: raise ValueError('欠勤日は設定された勤務期間内で選択してください')
                 choices = [dict(key=str(x['id']), label=x['name'], data=x) for x in staff] if kind == 'staff' else [dict(key=inputs['month'],label=inputs['month']+' の勤務計画',data={'month':inputs['month']})]
             elif kind in ('candidate','confirmed_candidate'):
@@ -303,7 +329,12 @@ class TaskFlow:
                 schools = rows(await self.read(run,'lunch_get_schools'))
                 if inputs.get('facility_id') is not None and inputs['facility_id'] not in {school['id'] for school in schools}:
                     raise Conflict('一覧にある学校を選択してください')
-                if spec.get('month'):
+                if direct and spec.get('month'):
+                    # The operator can choose any month. Never infer missing reports from an empty local DB.
+                    if inputs.get('month'):
+                        month_choices = [{'month': inputs['month'], 'label': month_label(inputs['month']),
+                                          'reason': '指定された対象月'}]
+                elif spec.get('month'):
                     counts = school_months(self.tools.sandbox.path(run['id']) / 'data' / 'school-lunch' / 'database.sqlite3', inputs.get('facility_id'))
                     outputs = school_output_counts(self.tools.sandbox.path(run['id']) / 'data' / 'school-lunch' / 'database.sqlite3', inputs.get('facility_id'))
                     months = {month for school, month in counts}
@@ -312,14 +343,12 @@ class TaskFlow:
                     month_choices = [{'month': month, 'label': month_label(month), 'reason': f"登録済み献立 {sum(count for (school, value), count in counts.items() if value == month)}件・作業工程表 {outputs.get(month, {}).get('作業工程表', 0)}日分・動線図 {outputs.get(month, {}).get('動線図', 0)}日分。最新の入力と保存済み帳票を処理時に照合します" if any(value == month for school, value in counts) else '取り込む原本の対象月を確認してください'} for month in rank_months(months, current)]
                     if not inputs.get('month') and month_choices:
                         inputs['month'] = month_choices[0]['month']
-                if task_id == 'lunch_daily_bundle' and inputs.get('facility_id'):
-                    if inputs['facility_id'] not in {school['id'] for school in schools}:
-                        raise Conflict('一覧にある学校を選択してください')
+                if not direct and task_id == 'lunch_daily_bundle' and inputs.get('facility_id'):
                     from .work_day_proposals import propose
                     work_days = propose(self.tools.sandbox.path(run['id']) / 'data' / 'school-lunch' / 'database.sqlite3', inputs['facility_id'])
                 if kind == 'school':
                     choices = [dict(key=str(x['id']),label=x['name'],data=x) for x in schools]
-                elif task_id == 'lunch_daily_bundle' and inputs.get('facility_id') and not inputs.get('service_date'):
+                elif not direct and task_id == 'lunch_daily_bundle' and inputs.get('facility_id') and not inputs.get('service_date'):
                     menus = []
                     for month in sorted({item['service_date'][:7] for item in work_days}):
                         menus.extend(rows(await self.read(run, 'lunch_get_menus', {'query': {'facility_id': inputs['facility_id'], 'month': month}})))
@@ -331,7 +360,7 @@ class TaskFlow:
                         raise Conflict('一覧にある学校を選択してください')
                     query = {'facility_id':int(inputs['facility_id']),'month':inputs['month']}
                     menus = rows(await self.read(run,'lunch_get_menus',{'query':query}))
-                    if spec.get('date'): menus=[x for x in menus if x['service_date']==inputs['service_date']]
+                    if spec.get('date'): menus=[x for x in menus if x['service_date']==inputs.get('service_date')]
                     choices = [dict(key=str(x['id']),label=f"{x['service_date']} ／ {x['name']}",data=x) for x in menus]
                     layouts = rows(await self.read(run,'lunch_get_layouts',{'query':{'facility_id':query['facility_id']}}))
                     layouts = [{'id':x['id'],'name':x['name'],'version':x['version']} for x in layouts]
@@ -339,6 +368,8 @@ class TaskFlow:
             payload = {'inputs':inputs,'choices':choices,'schools':schools,'layouts':layouts,'work_days':work_days,
                        'month_choices':month_choices,'batches':batches(choices, task_id),
                        'absence_days':absence_days() if task_id == 'shift_absence' else []}
+            if direct:
+                payload['direct_api'] = self.tools.sandbox.binding
             if source_copy:
                 payload['source_copy'] = source_copy
             elif run.get('task_inputs', {}).get('hospital_source'):
@@ -361,6 +392,8 @@ class TaskFlow:
         if not row or not keys or len(keys) != len(set(keys)):
             raise ValueError('対象一覧から作業対象を選択してください')
         payload = json.loads(row['payload'])
+        if getattr(self.tools.sandbox, 'direct', False) and payload.get('direct_api') != self.tools.sandbox.binding:
+            raise Conflict('接続先が変わりました。対象一覧を再取得してください')
         selected = [x for x in payload['choices'] if x['key'] in keys]
         if len(selected) != len(keys):
             raise Conflict('対象一覧にない値は選択できません')
@@ -712,6 +745,7 @@ class TaskFlow:
         await run_blocking(self.store.event, run['id'],'task_decision',{'review_id':review_id,**decision})
         return {'ok':True}
 
+    @_share_reads
     async def gate(self, run, name, args):
         if not self.active(run): return
         await self.scoped(run,name,args)
@@ -908,6 +942,7 @@ class TaskFlow:
                             if not any(x['request']['name'] in producers and x['request']['arguments'].get('parameters',{}).get('body',{}).get('service_date')==day for x in changes):
                                 raise Conflict('対象日の工程表・動線図の作成が未完了です')
 
+    @_share_reads
     async def finish(self, run, artifact_ids):
         await self.questions.gate(run, 'finish')
         if not self.active(run): return

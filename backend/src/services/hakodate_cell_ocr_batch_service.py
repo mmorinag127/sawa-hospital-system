@@ -41,6 +41,7 @@ from src.services.hakodate_step_review_pipeline_service import (
     _post_menu_target_regions,
     _source_template_name,
     _split_line_masks,
+    reuse_line_masks,
     _write_pdf_from_pages,
     dewarp_rectified_rows_by_intersections,
     dewarp_rectified_rows_by_bounded_slant,
@@ -1183,6 +1184,7 @@ def _validate_menu_day_boundaries(sheet: dict[str, Any], row_match: dict[str, An
 
 
 
+@reuse_line_masks()
 def _build_preprocess_for_ocr(
     *,
     item: dict[str, Any],
@@ -1210,6 +1212,7 @@ def _build_preprocess_for_ocr(
         raise ValueError(f"step2 canvas not found: {item['step2_png']}")
     mark_timing("load_step2_canvas_seconds", step_t0)
     canvas_height, canvas_width = existing_step2.shape[:2]
+    del existing_step2
     step_t0 = time.perf_counter()
     template = render_template_pdf_to_canvas(item["template_pdf"], width=canvas_width, height=canvas_height)
     mark_timing("render_template_seconds", step_t0)
@@ -1219,6 +1222,7 @@ def _build_preprocess_for_ocr(
         template_image=template,
         manifest_template_bbox=item["template_bbox"],
     )
+    del template
     target_body_count = _draft_sheet_body_row_count(draft_sheet)
     if target_body_count <= 0:
         raise ValueError("physical_menu_rows_unresolved")
@@ -1240,7 +1244,9 @@ def _build_preprocess_for_ocr(
     quad_px, quad_source, quad_estimate = resolve_fixed_quad_px_for_manifest_item(item, render_width=render_width, page=selected_page)
     mark_timing("resolve_quad_seconds", step_t0)
     step_t0 = time.perf_counter()
-    registration, _step_images_np = build_fixed_quad_template_registration(
+    # Only the validated grid bounds are used here. Render and rectify once below.
+    registration, _ = build_fixed_quad_template_registration(
+        geometry_only=True,
         facility_code=facility_code,
         order_id=order_id,
         fax_pdf=item["fax_pdf"],

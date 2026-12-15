@@ -136,7 +136,7 @@ class WorkflowCompletion:
         review = (await run_blocking(self.tools.flow.review, ident))
         if not review or review['state'] != 'approved':
             raise Conflict('勤務案の利用者承認が必要です')
-        await self.tools.flow.recheck(run, review)
+        # The confirmation and export gates each validate the approved evidence.
         if len(review['actions']) != 1 or review['actions'][0]['operation'] != 'shift_confirm':
             raise Conflict('承認した確定操作が一意ではありません')
         action = review['actions'][0]
@@ -195,12 +195,17 @@ class WorkflowCompletion:
         if raw:
             raise ValueError('入力項目はありません')
         run = await run_blocking(self.current, ident, generation, 'hospital')
-        await self.tools.faxes.refresh(run)
+        # Each write gate checks the current source and approved revision.
+        # A resumed command verifies its saved receipt in apply_step.
+        await self.tools.faxes.initialize(run)
         artifacts = []; evidence = []
         items = (await run_blocking(self.tools.faxes.items, ident))
         for item in items:
             if not item['decision'] or not item['decision'].get('approve') or item['state'] not in ('approved', 'completed'):
                 raise Conflict('全対象FAXの原本照合・利用者承認が必要です')
+        from .fax_preparation import enabled
+        batch = enabled(run)
+
         async def apply_step(item, name, body):
             oid = item['snapshot']['order_id']
             # Recovery uses known successful receipts, never repeats known writes.
@@ -213,8 +218,13 @@ class WorkflowCompletion:
                 if current['signature'] != item['decision']['native_signature'] or current['revision'] != item['decision']['approved_revision']:
                     raise Conflict('承認後にFAXの正本または版が変わりました。再確認が必要です')
                 return
-            wf = await self.call(run, command, str(oid)+':before:'+name, 'hospital_get_workflow', {'ids': {'order_id': oid}})
-            await self.call(run, command, str(oid)+':'+name, name, {'ids': {'order_id': oid}, 'body': body, 'expected_revision': wf['data']['revision'], 'reason': '利用者が原本照合し承認した数量シートをそのまま処理'})
+            # after_write records the exact revision validated against the approved
+            # sheet. gate rechecks it live and If-Match protects the actual write.
+            latest = await run_blocking(self.tools.faxes.item, ident, item['fax_id'])
+            decision = latest.get('decision') or {}
+            if not decision.get('approve') or type(decision.get('approved_revision')) is not int:
+                raise Conflict('承認した注文の版を確認できません。再確認が必要です')
+            await self.call(run, command, str(oid)+':'+name, name, {'ids': {'order_id': oid}, 'body': body, 'expected_revision': decision['approved_revision'], 'reason': '利用者が原本照合し承認した数量シートをそのまま処理'})
         # Persist every approved draft before final quantity/confirmation checks.
         # One order needing correction must not prevent other drafts being saved.
         blocked = []
@@ -225,8 +235,10 @@ class WorkflowCompletion:
         for item in items:
             sheet = item['review']['sheet']
             try:
-                for name, body in [('hospital_check_anomalies', {'sheet': sheet, 'use_llm': False}), ('hospital_review_sheet', {'sheet': sheet}), ('hospital_save_sheet', {'sheet': sheet})]:
-                    await apply_step(item, name, body)
+                if not batch:
+                    await apply_step(item, 'hospital_check_anomalies', {'sheet': sheet, 'use_llm': False})
+                    await apply_step(item, 'hospital_review_sheet', {'sheet': sheet})
+                await apply_step(item, 'hospital_save_sheet', {'sheet': sheet})
             except NativeInputRequired as exc:
                 record_input_failure(item,exc)
                 continue
@@ -245,8 +257,9 @@ class WorkflowCompletion:
                     'order_id':oid,'menu_amount_resolution':amounts})
                 continue
             try:
-                for name in ('hospital_bag_order', 'hospital_confirm_order'):
-                    await apply_step(item, name, {})
+                if not batch:
+                    await apply_step(item, 'hospital_bag_order', {})
+                await apply_step(item, 'hospital_confirm_order', {})
                 for name in ('hospital_export_labels', 'hospital_export_delivery_notes', 'hospital_export_aggregate'):
                     output = await self.call(run, command, str(oid)+':'+name, name, {'query': {'order_id': oid}})
                     artifacts.append(output['artifact']['id'])

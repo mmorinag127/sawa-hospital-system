@@ -1,4 +1,6 @@
 """Structural input observations; removed ink is not a glyph classifier."""
+from collections import OrderedDict
+from threading import Lock
 import hashlib
 import json
 import math
@@ -93,7 +95,40 @@ def validate_metadata(source):
     return 'hakodate_preprocess_ink_loss' if observation['actual_warp'] != observation['expected_warp'] else None
 
 
+# Only successful image comparisons survive a request. Never retain pixel data.
+_verified = OrderedDict()
+_verified_lock = Lock()
+
+
 def validate_artifact(data, records, contact_bytes, source_receipt):
+    from src.services.hakodate_ocr_checkpoint_service import _load
+    from src.services.storage_service import verify_selected_pdf_source
+    from src.services.canonical_ocr_artifact_service import _analysis_input_bytes
+
+    binding = _analysis_input_bytes([records, source_receipt])
+    if binding is None:
+        return _validate_images(data, records, contact_bytes, source_receipt)
+    key = (CONTRACT, hashlib.sha256(data).digest(), hashlib.sha256(contact_bytes).digest(),
+           hashlib.sha256(binding).digest())
+    with _verified_lock:
+        checkpoint = _verified.get(key)
+    if checkpoint is not None:
+        # The manifest references external bytes. Their URIs alone cannot prove
+        # that a local file or an object at that address has not changed.
+        manifest, image = checkpoint
+        _load(manifest, content_type="application/json")
+        verify_selected_pdf_source(source_receipt["selected_pdf_receipt"])
+        _load(image, content_type="image/png")
+        return
+    checkpoint = _validate_images(data, records, contact_bytes, source_receipt)
+    with _verified_lock:
+        _verified[key] = (checkpoint["checkpoint"], checkpoint["image"])
+        _verified.move_to_end(key)
+        if len(_verified) > 64:
+            _verified.popitem(last=False)
+
+
+def _validate_images(data, records, contact_bytes, source_receipt):
     from io import BytesIO
     from PIL import Image
     from src.services.hakodate_ocr_checkpoint_service import load_recognizer_checkpoint
@@ -154,3 +189,4 @@ def validate_artifact(data, records, contact_bytes, source_receipt):
             observations.append(observation)
     if manifest.get('observations') != observations:
         raise ValueError('hakodate_observation_artifact_changed')
+    return checkpoint

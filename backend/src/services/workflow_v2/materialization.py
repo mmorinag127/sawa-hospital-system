@@ -304,11 +304,15 @@ def run_bagging(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
         order_output_artifact_service.save_bagging_result_artifact(session, payload=bagging_result)
         order_output_artifact_service.save_output_bundle_artifact(session, payload=output_bundle)
         meta = _workflow_meta(workflow)
+        from src.services.workflow_attempt_guard_service import bagging_versions
+        start = {key: value for key, value in bagging_start_input.items() if key not in {"evidence", "draft"}}
+        if start.get("initial_saved_import") is None and isinstance(start.get("input_versions"), dict):
+            start["input_versions"] = bagging_versions(start["input_versions"])
         meta["bagging_input_proof"] = {
             "bagging_result_id": bagging_result["bagging_result_id"],
             "materialization_digest": bagging_result["materialization_digest"],
             "owned_revision": _workflow_revision(workflow),
-            "start_input": json.loads(json.dumps({key: value for key, value in bagging_start_input.items() if key not in {"evidence", "draft"}}, default=lambda value: value.isoformat())),
+            "start_input": json.loads(json.dumps(start, default=lambda value: value.isoformat())),
         }
         meta["bagging_result_id"] = bagging_result["bagging_result_id"]
         meta["bagging_result"] = None

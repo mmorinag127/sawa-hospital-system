@@ -116,3 +116,13 @@ def test_preview_route_is_scoped_to_the_current_review(tmp_path, monkeypatch):
         assert web.get(f'/runs/{run["id"]}/artifacts/{original["id"]}').content == source
         assert calls == [("hospital", "GET", "/orders/OA/workflow-v2/ocr-results/OEV1")]
         assert tools.faxes.item(run["id"], "UPLA")["review"] == item["review"]
+
+
+def test_direct_overlay_checks_source_and_remote_bytes(tmp_path):
+    item, evidence, _ = fixture(tmp_path)
+    assert read_overlay(None, item, evidence, remote=PNG) == PNG
+    with pytest.raises(Conflict):
+        read_overlay(None, item, evidence, remote=PNG + b'different')
+    item['snapshot']['document_id'] = 'other'
+    with pytest.raises(Conflict):
+        read_overlay(None, item, evidence, remote=PNG)

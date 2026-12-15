@@ -189,7 +189,7 @@ test('missing revision cannot poison editor bases before a later valid read', as
   } finally { await f.h.close(); }
 });
 
-test('canonical save preserves the original If-Match and shares the finite source validation budget', async () => {
+test('canonical save preserves If-Match and timeout without an extra workflow read', async () => {
   const f = await setup();
   try {
     await f.h.click(f.h.button('シートを保存'));
@@ -197,7 +197,7 @@ test('canonical save preserves the original If-Match and shares the finite sourc
     const saved = calls(f, 'put', `${BASE}/sheet`)[0];
     assert.equal(saved.config.timeout, 180000);
     assert.equal(saved.config.headers['If-Match'], '"7"');
-    assert.equal(calls(f, 'get', BASE).at(-1).config.timeout, 180000);
+    assert.equal(calls(f, 'get', BASE).length, 0);
     assert.deepEqual(saved.body.sheet.rows[0].slice(4), ['2', '0', '', '']);
   } finally {await f.h.close();}
 });
@@ -405,23 +405,38 @@ test('normal sheet save flushes raw inputs, retains pre-save checks, sends exact
     assert.match(f.h.document.body.textContent, /シートを保存しました/);
   } finally { await f.h.close(); }
 });
-for (const stage of ['get', 'put']) for (const boundary of ['input', 'selected'])
-for (const outcome of ['success', 'error']) test(`save ${stage} late ${outcome} after ${boundary} stops adoption and successor dispatch`, async () => {
+test('sheet save uses conditional PUT directly and reads a diff on revision conflict', async () => {
+  const f = await setup();
+  try {
+    const reads = calls(f, 'get', BASE).length;
+    const prior = f.t.calls.length;
+    f.t.on('put', `${BASE}/sheet`, () => {
+      throw {response: {status: 409, data: {detail: {error: 'workflow_revision_conflict'}}}};
+    });
+    await f.h.settle(() => f.probe.current.saveSheet());
+    assert.equal(calls(f, 'get', BASE).length, reads);
+    assert.equal(f.t.calls[prior].method, 'put');
+    assert.equal(f.t.calls[prior].config.headers['If-Match'], '"7"');
+    assert.ok(f.t.calls.slice(prior + 1).some(c => c.url.startsWith(`${BASE}/display?scope=sheet`)));
+    assert.match(f.probe.current.error, /入力は保持/);
+  } finally { await f.h.close(); }
+});
+for (const boundary of ['input', 'selected'])
+for (const outcome of ['success', 'error']) test(`save PUT late ${outcome} after ${boundary} stops adoption and successor dispatch`, async () => {
   const f = await setup(), pending = deferred(); let operation;
   try {
-    const path = stage === 'get' ? BASE : `${BASE}/sheet`;
-    f.t.on(stage, path, () => pending.promise);
+    const path = `${BASE}/sheet`;
+    const initial = calls(f, 'get', BASE).length;
+    f.t.on('put', path, () => pending.promise);
     operation = await start(f.h, () => f.probe.current.saveSheet());
-    assert.ok(calls(f, stage, path).length);
-    // A selected-OCR retirement needs an independent successful refresh, not the pending first GET.
-    if (stage === 'get') f.t.on('get', BASE, () => ({ data: f.workflow() }));
+    assert.equal(calls(f, 'get', BASE).length, initial);
+    assert.equal(calls(f, 'put', path).length, 1);
     await retire(f, boundary); const before = snapshot(f);
     const reads = calls(f, 'get', BASE).length;
-    await settleOld(f, pending, operation, outcome, stage === 'get'
-      ? { data: { ...f.workflow(), revision: 99, selected_ocr_result_id: SELECTED } }
-      : { data: { workflow: { ...f.workflow(), revision: 99, selected_ocr_result_id: SELECTED } } });
+    await settleOld(f, pending, operation, outcome,
+      { data: { workflow: { ...f.workflow(), revision: 99, selected_ocr_result_id: SELECTED } } });
     unchanged(f, before);
-    assert.equal(calls(f, 'put', `${BASE}/sheet`).length, stage === 'get' ? 0 : 1);
+    assert.equal(calls(f, 'put', path).length, 1);
     assert.equal(calls(f, 'get', BASE).length, reads, 'no refresh after retired reply');
   } finally { pending.resolve({ data: {} }); if (operation) await operation.promise; await f.h.close(); }
 });

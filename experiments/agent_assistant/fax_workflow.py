@@ -56,6 +56,7 @@ class FaxWorkflow:
 
     def __init__(self, tools):
         self.tools, self.store = tools, tools.store
+        self._last_projection = None
 
     @staticmethod
     def active(run):
@@ -153,6 +154,8 @@ class FaxWorkflow:
             data = (await self.get(run, "/ingest/pending-faxes")).json()
         if not isinstance(data.get("items"), list) or data.get("total") != len(data["items"]):
             raise Conflict("未処理FAXの全件を取得できません")
+        if 'approved_faxes' in run.get('task_inputs', {}) and data['items'] != run['task_inputs']['approved_faxes']:
+            raise Conflict('未処理FAXが変わりました。依頼画面で対象一覧を読み直して開始してください')
         def save_batch():
             with self.store.tx() as db:
                 if db.execute("SELECT 1 FROM fax_batches WHERE run_id=?", (run["id"],)).fetchone():
@@ -166,8 +169,9 @@ class FaxWorkflow:
             return
         await run_blocking(self.store.event, run["id"], "fax_batch", {"total": data["total"]})
 
-    async def current_source(self, run, item):
-        source = (await self.get(run, f"/ingest/uploads/{item['fax_id']}")).json()
+    async def current_source(self, run, item, *, wait=False):
+        query = {"params": {"wait_seconds": 30}} if wait else {}
+        source = (await self.get(run, f"/ingest/uploads/{item['fax_id']}", **query)).json()
         snap = item["snapshot"]
         for original, actual in (("sha256", "content_sha256"), ("facility_id", "facility_hint"), ("week", "week_hint")):
             if not snap.get(original) or snap[original] != source.get(actual):
@@ -192,12 +196,17 @@ class FaxWorkflow:
                 return True
         return False
 
-    async def capture(self, run, item, proposed_sheet=None, *, legacy_quantity_basis=False):
+    async def capture(self, run, item, proposed_sheet=None, *, legacy_quantity_basis=False, references_only=False):
         source = await self.current_source(run, item)
         order_id = source.get("current_order_id")
         if (source.get("status") != "completed" and not await run_blocking(self.accepted_recovery, run,item)) or not order_id or not source.get("current_document_id"):
             raise Conflict("このFAXのOCRは完了していません")
-        workflow = (await self.get(run, f"/orders/{order_id}/workflow-v2")).json()
+        params = {"references_only": "true"} if references_only else {}
+        cached = self._last_projection
+        identity = (run["id"], order_id, source["current_document_id"])
+        if references_only and not legacy_quantity_basis and cached and cached[0] == identity:
+            params["projection_token"] = cached[1]
+        workflow = (await self.get(run, f"/orders/{order_id}/workflow-v2", params=params)).json()
         if not workflow.get("selected_ocr_result_id"):
             raise Conflict("採用OCRが必要です")
         if workflow.get("saved_sheet_id"):
@@ -208,29 +217,36 @@ class FaxWorkflow:
             # Explicit pre-save stage, using the native selected-evidence source.
             # It never replaces an existing saved operator draft.
             query = {"params": {"include_legacy_quantity_basis": "true"}} if legacy_quantity_basis else {}
-            sheet = (await self.get(run, f"/orders/{order_id}/workflow-v2/sheet-source", **query)).json()
+            if params.get("projection_token") and workflow.get("unchanged_projection") == cached[1]:
+                sheet = deepcopy(cached[2])
+            else:
+                sheet = (await self.get(run, f"/orders/{order_id}/workflow-v2/sheet-source", **query)).json()
+                if not legacy_quantity_basis and sheet.get("projection_token"):
+                    self._last_projection = (identity, sheet["projection_token"], deepcopy(sheet))
             if sheet.get("selected_ocr_result_id") != workflow["selected_ocr_result_id"]:
                 raise Conflict("採用OCRとシート候補の系譜が一致しません")
         if not isinstance(sheet.get("sheet"), dict):
             raise Conflict("確認する数量シートがありません")
-        if proposed_sheet is not None:
-            if not isinstance(proposed_sheet, dict) or not isinstance(proposed_sheet.get("rows"), list):
-                raise ValueError("確認用シートの行が必要です")
-            canonical = sheet["sheet"]
-            validate_review_sheet(canonical, proposed_sheet)
-            sheet = {**sheet, "sheet": proposed_sheet}
         # Native revision guards the human click. This digest also survives later
         # legitimate review/bagging transitions without allowing quantity changes.
         business = {"source": {k: source.get(k) for k in ("id", "content_sha256", "facility_hint", "week_hint", "current_order_id", "current_document_id")},
             "workflow": {k: workflow.get(k) for k in ("selected_ocr_result_id", "facility_id", "week_start", "week_end", "template_id", "template_version_id", "template_source", "quad_override", "row_axis_override", "recognition_override_invalidation", "expanded_cell_copy_mode")},
             "sheet": sheet["sheet"]}
-        result = {"signature": digest(business), "revision": workflow["revision"], "sheet": sheet["sheet"], "workflow": workflow}
+        result = {"_identity": {k: business[k] for k in ("source", "workflow")}, "signature": digest(business), "revision": workflow["revision"], "sheet": sheet["sheet"], "workflow": workflow}
         legacy = sheet.get("legacy_quantity_basis")
         if legacy_quantity_basis and not workflow.get("saved_sheet_id") and isinstance(legacy, dict):
             result["legacy_quantity_signature"] = digest({**business, "sheet": legacy})
+        if proposed_sheet is not None:
+            return self.with_proposal(result, proposed_sheet)
         return result
 
-    async def refresh(self, run):
+    @staticmethod
+    def with_proposal(basis, proposed):
+        # Both digests must describe the same read, including the same OCR and document.
+        validate_review_sheet(basis["sheet"], proposed)
+        return {**basis, "sheet": proposed, "signature": digest({**basis["_identity"], "sheet": proposed})}
+
+    async def refresh(self, run, *, observed_workflows=None):
         if not self.active(run):
             raise ValueError("未処理FAXの定型業務でのみ使用できます")
         await self.initialize(run)
@@ -245,6 +261,8 @@ class FaxWorkflow:
                     raise Conflict("FAX取込が要確認または失敗です。履歴を確認してください")
                 elif source.get("current_order_id"):
                     wf = (await self.get(run, f"/orders/{source['current_order_id']}/workflow-v2")).json()
+                    if observed_workflows is not None:
+                        observed_workflows[source["current_order_id"]] = wf
                     if wf.get("state") == "confirmed":
                         state = "completed"
                     elif state not in ("awaiting_approval", "approved", "needs_correction"):
@@ -273,13 +291,14 @@ class FaxWorkflow:
             or not old or old["id"] != operator_review_id or (cell_edits is None and not restore_source)
         ):
             raise Conflict("確認画面が古くなっています。最新の内容を開いてください")
+        native = None
         if not restore_source and old and sheet is None and cell_edits is None and item["state"] in ("needs_correction", "awaiting_approval"):
-            native = await self.capture(run, item)
+            native = await self.capture(run, item, references_only=True)
             if old["native_signature"] != native["signature"] or old["revision"] != native["revision"]:
                 raise Conflict("確認案の準備後に正本が変わりました。再確認してください")
             sheet = old["sheet"]
         if cell_edits is not None or restore_source:
-            native = await self.capture(run, item, legacy_quantity_basis=restore_source)
+            native = await self.capture(run, item, legacy_quantity_basis=restore_source, references_only=True)
             if old:
                 if old["revision"] != native["revision"]:
                     raise Conflict("訂正準備中に正本が変わりました。再確認してください")
@@ -293,13 +312,9 @@ class FaxWorkflow:
                     sheet = apply_cell_edits(old["sheet"], cell_edits)
             else:
                 sheet = apply_cell_edits(native["sheet"], cell_edits)
-        # Restoring uses the canonical sheet unchanged; only the final stale check rereads it.
-        captured = native if restore_source else await self.capture(run, item, proposed_sheet=sheet)
+        basis = native or await self.capture(run, item, references_only=True)
+        captured = basis if sheet is None or restore_source else self.with_proposal(basis, sheet)
         quantity_review = await self.quantity_review(run, item, captured)
-        basis = native if restore_source else await self.capture(run, item)
-        if (basis["revision"] != captured["revision"]
-                or (operator_review_id is not None and basis["signature"] != native["signature"])):
-            raise Conflict("確認資料の取得中に版が変わりました")
         # An unchanged repeated request keeps the exact human review identity.
         unchanged = (old and old["signature"] == captured["signature"] and old["revision"] == captured["revision"]
                      and item["state"] in ("awaiting_approval", "approved"))
@@ -323,10 +338,9 @@ class FaxWorkflow:
         original = await self.get(run, f"/orders/{order_id}/document")
         if hashlib.sha256(original.content).hexdigest() != item["snapshot"]["sha256"]:
             raise Conflict("取得した原本PDFが依頼対象のハッシュと一致しません")
-        if operator_review_id is not None:
-            latest = await self.capture(run, item)
-            if latest["revision"] != basis["revision"] or latest["signature"] != basis["signature"]:
-                raise Conflict("原本取得中に正本が変わりました。訂正は保存していません")
+        latest = await self.capture(run, item, references_only=True)
+        if latest["revision"] != basis["revision"] or latest["signature"] != basis["signature"]:
+            raise Conflict("原本取得中に正本が変わりました。訂正は保存していません")
         if unchanged:
             return {"ok": True, "review": old, "state": item["state"]}
         artifact = self.tools.artifact(run["id"], original.content, f"FAX-{fax_id}.pdf")
@@ -410,8 +424,8 @@ class FaxWorkflow:
             return {"ok": True, "replayed": True}
         if item["state"] != "awaiting_approval":
             raise Conflict("この確認には既に回答済みです")
-        current = await self.capture(run, item, proposed_sheet=item["review"]["sheet"])
-        basis = await self.capture(run, item)
+        basis = await self.capture(run, item, references_only=True)
+        current = self.with_proposal(basis, item["review"]["sheet"])
         latest = await run_blocking(self.store.get, run["id"])
         if latest["generation"] != run["generation"] or latest["status"] != run["status"]:
             raise Conflict("依頼は停止されました")
@@ -449,13 +463,15 @@ class FaxWorkflow:
                      (order_id is not None and str(order_id) == str(x["snapshot"].get("order_id")))), None)
         if not item:
             raise Conflict("依頼開始時に取得したFAXの対象外です")
-        await self.current_source(run, item)
+        basis = None
         if item["state"] == "approved" and order_id is not None:
-            basis = await self.capture(run, item)
+            basis = await self.capture(run, item, references_only=True)
             wf = basis["workflow"]
             if wf["revision"] != item["decision"].get("approved_revision") or basis["signature"] != item["decision"].get("native_signature"):
                 await run_blocking(self.set, run["id"], item["fax_id"], state="ready", review=None, decision=None)
                 raise Conflict("承認後に業務の版が変わりました。再確認が必要です")
+        else:
+            await self.current_source(run, item)
         if name == "hospital_start_fax" and args.body != {"sha256": item["snapshot"]["sha256"]}:
             raise Conflict("依頼対象の原本ハッシュが必要です")
         if run.get("task_id")=="hospital_review_faxes" and name in ("hospital_accept_recognition","hospital_retry_fax"):
@@ -467,8 +483,11 @@ class FaxWorkflow:
                 raise Conflict("認識失敗の復旧は個別確認が必要です。この承認は数量シートの確定専用です")
             if name in ("hospital_review_sheet", "hospital_save_sheet") and args.body.get("sheet") != item["review"]["sheet"]:
                 raise Conflict("承認された数量シートと変更内容が一致しません")
-            wf = (await self.get(run, f"/orders/{order_id}/workflow-v2")).json()
-            current = await self.capture(run, item, proposed_sheet=item["review"]["sheet"] if not wf.get("saved_sheet_id") or name in ("hospital_review_sheet", "hospital_save_sheet") else None)
+            if basis is None:
+                raise Conflict("承認された注文IDが必要です")
+            current = basis
+            if not wf.get("saved_sheet_id") or name in ("hospital_review_sheet", "hospital_save_sheet"):
+                current = self.with_proposal(basis, item["review"]["sheet"])
             if current["signature"] != item["review"]["signature"]:
                 await run_blocking(self.set, run["id"], item["fax_id"], state="ready", review=None, decision=None)
                 raise Conflict("承認後に原本・採用OCR・数量が変わりました。再承認が必要です")
@@ -486,7 +505,8 @@ class FaxWorkflow:
         if not item or item["state"] != "approved":
             return
         from .catalog import OPERATIONS
-        current = await self.capture(run, item, proposed_sheet=item["review"]["sheet"] if name not in ("hospital_save_sheet", "hospital_bag_order", "hospital_confirm_order") else None)
+        basis = await self.capture(run, item, references_only=True)
+        current = basis if name in ("hospital_save_sheet", "hospital_bag_order", "hospital_confirm_order") else self.with_proposal(basis, item["review"]["sheet"])
         if OPERATIONS[name].versioned:
             owned = receipt.get("workflow", receipt)
             expected = owned.get("revision") if isinstance(owned, dict) else None
@@ -500,9 +520,6 @@ class FaxWorkflow:
         if current["signature"] != item["review"]["signature"]:
             await run_blocking(self.set, run["id"], item["fax_id"], state="ready", review=None, decision=None)
             raise Conflict("承認した内容と保存結果が一致しません。再確認が必要です")
-        basis = await self.capture(run, item)
-        if basis["revision"] != current["revision"]:
-            raise Conflict("保存結果の照合中に版が変わりました")
         decision = {**item["decision"], "approved_revision": current["revision"], "native_signature": basis["signature"]}
         await run_blocking(self.set, run["id"], item["fax_id"], decision=decision)
 

@@ -561,8 +561,20 @@ def list_uploaded_pdf_rows(status: str | None = None, limit: int = 100):
 
 
 @router.get("/uploads/{uploaded_pdf_id}", dependencies=[Depends(require_role("operator"))])
-def get_uploaded_pdf_row(uploaded_pdf_id: str):
+def get_uploaded_pdf_row(uploaded_pdf_id: str, wait_seconds: int = 0):
+    from src.services.ingest_delivery_service import delivery_finished
     row = get_uploaded_pdf(uploaded_pdf_id)
+    if wait_seconds > 0 and row and row["status"] in ("pending", "processing"):
+        # Local workers wake the request on completion. A remote worker may
+        # commit without a local signal, so bound the interval between reads.
+        deadline = time.monotonic() + min(wait_seconds, 30)
+        with delivery_finished:
+            while True:
+                row = get_uploaded_pdf(uploaded_pdf_id)
+                remaining = deadline - time.monotonic()
+                if not row or row["status"] not in ("pending", "processing") or remaining <= 0:
+                    break
+                delivery_finished.wait(min(remaining, 2))
     if row is None:
         raise HTTPException(status_code=404, detail="uploaded_pdf_not_found")
     return row

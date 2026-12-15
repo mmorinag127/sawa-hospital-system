@@ -17,6 +17,7 @@ def scenario_setup(tmp_path, failure=None):
     store.update(run['id'], status='running')
     run = store.get(run['id'])
     class Native:
+        workflow_reads = 0
         entered = None
         release = None
         def path(self, run_id):
@@ -25,6 +26,15 @@ def scenario_setup(tmp_path, failure=None):
             return root
         def local_jobs(self, run): return []
         async def request(self, run, domain, method, path, **kwargs):
+            if path == '/outputs/validate-received-set':
+                checks = {}
+                for kind, file in kwargs['files'].items():
+                    single = await self.request(run, domain, method, '/outputs/validate-received',
+                        body={**kwargs['body'], 'kind': kind}, files={'artifact_file': file})
+                    if not single.is_success:
+                        return single
+                    checks[kind] = single.json()
+                return httpx.Response(200, json=checks)
             if path == '/outputs/validate-received':
                 if self.entered:
                     self.entered.set()
@@ -37,6 +47,7 @@ def scenario_setup(tmp_path, failure=None):
                 if failure == 'wrong-sha': receipt['sha256'] = 'wrong'
                 if failure == 'other-order': receipt['order_id'] = 'foreign'
                 return httpx.Response(200, json=receipt)
+            self.workflow_reads += 1
             return httpx.Response(200, json={'state':'confirmed', 'revision':8 if failure=='stale-order' else 7,
                 'confirmed_snapshot_id':'accepted'})
     native = Native()
@@ -66,9 +77,10 @@ def test_invalid_native_content_receipt_cannot_complete(tmp_path, failure):
 
 def test_all_received_artifacts_are_checked_and_persisted(tmp_path):
     async def scenario():
-        store, _, tools, run, raw = scenario_setup(tmp_path)
+        store, native, tools, run, raw = scenario_setup(tmp_path)
         result = await tools.execute(run['id'], 0, 'finish_work', raw, 'finish')
         assert result['ok']
+        assert native.workflow_reads == 1
         checks = next(event for event in store.events(run['id']) if event['kind']=='hospital_output_validation')
         assert set(checks['payload']['artifacts']) == set(raw['artifact_ids'])
     asyncio.run(scenario())

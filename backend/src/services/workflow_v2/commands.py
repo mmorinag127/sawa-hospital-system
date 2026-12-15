@@ -1702,12 +1702,22 @@ def _workflow_read_projection(session: Any, order: Order, workflow: OrderWorkflo
 
 
 
-def get_workflow_readonly(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
+def get_workflow_readonly(order_id: str, *, identity_only: bool = False) -> tuple[dict[str, Any] | None, str | None]:
     with session_scope() as session, session.no_autoflush:
         order, error = _get_order_or_error(session, order_id)
         if error:
             return None, error
-        return _workflow_read_projection(session, order, _get_workflow_readonly(session, order.id)), None
+        workflow = _get_workflow_readonly(session, order.id)
+        if identity_only:
+            if workflow is None:
+                return None, "workflow_not_initialized"
+            with ocr_evidence_service._EvidenceReadOperation(session) as operation, retain_read_models(session):
+                checked = _serialize_workflow_checked(
+                    session, order=order, workflow=workflow, _read_context=(order, workflow),
+                    _read_operation=operation,
+                )
+            return {key: checked.get(key) for key in ("revision", "state", "confirmed_snapshot_id")}, None
+        return _workflow_read_projection(session, order, workflow), None
 
 
 

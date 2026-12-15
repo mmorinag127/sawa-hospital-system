@@ -77,6 +77,21 @@ def _row_values(row, excluded=()):
 
 
 def candidate_state(session, candidate):
+    """Share dependency reads only inside the same read snapshot, never across commands."""
+    cache = session.info.get("candidate_read_states")
+    if cache is not None and session.get_transaction() is session.info.get("confirmation_snapshot_transaction"):
+        session.flush()
+        connection = session.connection()
+        changes = (connection.connection.driver_connection.total_changes
+                   if connection.dialect.name == "sqlite" else None)
+        key = (candidate.id, changes)
+        if key not in cache:
+            cache[key] = _read_candidate_state(session, candidate)
+        return deepcopy(cache[key])
+    return _read_candidate_state(session, candidate)
+
+
+def _read_candidate_state(session, candidate):
     return {
         "assignments": [_row_values(row, {"id", "candidate_id"}) for row in session.query(models.Assignment).filter_by(
             candidate_id=candidate.id,

@@ -66,6 +66,10 @@ def candidate_snapshot(session, *, writing=False):
                 raise HTTPException(409, detail={"code": "candidate_snapshot_unavailable"}) from error
         else:
             raise HTTPException(409, detail={"code": "candidate_snapshot_unsupported"})
+        if not writing:
+            if dialect == "postgresql":
+                connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            session.info["candidate_read_states"] = {}
         session.expire_all()
         session.info["confirmation_snapshot_transaction"] = session.get_transaction()
         yield
@@ -81,6 +85,7 @@ def candidate_snapshot(session, *, writing=False):
         session.rollback()
         raise
     finally:
+        session.info.pop("candidate_read_states", None)
         session.info.pop("confirmation_snapshot_transaction", None)
 
 
@@ -118,13 +123,13 @@ def candidate_precondition(session, candidate, *, prior_for_start_date=None):
     run = candidate.solve_run
     config = {key: value for key, value in (run.config_json or {}).items() if key != "confirmed_candidate_id"}
     state = candidate_state(session, candidate)
-    assignments = session.query(models.Assignment).filter_by(candidate_id=candidate.id).order_by(models.Assignment.id).all()
+    assignment_ids = [row.id for row in session.query(models.Assignment.id).filter_by(candidate_id=candidate.id).order_by(models.Assignment.id)]
     score = candidate.score_breakdown_json or {}
     content = {"id": candidate.id, "run_status": run.status, "state": state,
                "strategy": candidate.strategy, "total_score": candidate.total_score,
-               "assignment_ids": [row.id for row in assignments], "score": score,
+               "assignment_ids": assignment_ids, "score": score,
                "explanations": [_row_values(row) for row in session.query(models.AssignmentExplanation).filter(
-                   models.AssignmentExplanation.assignment_id.in_([row.id for row in assignments])
+                   models.AssignmentExplanation.assignment_id.in_(assignment_ids)
                ).order_by(models.AssignmentExplanation.id).all()]}
     status_reasons = session.query(models.CandidateStaffStatusExplanation).join(
         models.CandidateStaffStatus, models.CandidateStaffStatus.id == models.CandidateStaffStatusExplanation.status_id,

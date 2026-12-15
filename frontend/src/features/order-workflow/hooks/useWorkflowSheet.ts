@@ -6,7 +6,7 @@ import { editableQuantities, isNumericQuantity, isQuantityField, pendingQuantiti
 import { apiClient, hasActiveSessionAuthHeader } from "../../../services/apiClient";
 import { isLockedSheetField, classificationVisible, normalizeSheetPayload } from "../helpers/sheet";
 import { removeItemsForSheetCell, removeFirstMatchingItem, sameSheetPatchTarget, anomalyReviewWithoutWarning } from "../helpers/anomaly";
-import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource, workflowRevisionTokenFromRead } from "../../../features/orders/workflowContracts";
+import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource } from "../../../features/orders/workflowContracts";
 import type { WorkflowRuntime, ActionAdoption, OwnedSheetJob, SheetJobRead } from "../runtime";
 
 export function useWorkflowSheet(runtime: WorkflowRuntime) {
@@ -792,18 +792,11 @@ const { orderId } = runtime;
   }) as WorkflowRuntime["dismissSingleAnomalyWarning"];
 
   const invokeSaveSheet = ((...args: any[]) => {
-    const { orderId, workflow, setVisibleStep, workflowRevisionRef, selectedOcrResultRef, markSheetClean, executeSheetValidation, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, runAction, getSheetPayloadForAction, readSheetConflict } = runtime;
+    const { orderId, setVisibleStep, selectedOcrResultRef, markSheetClean, executeSheetValidation, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, runAction, getSheetPayloadForAction } = runtime;
     const saveSheet = () =>
-    runAction("Step3 sheet save", async ({ adopt, assertCurrent, current }) => {
-      const latestWorkflow = await apiClient.get<WorkflowV2>(`/orders/${orderId}/workflow-v2`, {timeout: CANONICAL_SOURCE_READ_TIMEOUT_MS});
-      assertCurrent();
-      if (latestWorkflow.data.order_id !== orderId
-        || latestWorkflow.data.selected_ocr_result_id !== selectedOcrResultRef.current
-        || !sameRecordedValue(workflowRevisionTokenFromRead(latestWorkflow.data), workflowRevisionRef.current)) {
-        await readSheetConflict(current);
-        throw new Error("注文の状態が変わりました。入力は保持しています。下の差分を確認してください。");
-      }
-      if (!latestWorkflow.data?.selected_ocr_result_id) {
+    runAction("Step3 sheet save", async ({ adopt }) => {
+      // The PUT checks the captured revision. runAction reads the diff on conflict.
+      if (!selectedOcrResultRef.current) {
         setVisibleStep(2);
         throw new Error("正解OCRが未選択です。Step2で使用するOCR結果を一つ選んでから、シートを保存してください。");
       }

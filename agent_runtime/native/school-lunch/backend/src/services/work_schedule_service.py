@@ -115,9 +115,9 @@ def _serialize_schedule(schedule: DailyWorkSchedule) -> dict[str, Any]:
 
 
 def _menu_versions(session: Session, facility_id: int, service_date: date) -> dict[str, int]:
-    return {str(row.id): row.version for row in session.execute(select(MenuExecution).where(
+    return {str(row.id): row.version for row in session.execute(select(MenuExecution.id, MenuExecution.version).where(
         MenuExecution.facility_id == facility_id, MenuExecution.service_date == service_date,
-    )).scalars()}
+    ))}
 
 
 def list_work_schedules(session: Session, facility_id=None, start=None, end=None) -> list[dict[str, Any]]:
@@ -218,6 +218,10 @@ def build_work_schedule_draft(session: Session, facility_name: str, service_date
     from src.services.shared_menu_review import school_direct_document
     rows=[row for row in rows if not (str(row['menu_execution_id']) in patterns
         and school_direct_document(session,patterns[str(row['menu_execution_id'])][1].document))]
+    # Bind the draft to the rows actually used, including menus filtered out of the UI.
+    menu_versions = {str(menu.id): menu.version for menu in menus}
+    if menu_versions != _menu_versions(session, facility.id, service_date):
+        raise WorkScheduleConflict("献立が変更されています。最新の献立を読み込み、工程を確認してください")
     previous = get_work_schedule(session, existing) if existing is not None else {}
     for row in rows:
         for task in row["tasks"]:
@@ -237,19 +241,19 @@ def build_work_schedule_draft(session: Session, facility_name: str, service_date
         "delivery_assignees": previous.get("delivery_assignees", []),
         "source_notes": [] if source_import else previous.get("source_notes", []),
         "status": "draft",
-        "version": _load_schedule(session, existing).version if existing else 1,
+        "version": previous.get("version", 1),
         "time_profile": previous.get("time_profile"),
-        "source_menu_versions": _menu_versions(session, facility.id, service_date),
+        "source_menu_versions": menu_versions,
         "source_process_revisions": revision_map(patterns) if not source_import else None,
         "current_process_revisions": revision_map(patterns),
         "pattern_missing": missing_execution(patterns,session),
-        "current_menu_versions": _menu_versions(session, facility.id, service_date),
+        "current_menu_versions": dict(menu_versions),
         "stale": False,
         "rows": rows,
     }
 
 
-def _validate_payload(session: Session, payload: dict[str, Any], *, facility: Facility, existing: DailyWorkSchedule | None = None) -> None:
+def _validate_payload(session: Session, payload: dict[str, Any], *, facility: Facility, existing: DailyWorkSchedule | None = None, menu_versions=None) -> None:
     from src.services.process_work_schedule import saved_patterns, assert_pattern_rows, missing_execution
     patterns = saved_patterns(session, facility.id, payload['service_date'])
     try:
@@ -283,7 +287,9 @@ def _validate_payload(session: Session, payload: dict[str, Any], *, facility: Fa
                 raise WorkScheduleConflict("時間設定が更新されています。再読み込みして適用してください。")
     if payload.get("time_profile") not in {None, "normal", "early"}:
         raise WorkScheduleConflict("時間区分は通常・早いから選択してください")
-    if payload.get("source_menu_versions") is not None and payload["source_menu_versions"] != _menu_versions(session, facility.id, payload["service_date"]):
+    if menu_versions is None:
+        menu_versions = _menu_versions(session, facility.id, payload["service_date"])
+    if payload.get("source_menu_versions") is not None and payload["source_menu_versions"] != menu_versions:
         raise WorkScheduleConflict("献立が変更されています。最新の献立を読み込み、工程を確認してください")
     if payload["plating_end"] <= payload["plating_start"]:
         raise WorkScheduleConflict("plating end time must be later than plating start time")
@@ -392,7 +398,8 @@ def create_work_schedule(session: Session, payload: dict[str, Any]) -> dict[str,
     ).scalar_one_or_none()
     if duplicate is not None:
         raise WorkScheduleConflict("the work schedule already exists")
-    _validate_payload(session, payload, facility=facility)
+    menu_versions = _menu_versions(session, facility.id, payload["service_date"])
+    _validate_payload(session, payload, facility=facility, menu_versions=menu_versions)
     schedule = DailyWorkSchedule(
         facility=facility,
         service_date=payload["service_date"],
@@ -406,7 +413,7 @@ def create_work_schedule(session: Session, payload: dict[str, Any]) -> dict[str,
         status=payload["status"],
         version=1,
         time_profile=payload.get("time_profile"),
-        source_menu_versions=_menu_versions(session, facility.id, payload["service_date"]),
+        source_menu_versions=menu_versions,
         source_process_revisions=payload.get('source_process_revisions'),
     )
     session.add(schedule)
@@ -435,7 +442,7 @@ def update_work_schedule(session: Session, schedule_id: int, payload: dict[str, 
     current_versions = _menu_versions(session, schedule.facility_id, schedule.service_date)
     if schedule.source_menu_versions != current_versions and payload.get("source_menu_versions") != current_versions:
         raise WorkScheduleConflict("献立変更後の工程を確認してから保存してください")
-    _validate_payload(session, payload, facility=schedule.facility, existing=schedule)
+    _validate_payload(session, payload, facility=schedule.facility, existing=schedule, menu_versions=current_versions)
     schedule.plating_start = payload["plating_start"]
     schedule.plating_end = payload["plating_end"]
     schedule.delivery_assignees = payload.get("delivery_assignees", [])

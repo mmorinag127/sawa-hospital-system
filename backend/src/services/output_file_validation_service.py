@@ -44,15 +44,14 @@ def business_content(content: bytes, kind: str):
 
 
 def confirmed_identity(order_id: str):
-    workflow, error = order_workflow_v2_service.get_workflow_readonly(order_id)
+    workflow, error = order_workflow_v2_service.get_workflow_readonly(order_id, identity_only=True)
     if error or not workflow or workflow.get("state") != "confirmed" or not workflow.get("confirmed_snapshot_id"):
         raise ValueError("output_confirmed_order_required")
     return {"order_id": order_id, "revision": workflow["revision"],
             "confirmed_snapshot_id": workflow["confirmed_snapshot_id"]}
 
 
-def validate_received_output(order_id: str, kind: str, content: bytes):
-    identity = confirmed_identity(order_id)
+def _validate_content(order_id: str, kind: str, content: bytes):
     received = business_content(content, kind)
     if kind == "labels":
         path, _ = output_builder.build_label_workbook_for_order(order_id)
@@ -62,6 +61,19 @@ def validate_received_output(order_id: str, kind: str, content: bytes):
     expected = business_content(Path(path).read_bytes(), kind)
     if received != expected:
         raise ValueError("output_business_content_mismatch:" + kind)
+
+
+def validate_received_outputs(order_id: str, files: dict[str, bytes]):
+    """Each file must match the same confirmed order throughout regeneration."""
+    identity = confirmed_identity(order_id)
+    results = {}
+    for kind, content in files.items():
+        _validate_content(order_id, kind, content)
+        results[kind] = {"valid": True, "kind": kind, "sha256": sha256(content).hexdigest(), **identity}
     if confirmed_identity(order_id) != identity:
         raise ValueError("output_order_changed_during_validation")
-    return {"valid": True, "kind": kind, "sha256": sha256(content).hexdigest(), **identity}
+    return results
+
+
+def validate_received_output(order_id: str, kind: str, content: bytes):
+    return validate_received_outputs(order_id, {kind: content})[kind]

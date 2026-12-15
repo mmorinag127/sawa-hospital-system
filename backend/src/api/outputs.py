@@ -28,6 +28,19 @@ def validate_received_output(order_id: str = Form(...), kind: str = Form(...), a
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+
+@router.post("/validate-received-set", dependencies=[Depends(require_role("operator"))])
+def validate_received_set(order_id: str = Form(...), labels: UploadFile = File(...),
+                          delivery: UploadFile = File(...), aggregate: UploadFile = File(...)):
+    from src.services.output_file_validation_service import validate_received_outputs
+    try:
+        return validate_received_outputs(order_id, {
+            "labels": labels.file.read(), "delivery": delivery.file.read(), "aggregate": aggregate.file.read(),
+        })
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 CSV_MEDIA_TYPE = "text/csv; charset=ms932"
 
 _PREVIEW_LIMIT_DEFAULT = 10

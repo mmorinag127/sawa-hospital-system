@@ -186,27 +186,20 @@ def _daypart_sort_components(value: object) -> tuple[int, str]:
 
 
 def _normalize_entry_date(value: object) -> date | None:
-    import pandas as pd
-
-    if isinstance(value, date):
-        try:
-            if pd.isna(value):
-                return None
-        except Exception:
-            pass
+    if type(value) in (date, datetime):
         return value
+    if isinstance(value, date):
+        import pandas as pd
+
+        return None if pd.isna(value) else value
     if not value:
         return None
     try:
-        parsed = date.fromisoformat(str(value))
-        try:
-            if pd.isna(parsed):
-                return None
-        except Exception:
-            pass
-        return parsed
+        return date.fromisoformat(str(value))
     except Exception:
         try:
+            import pandas as pd
+
             parsed = pd.to_datetime(value)
             if pd.isna(parsed):
                 return None

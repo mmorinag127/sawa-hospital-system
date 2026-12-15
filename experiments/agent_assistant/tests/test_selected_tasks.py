@@ -29,6 +29,15 @@ class Native:
     async def start(self, run): pass
     async def stop(self, ident, *, expected_generation=None): return True
     async def request(self, run, domain, method, path, **kwargs):
+        if path == '/outputs/validate-received-set':
+            checks = {}
+            for kind, file in kwargs['files'].items():
+                single = await self.request(run, domain, method, '/outputs/validate-received',
+                    body={**kwargs['body'], 'kind': kind}, files={'artifact_file': file})
+                if not single.is_success:
+                    return single
+                checks[kind] = single.json()
+            return httpx.Response(200, json=checks)
         if path=='/outputs/validate-received':
             body=kwargs['body'];wf=self.data['/orders/'+body['order_id']+'/workflow-v2']
             return httpx.Response(200,json={'valid':True,**body,'sha256':hashlib.sha256(kwargs['files']['artifact_file'][1]).hexdigest(),'revision':wf['revision'],'confirmed_snapshot_id':wf['confirmed_snapshot_id']})
@@ -601,4 +610,36 @@ def test_agent_does_not_receive_native_worker_lease_credentials(tmp_path):
         assert result['data']=={'id':'fax-synthetic','content_sha256':'hash','status':'processing'}
         reread=await tools.flow.read(run,'hospital_get_fax',{'ids':{'uploaded_pdf_id':'fax-synthetic'}})
         assert reread==result['data']
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("name", ["shift_get_period", "lunch_get_menus"])
+def test_identical_reads_shared_only_inside_one_gate(name):
+    from types import SimpleNamespace
+    from experiments.agent_assistant.task_flow import TaskFlow, _share_reads
+
+    async def scenario():
+        calls = []
+
+        async def request(*args, **kwargs):
+            calls.append(kwargs["params"])
+            return httpx.Response(200, json={"version": len(calls)})
+
+        flow = TaskFlow(SimpleNamespace(store=None, sandbox=SimpleNamespace(request=request), authorizations={}))
+        run = {"id": "run", "task_id": "test"}
+        query = {"query": {"month": "2026-12"}}
+
+        @_share_reads
+        async def decision():
+            first = await flow.read(run, name, query)
+            version = first["version"]
+            first.clear()
+            assert (await flow.read(run, name, query))["version"] == version
+            assert (await flow.read(run, name, {"query": {"month": "2027-01"}}))["version"] != version
+            return version
+
+        assert await decision() == 1
+        assert await decision() == 3
+        assert len(calls) == 4
+
     asyncio.run(scenario())

@@ -1,0 +1,10 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+WORKDIR /app
+ENV PYTHONDONTWRITEBYTECODE=1 SAWA_ASSISTANT_MODE=direct
+COPY experiments/agent_assistant/requirements.lock /tmp/requirements.lock
+RUN python -m venv /opt/gateway && /opt/gateway/bin/pip install --no-cache-dir -r /tmp/requirements.lock
+COPY experiments/agent_assistant /app/experiments/agent_assistant
+COPY frontend/public/assistant-workflow.css /app/frontend/public/assistant-workflow.css
+USER 65532:65532
+CMD ["/opt/gateway/bin/python","-m","experiments.agent_assistant.runtime"]

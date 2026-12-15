@@ -422,3 +422,167 @@ def test_real_ingest_uploaded_leaf_read_mode_shared_predicates(repair_order, fau
             with db.session_scope() as session:
                 locked = guard.lock_order_execution_input(session, order_id, read_only=True)
                 assert (locked is not None) is (fault is None)
+
+
+def test_projection_reuses_only_unchanged_validated_inputs(selected_repair, monkeypatch):
+    from src.services.workflow_v2 import sheet as service
+    order_id, _, _ = selected_repair
+    calls = []
+    project = service._project_selected_sheet
+    def counted(*args, **kwargs):
+        calls.append(order_id)
+        return project(*args, **kwargs)
+    monkeypatch.setattr(service, '_projections', service.OrderedDict())
+    monkeypatch.setattr(service, '_project_selected_sheet', counted)
+    first, error = service.build_sheet_from_selected_ocr(order_id)
+    assert error is None
+    expected = deepcopy(first)
+    token = first["projection_token"]
+    assert service.unchanged_projection(order_id, token)
+    assert not service.unchanged_projection(order_id, "wrong")
+    first['sheet']['rows'].clear()
+    assert service.build_sheet_from_selected_ocr(order_id) == (expected, None)
+    assert calls == [order_id]
+    from src.services import order_workflow_v2_service as workflow
+    from test_modernization_current_revision_authority import revision
+    previous = revision(order_id)
+    for action, kwargs in [(workflow.run_sheet_anomaly_review, {"use_llm": False}), (workflow.confirm_sheet_review, {})]:
+        _, error = action(order_id=order_id, sheet=expected["sheet"], expected_revision=previous, **kwargs)
+        assert error is None
+        assert revision(order_id) == previous + 1
+        previous += 1
+        assert service.unchanged_projection(order_id, token)
+        assert service.build_sheet_from_selected_ocr(order_id) == (expected, None)
+        assert calls == [order_id]
+    with db.session_scope() as session:
+        row = session.get(OrderWorkflowState, order_id)
+        meta = service._workflow_meta(row)
+        meta["expanded_cell_copy_mode"] = "disabled"
+        service._write_workflow_meta(row, meta)
+    assert not service.unchanged_projection(order_id, token)
+    assert service.build_sheet_from_selected_ocr(order_id)[1] is None
+    assert len(calls) == 2
+    monkeypatch.setattr(service, 'verify_selected_pdf_receipt', lambda *a, **k: False)
+    assert service.build_sheet_from_selected_ocr(order_id) == (None, 'selected_pdf_input_mismatch')
+
+
+
+def test_references_match_workflow_without_issuing_a_decision(selected_repair):
+    from src.services.workflow_v2 import projection
+    order_id, _, _ = selected_repair
+    full, error = projection.get_workflow(order_id)
+    assert error is None
+    refs, error = projection.get_workflow_references(order_id)
+    assert error is None and refs.pop("validation_state") == "references_only"
+    assert "state" not in refs and "blockers" not in refs
+    assert refs == {key: full[key] for key in refs}
+    assert refs["selected_ocr_result_id"] and refs["revision"] == full["revision"]
+
+
+def test_selection_cache_rechecks_storage_and_status(selected_repair, monkeypatch):
+    from src.services import ocr_evidence_service as evidence, canonical_ocr_artifact_service as artifacts
+    from src.models.order_ocr_evidence_run import OrderOcrEvidenceRun
+    from unittest.mock import Mock
+    order_id, _, _ = selected_repair
+    monkeypatch.setattr(evidence, "_selectable", evidence.OrderedDict())
+    check = Mock(wraps=evidence._check_selectability)
+    monkeypatch.setattr(evidence, "_check_selectability", check)
+    with db.session_scope() as session:
+        wf = session.get(OrderWorkflowState, order_id)
+        row = session.get(OrderOcrEvidenceRun, wf.evidence_run_id)
+        assert evidence.evidence_run_selectability_error(row) is None
+        assert evidence.evidence_run_selectability_error(row) is None
+        assert check.call_count == 1
+        with monkeypatch.context() as m:
+            m.setattr(artifacts, "validate_payload", Mock(side_effect=ValueError("canonical_artifact_bytes_changed")))
+            assert evidence.evidence_run_selectability_error(row) == "canonical_artifact_bytes_changed"
+        row.status = "repair_blocked"
+        assert evidence.evidence_run_selectability_error(row)
+        assert check.call_count == 2
+        session.rollback()
+
+
+def test_warm_projection_detects_edit_during_artifact_check(selected_repair, monkeypatch):
+    from src.services.workflow_v2 import sheet as service
+    from src.services import canonical_ocr_artifact_service as artifacts
+    order_id, _, _ = selected_repair
+    monkeypatch.setattr(service, "_projections", service.OrderedDict())
+    assert service.build_sheet_from_selected_ocr(order_id)[1] is None
+    validate = artifacts.validate_packet
+
+    def interleave(*args, **kwargs):
+        result = validate(*args, **kwargs)
+        with db.session_scope() as session:
+            session.get(OrderWorkflowState, order_id).revision += 1
+        return result
+
+    monkeypatch.setattr(artifacts, "validate_packet", interleave)
+    assert service.build_sheet_from_selected_ocr(order_id) == (None, "current_sheet_input_changed")
+
+
+@pytest.mark.parametrize("key", ["cache", "evidence", "draft", "order", "order_lines"])
+def test_bagging_digest_detects_in_place_edits_and_accepts_legacy(key):
+    from src.services import workflow_attempt_guard_service as guard
+    raw = {k: {"body": [0, None, "18"]} for k in ("evidence", "cache", "draft", "order", "order_lines")}
+    compact = guard.bagging_versions(deepcopy(raw))
+    assert guard.bagging_versions(compact) == compact
+    assert guard.match_bagging_versions(compact, guard.bagging_versions(raw))
+    assert guard.match_bagging_versions(compact, raw)
+    assert guard.match_bagging_versions(deepcopy(raw), raw)
+    assert set(compact["evidence"]) == {"bagging_sha256_v1"}
+    raw[key]["body"][0] = False
+    assert not guard.match_bagging_versions(compact, raw)
+    assert not guard.match_bagging_versions(compact, guard.bagging_versions(raw))
+
+
+def test_projection_receipt_detects_direct_sql_and_rollback(selected_repair, monkeypatch):
+    from sqlalchemy import text
+    from src.services.projection_versions import source_versions
+    from src.services.workflow_v2 import sheet as service
+    oid, _, evidence = selected_repair
+    monkeypatch.setattr(service, "_projections", service.OrderedDict())
+    result, error = service.build_sheet_from_selected_ocr(oid)
+    assert error is None
+    token = result["projection_token"]
+    with db.session_scope() as session:
+        original = source_versions(session, oid)
+        assert original and original["order_ocr_evidence_runs"]["id"] == evidence["id"]
+        session.execute(text("UPDATE order_ocr_evidence_runs SET source=source WHERE id=:id"), {"id": evidence["id"]})
+        assert source_versions(session, oid) == original
+        session.execute(text("UPDATE order_ocr_evidence_runs SET source='new' WHERE id=:id"), {"id": evidence["id"]})
+        assert source_versions(session, oid) != original
+        session.rollback()
+    with db.session_scope() as session:
+        assert source_versions(session, oid) == original
+        engine = session.get_bind()
+    statements = []
+    def record(conn, cursor, statement, *args):
+        statements.append(statement.lower())
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        assert service.unchanged_projection(oid, token)
+        assert service.build_sheet_from_selected_ocr(oid) == (result, None)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert any("projection_input_versions" in s for s in statements)
+    assert not any("order_ocr_evidence_runs.payload_json" in s or "order_ocr_cache.payload" in s for s in statements)
+    with db.session_scope() as session:
+        session.execute(text("UPDATE order_ocr_evidence_runs SET source='changed' WHERE id=:id"), {"id": evidence["id"]})
+    assert not service.unchanged_projection(oid, token)
+
+
+def test_ocr_rollback_copies_first_boundary_only(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from src.services import workflow_attempt_guard_service as guard
+
+    session = SimpleNamespace(info={})
+    boundary = {"orders": {"original": [1]}}
+    copier = Mock(wraps=deepcopy)
+    monkeypatch.setattr(guard, "deepcopy", copier)
+    guard._track_execution_input(session, boundary)
+    boundary["orders"]["original"].append(2)
+    guard._track_execution_input(session, boundary)
+    assert copier.call_count == 1
+    guard._restore_execution_input_after_rollback(session)
+    assert boundary == {"orders": {"original": [1]}}

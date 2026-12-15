@@ -26,14 +26,19 @@ def verify_source(root, manifest):
 
 def configuration(root):
     root = Path(root)
-    bundle = json.loads((root / 'release.json').read_text())
-    if set(bundle['domains']) != {'hospital','shift','school-lunch'}:
-        raise RuntimeError('3業務のリリース情報が必要です')
     required = ('SAWA_TRIAL_WEB_TOKEN','SAWA_TRIAL_OPERATOR_ACCOUNT','PORTAL_AUTH_ME_URL')
     if any(not os.environ.get(key) for key in required):
         raise RuntimeError('SAWA認証・試用担当者の設定が不足しています')
     if len(os.environ['SAWA_TRIAL_WEB_TOKEN']) < 32:
         raise RuntimeError('試用接続トークンが短すぎます')
+    if os.environ.get('SAWA_ASSISTANT_MODE') == 'direct':
+        endpoints = {key: os.environ['SAWA_ASSISTANT_' + key.upper().replace('-', '_') + '_URL']
+                     for key in ('hospital', 'shift', 'school-lunch')}
+        return {'initial_provider': 'gemini', 'run_cap_cents': 300, 'direct_api': endpoints,
+                'portal_auth_url': os.environ['PORTAL_AUTH_ME_URL']}
+    bundle = json.loads((root / 'release.json').read_text())
+    if set(bundle['domains']) != {'hospital','shift','school-lunch'}:
+        raise RuntimeError('3業務のリリース情報が必要です')
     domains = {}
     for domain, release in bundle['domains'].items():
         source = root / 'native' / domain
@@ -68,7 +73,13 @@ def main():
 
     def initialize():
         from .app import create_app
-        return create_app(configuration('/opt/sawa-agent'), Path('/var/lib/sawa-agent'))
+        config = configuration('/opt/sawa-agent')
+        root = Path('/var/lib/sawa-agent')
+        if 'direct_api' in config:
+            root = Path(os.environ['SAWA_ASSISTANT_STATE_DIR'])
+            if not root.is_absolute() or not root.is_dir():
+                raise RuntimeError('通常業務の履歴を保持する専用の永続ディレクトリが必要です')
+        return create_app(config, root)
 
     # This is a private sidecar reached only through the authenticated Next proxy.
     app = create_gateway(initialize)

@@ -141,3 +141,28 @@ def test_native_quantity_review_retains_raw_and_exact_cell_identity(tmp_path, fa
             assert captured['sheet']['rows'][0][3] == '12_'
         assert not native.writes
     asyncio.run(scenario())
+
+
+def test_review_packet_requires_selected_complete_ocr_and_never_restarts(tmp_path):
+    from experiments.agent_assistant.fax_preparation import can_prepare_review, enabled
+    async def scenario():
+        store, native, tools, run, engine, calls = setup(tmp_path)
+        targets = (await native.request({}, 'hospital', 'GET', '/ingest/pending-faxes')).json()['items']
+        run['task_id'] = 'hospital_review_faxes'
+        run['task_inputs']['targets'] = [{'key': row['id'], 'data': row} for row in targets]
+        for wf in native.wfs.values():
+            wf['state'] = 'ocr_selected'
+        assert await can_prepare_review(tools, run)
+        assert enabled(run)
+        native.wfs['OA']['selected_ocr_result_id'] = None
+        assert not await can_prepare_review(tools, run)
+        with pytest.raises(Conflict, match='採用OCR'):
+            await prepare(engine, run)
+        native.wfs['OA']['selected_ocr_result_id'] = 'EA'
+        native.sources['A']['status'] = 'pending'
+        assert not await can_prepare_review(tools, run)
+        native.sources['A']['status'] = 'completed'
+        assert await prepare(engine, run)
+        assert not calls and not native.writes
+        assert len(store.latest_event(run['id'], 'fax_preparation')['payload']['items']) == 2
+    asyncio.run(scenario())

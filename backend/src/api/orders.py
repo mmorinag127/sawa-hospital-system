@@ -1584,7 +1584,22 @@ def _enqueue_workflow_v2_evidence_rerun(
 
 
 @router.get("/{order_id}/workflow-v2", dependencies=[Depends(require_role("operator"))])
-def get_order_workflow_v2(order_id: str):
+def get_order_workflow_v2(order_id: str, references_only: bool = False, projection_token: str | None = None):
+    if references_only:
+        from src.services.workflow_v2.projection import get_workflow_references
+        references = _workflow_v2_or_404(get_workflow_references(order_id))
+        if projection_token and not references.get("saved_sheet_id"):
+            from src.services.workflow_v2.sheet import unchanged_projection
+            try:
+                unchanged = unchanged_projection(order_id, projection_token)
+            except ValueError as exc:
+                raise HTTPException(409, "current_sheet_input_changed") from exc
+            if unchanged:
+                latest = _workflow_v2_or_404(get_workflow_references(order_id))
+                if latest != references:
+                    raise HTTPException(409, "current_sheet_input_changed")
+                references["unchanged_projection"] = projection_token
+        return references
     return _workflow_v2_or_404(order_workflow_v2_service.get_workflow(order_id))
 
 
@@ -1756,6 +1771,17 @@ def get_order_workflow_v2_ocr_result(order_id: str, ocr_result_id: str):
     return _workflow_v2_or_404((payload, error))
 
 
+@router.get("/{order_id}/workflow-v2/ocr-results/{ocr_result_id}/overlay", dependencies=[Depends(require_role("operator"))])
+def get_workflow_overlay(order_id: str, ocr_result_id: str):
+    from src.services.canonical_ocr_artifact_service import verified_overlay
+    evidence = get_order_workflow_v2_ocr_result(order_id, ocr_result_id)
+    try:
+        image = verified_overlay(evidence, order_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="overlay_unavailable") from None
+    return Response(image, media_type="image/png", headers={"Cache-Control": "private, no-store"})
+
+
 @router.post("/{order_id}/workflow-v2/ocr-results/{ocr_result_id}/select", dependencies=[Depends(require_role("operator"))])
 def select_order_workflow_v2_ocr_result(
     order_id: str, ocr_result_id: str, expected_revision: int = Depends(_require_workflow_if_match)
@@ -1793,8 +1819,13 @@ def get_order_workflow_v2_sheet(order_id: str):
 
 @router.get("/{order_id}/workflow-v2/sheet-source", dependencies=[Depends(require_role("operator"))])
 def get_order_workflow_v2_sheet_source(order_id: str, include_legacy_quantity_basis: bool = False):
-    return _workflow_v2_or_404(order_workflow_v2_service.build_sheet_from_selected_ocr(
+    payload = _workflow_v2_or_404(order_workflow_v2_service.build_sheet_from_selected_ocr(
         order_id, include_legacy_quantity_basis=include_legacy_quantity_basis))
+    # Canonical projections already contain JSON values, including the cell map.
+    # Leave imported sheets on the normal framework encoder.
+    if payload.get("source") == "workflow_v2_selected_ocr_projection":
+        return JSONResponse(content=payload)
+    return payload
 
 
 @router.put("/{order_id}/workflow-v2/expanded-cell-copy-mode", dependencies=[Depends(require_role("operator"))])
@@ -1811,6 +1842,29 @@ def save_order_workflow_v2_facility_template_columns(order_id: str, body: Workfl
             expected_revision=expected_revision,
         )
     )
+
+
+def _receipt_revision(receipt):
+    revision = receipt.get("workflow", receipt).get("revision")
+    if type(revision) is not int:
+        raise HTTPException(409, "workflow_revision_missing")
+    return revision
+
+
+@router.put("/{order_id}/workflow-v2/sheet/review-and-save", dependencies=[Depends(require_role("operator"))])
+def review_and_save_sheet(order_id: str, body: WorkflowV2SheetSaveBody,
+                          expected_revision: int = Depends(_require_workflow_if_match)):
+    checked = run_order_workflow_v2_sheet_anomaly_review(
+        order_id, WorkflowV2SheetAnomalyBody(sheet=body.sheet, use_llm=False), expected_revision)
+    reviewed = confirm_order_workflow_v2_sheet_review(
+        order_id, WorkflowV2SheetReviewConfirmBody(sheet=body.sheet), _receipt_revision(checked))
+    return save_order_workflow_v2_sheet(order_id, body, _receipt_revision(reviewed))
+
+
+@router.post("/{order_id}/workflow-v2/bag-and-confirm", dependencies=[Depends(require_role("operator"))])
+def bag_and_confirm_order(order_id: str, expected_revision: int = Depends(_require_workflow_if_match)):
+    bagged = run_order_workflow_v2_bagging(order_id, expected_revision)
+    return confirm_order_workflow_v2(order_id, None, _receipt_revision(bagged))
 
 
 @router.put("/{order_id}/workflow-v2/sheet", dependencies=[Depends(require_role("operator"))])

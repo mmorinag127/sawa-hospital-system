@@ -26,6 +26,13 @@ SYSTEM = """あなたはSAWAの業務アシスタントです。応答は短い�
 """
 
 
+def system_for(tools, system=SYSTEM):
+    if getattr(tools.sandbox, 'direct', False):
+        return system.replace('これは隔離された試用データです。本番・stgへの反映や外部送信、権限追加はできません。',
+                              '通常の業務データを使用します。依頼対象外の変更・外部送信・権限追加は禁止です。')
+    return system
+
+
 class Managed:
     def __init__(self, store, sandbox, tools, mcp, config, client=None):
         self.store, self.sandbox, self.tools, self.mcp = store, sandbox, tools, mcp
@@ -64,7 +71,7 @@ class Managed:
         # Never give the model bash, filesystem, web, other MCPs or another account's tools.
         session = await session_api.create(
             agent={"type": "agent_with_overrides", "id": os.environ["CLAUDE_AGENT_ID"],
-                   "system": SYSTEM, "tools": definitions, "mcp_servers": [], "skills": []},
+                   "system": system_for(self.tools), "tools": definitions, "mcp_servers": [], "skills": []},
             environment_id=os.environ["CLAUDE_ENVIRONMENT_ID"],
             budget={"type": "limit", "max_list_cost": {"amount": str(run["cap"]), "currency": "USD"}},
             metadata={"sawa_run_id": run["id"], "sawa_generation": str(run['generation'])}, title="SAWA試用: "+run["instruction"][:80])

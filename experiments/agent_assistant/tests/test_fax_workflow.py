@@ -37,6 +37,15 @@ class Native:
         return []
 
     async def request(self, run, domain, method, path, **kwargs):
+        if path == '/outputs/validate-received-set':
+            checks = {}
+            for kind, file in kwargs['files'].items():
+                single = await self.request(run, domain, method, '/outputs/validate-received',
+                    body={**kwargs['body'], 'kind': kind}, files={'artifact_file': file})
+                if not single.is_success:
+                    return single
+                checks[kind] = single.json()
+            return httpx.Response(200, json=checks)
         if path == '/outputs/validate-received':
             body=kwargs['body'];wf=self.wfs[body['order_id']]
             return httpx.Response(200,json={'valid':True,**body,'sha256':hashlib.sha256(kwargs['files']['artifact_file'][1]).hexdigest(),'revision':wf['revision'],'confirmed_snapshot_id':wf['confirmed_snapshot_id']})
@@ -55,13 +64,13 @@ class Native:
             self.writes.append(path)
             if kwargs.get('revision') != wf['revision']:
                 return httpx.Response(409, json={'error': 'revision'})
-            if path.endswith('/sheet'):
+            if path.endswith(('/sheet', '/sheet/review-and-save')):
                 self.sheets[order_id] = deepcopy(kwargs['body']['sheet'])
                 self.saved.add(order_id)
                 wf['saved_sheet_id'] = 'S'+order_id
-            if path.endswith('/confirm'):
+            if path.endswith(('/confirm', '/bag-and-confirm')):
                 wf['state'] = 'confirmed'
-            wf['revision'] += 1
+            wf['revision'] += 3 if path.endswith('/review-and-save') else 2 if path.endswith('/bag-and-confirm') else 1
             return httpx.Response(200, json={'workflow': wf})
         if path.endswith('/document'):
             return httpx.Response(200, content=self.pdf, headers={'content-type': 'application/pdf'})
@@ -593,4 +602,26 @@ def test_every_fax_completes_with_three_outputs_after_human_answers(setup):
         assert result.get('ok'),result
         assert store.get(run['id'])['status']=='completed'
         assert all(x['rows'][0][1]==0 for x in native.sheets.values())
+    asyncio.run(scenario())
+
+
+def test_approval_reads_one_basis_and_keeps_proposal_separate(setup):
+    async def scenario():
+        store, native, tools, run = setup
+        native.sources['A']['status'] = 'completed'
+        await tools.faxes.refresh(run)
+        proposed = deepcopy(native.sheets['OA'])
+        proposed['rows'][0][1] = '18'
+        review = (await tools.faxes.submit(run, 'A', '訂正', sheet=proposed))['review']
+        assert review['native_signature'] != review['signature']
+        calls = []
+        request = native.request
+        async def count(*args, **kwargs):
+            calls.append(args[3])
+            return await request(*args, **kwargs)
+        native.request = count
+        await tools.faxes.decide(run, 'A', review['id'], True, '')
+        assert calls.count('/orders/OA/workflow-v2/sheet-source') == 1
+        assert native.sheets['OA']['rows'][0][1] == 0
+        assert tools.faxes.item(run['id'], 'A')['decision']['native_signature'] == review['native_signature']
     asyncio.run(scenario())

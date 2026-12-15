@@ -988,3 +988,24 @@ test('absence chooses exactly one staff member and sends the latest selection',a
   assert.deepEqual(h.calls.find(call=>call.url===base+'/runs'&&call.method==='post').body.target_keys,['staff-B']);
  }finally{await h.close();}
 });
+
+test('direct FAX start requires consent and submits the displayed batch identity', async () => {
+ const h = await mount({beforeGet: async url => url === base+'/config' ? {data:{...config,direct:true,preparation:{hospital_pending_faxes:"未処理FAXのOCRを開始します。"}}} : undefined});
+ try {
+  await h.click([...h.document.querySelectorAll('.assistant-task')].find(b=>b.textContent.includes('未処理FAX')));
+  await h.wait(()=>!h.button('この内容で始める').disabled);
+  const creates=()=>h.calls.filter(x=>x.method==='post' && x.url===base+'/runs');
+  const prompts=[];
+  h.document.defaultView.confirm = message => {prompts.push(message);return false;};
+  await h.click(h.button('この内容で始める'));
+  assert.equal(creates().length,0);
+  assert.match(prompts[0],/通常業務のデータ/);
+  h.document.defaultView.confirm = () => true;
+  await h.click(h.button('この内容で始める'));
+  assert.equal(creates().length,1);
+  assert.equal(creates()[0].body.direct_approval.task,'hospital_pending_faxes');
+  assert.equal(creates()[0].body.direct_approval.selection,'s1');
+  assert.match(prompts[0],/未処理FAXのOCRを開始/);
+  assert.equal(creates()[0].body.pending_selection,'s1');
+ } finally {await h.close();}
+});

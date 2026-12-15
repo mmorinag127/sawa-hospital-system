@@ -135,3 +135,24 @@ def test_rectify_fax_to_template_grid_uses_quad_and_template_outer_grid() -> Non
 
     assert rectified.shape == (110, 120, 3)
     assert rectified[30:71, 10:91].mean() < 250
+
+
+def test_geometry_only_validates_axes_without_rendering(generated_source, monkeypatch):
+    from src.services import hakodate_fixed_quad_registration_service as registration
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("geometry lookup rendered the page twice")
+
+    monkeypatch.setattr(registration, "render_pdf_page_to_bgr", unexpected)
+    monkeypatch.setattr(registration, "render_template_pdf_to_canvas", unexpected)
+    params = dict(facility_code="test", order_id="order", fax_pdf="fax", template_pdf="template",
+                  quad_px=[[10, 10], [90, 10], [90, 69], [10, 69]], manifest_template_bbox=[0, 0, 99, 99],
+                  canvas_width=100, canvas_height=100, render_width=100, geometry_only=True,
+                  template_workbook_path=generated_source, template_sheet_name=master.FACILITY_TEMPLATE_SHEET_NAME,
+                  template_axes_x=list(range(10, 91, 10)), template_axes_y=list(range(10, 70)))
+    result, images = registration.build_fixed_quad_template_registration(**params)
+    assert result.template_outer_grid_bbox_used == [10, 10, 90, 69]
+    assert images == {}
+    params["template_axes_x"].pop()
+    with pytest.raises(ValueError, match="x axes incomplete"):
+        registration.build_fixed_quad_template_registration(**params)

@@ -32,7 +32,10 @@ def source_snapshot(job):
 
 
 def get_review(session, job_id, job):
-    originals, fingerprint = source_snapshot(job)
+    return _review_from_snapshot(session, job_id, *source_snapshot(job))
+
+
+def _review_from_snapshot(session, job_id, originals, fingerprint):
     saved = session.get(SchoolLunchSourceReview, job_id)
     stale = saved is not None and saved.source_fingerprint != fingerprint
     rows = saved.rows if saved is not None and not stale else [
@@ -84,4 +87,4 @@ def save_review(session, job_id, job, payload):
             raise ReviewConflict("別の操作で保存されています。再読込してください。")
     session.flush()
     session.expire_all()
-    return get_review(session, job_id, job)
+    return _review_from_snapshot(session, job_id, originals, fingerprint)

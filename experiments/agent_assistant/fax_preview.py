@@ -25,7 +25,7 @@ def review_evidence_id(review):
     return review.get("selected_ocr_result_id") or sheet.get("selected_ocr_result_id") or sheet.get("base_evidence_run_id")
 
 
-def read_overlay(data_root, item, evidence):
+def read_overlay(data_root, item, evidence, *, remote=None):
     snapshot = item["snapshot"]
     review = item["review"]
     order_id = snapshot.get("order_id")
@@ -46,6 +46,10 @@ def read_overlay(data_root, item, evidence):
             or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha)
             or type(size) is not int or not 0 < size <= 16 * 1024 * 1024):
         raise Conflict("このOCR結果の重ね表示画像はありません")
+    if remote is not None:
+        if len(remote) != size or not remote.startswith(b'\x89PNG\r\n\x1a\n') or hashlib.sha256(remote).hexdigest() != sha:
+            raise Conflict('OCR画像が登録時の内容と一致しません')
+        return remote
     relative = Path(uri)
     if relative.is_absolute() or relative.parts[:2] != ("ocr-artifacts", "artifacts") or ".." in relative.parts:
         raise Conflict("試用コピー内にOCR画像がありません")

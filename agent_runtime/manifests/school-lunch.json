@@ -1,6 +1,6 @@
 {
   "source_revision": "0d2ef803f3ce864ecb96877471d40e0a5e0088d9",
-  "working_diff_sha256": "3de1e449f42fb7ed9c5069b1c8691259c30c2e83fc5ab46fccbf6cdf823a38d2",
+  "working_diff_sha256": "22b18dfa4cc738ab5e30d421933fca5a83531161730fca982346d8a88c748a03",
   "files": {
     "backend/Dockerfile": "d7dc4741f834057c899428ef53d52ef222af59272917ba9f08d255e8de2a2d31",
     "backend/alembic.ini": "a19975a026a14db3e2df558cf079c07a6725f2aa66d9ad94c460115c09c40925",
@@ -164,7 +164,7 @@
     "backend/src/services/school_lunch_cooking_parser.py": "3a59ab1d08b079231f6a19d16d3ae47bb00dcf03fbd9447716011c98bf0495d5",
     "backend/src/services/school_lunch_hygiene.py": "a29cdd9f10ac5e7b2ca1aa0176bc15e02a3c6b3cab6c61aadbd3948c58a8ba48",
     "backend/src/services/school_lunch_ingredient_settings.py": "c5b88b99cdd758b24c36fa8ac193e8cc30417be39820b580a46666279c4338ee",
-    "backend/src/services/school_lunch_review_store.py": "3dfaa4af0a3d6e394c3f96f7e4282a74c30b6405da0c6db8f92f0bcd88c29c69",
+    "backend/src/services/school_lunch_review_store.py": "e91ba1b621c977331c2b36ef7e6acfacbd3abfb509adf24d237eaf0cfa38b193",
     "backend/src/services/school_lunch_source_review.py": "13f0b0ca9f899ec593aa033b1f18d4163233ad51ed032772871958071f53f329",
     "backend/src/services/school_lunch_staff_service.py": "add42d7392ff86b95ac4d24210e488482816a6861e954295e1ccbff475344ec9",
     "backend/src/services/school_lunch_timing_service.py": "999475ed3d26b763f0e1c6d5f649d7cbbd4b5d169dcb29e7af40bf293c8c53b2",
@@ -173,7 +173,7 @@
     "backend/src/services/shared_menu_review.py": "28a35c46504932c8fb2022997c5c8b5e8cb8ed76a6feb35edef7dbef3f59c518",
     "backend/src/services/shared_menu_service.py": "65800816e80d926d6173ba577bfcaaa07e08e4ac025e8a6e7974204169b4f40b",
     "backend/src/services/work_schedule_import.py": "00fce97e5a41e6b3957e54deffc8a5f15fb8db4cbb98ef9e2b9a58cda105a0d9",
-    "backend/src/services/work_schedule_service.py": "c2f16fc44d7b92cedde68f2bacc8aa7f694447b0b749c3cb289db4afc1ac24ea",
+    "backend/src/services/work_schedule_service.py": "6855b79db30d02250a65e22b911fccc20e99b72e1e673de2c2e5528124242dde",
     "backend/src/services/work_schedule_template_export.py": "4d9b583256048b3888b0c11447b4299a186d82a477bcc3efe64ad5a6e3057b25",
     "backend/src/services/workbook_pdf_service.py": "2ad51a1cee55560a6a7e54a44a75342cb5a4d91538e894ae692f3d458b34db5a",
     "backend/src/shared_menu_catalog_keys.py": "69569f171faedd7b919e1ed5b842621de25079a0a73d424b0185cfeb035346b1",
@@ -273,9 +273,19 @@
       "bundled_sha256": "472b0a471cfde4ff619df1dc8cb3b9157a6b94991f47ffac949d438d4c8ef9e9"
     },
     {
+      "path": "backend/src/services/school_lunch_review_store.py",
+      "upstream_sha256": "3dfaa4af0a3d6e394c3f96f7e4282a74c30b6405da0c6db8f92f0bcd88c29c69",
+      "bundled_sha256": "e91ba1b621c977331c2b36ef7e6acfacbd3abfb509adf24d237eaf0cfa38b193"
+    },
+    {
       "path": "backend/src/services/shared_menu_service.py",
       "upstream_sha256": "db40541d1c20021a3ce1fe84287a37aa42dc3b51db5d31927d73b2ed2b4a9fff",
       "bundled_sha256": "65800816e80d926d6173ba577bfcaaa07e08e4ac025e8a6e7974204169b4f40b"
+    },
+    {
+      "path": "backend/src/services/work_schedule_service.py",
+      "upstream_sha256": "c2f16fc44d7b92cedde68f2bacc8aa7f694447b0b749c3cb289db4afc1ac24ea",
+      "bundled_sha256": "6855b79db30d02250a65e22b911fccc20e99b72e1e673de2c2e5528124242dde"
     }
   ],
   "working_diff_basis": "canonical retained_extensions JSON"

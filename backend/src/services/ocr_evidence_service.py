@@ -4,6 +4,8 @@ import copy
 import hashlib
 import json
 from contextlib import nullcontext
+from collections import OrderedDict
+from threading import Lock
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
@@ -823,11 +825,49 @@ class _EvidenceReadOperation:
         return error
 
 
+# Process lifetime bounds the validator version. Keep only successful digests,
+# never ORM objects, raw quantities, failures or authorization decisions.
+_selectable = OrderedDict()
+_selectable_lock = Lock()
+
+
+def _selection_key(row):
+    from src.services.canonical_ocr_artifact_service import _analysis_input_bytes
+    if (not isinstance(row, OrderOcrEvidenceRun) or type(row.payload_json) is not dict
+            or not row.payload_json.get("hakodate_canonical_pipeline")):
+        return None
+    binding = _analysis_input_bytes([row.id, row.order_id, row.status, row.source, row.producer_version,
+                                     row.artifact_digest, row.payload_json, row.artifact_manifest_json])
+    return hashlib.sha256(binding).digest() if binding is not None else None
+
+
 def evidence_run_selectability_error(row: OrderOcrEvidenceRun, *, _analysis=None, _read_operation=None) -> str | None:
     if _read_operation is not None:
         if not isinstance(_read_operation, _EvidenceReadOperation):
             raise ValueError("evidence_read_operation_invalid")
         return _read_operation.selectability_error(row, _analysis=_analysis)
+    key = _selection_key(row)
+    if key is not None:
+        with _selectable_lock:
+            hit = key in _selectable
+        if hit:
+            # A DB digest cannot detect replacement or deletion in object storage.
+            from src.services.canonical_ocr_artifact_service import validate_payload
+            try:
+                validate_payload(recognition_acceptance.payload_for_evidence(row, copy_payload=False), _analysis=_analysis)
+            except (ValueError, KeyError, TypeError) as exc:
+                return str(exc) if isinstance(exc, ValueError) and str(exc) else "evidence_unusable"
+            return None
+    error = _check_selectability(row, _analysis)
+    if key is not None and error is None:
+        with _selectable_lock:
+            _selectable[key] = None
+            if len(_selectable) > 64:
+                _selectable.popitem(last=False)
+    return error
+
+
+def _check_selectability(row, _analysis):
     try:
         payload, accepted = recognition_acceptance._payload_for_evidence_with_accepted_values(row, copy_payload=False)
         if accepted is None:

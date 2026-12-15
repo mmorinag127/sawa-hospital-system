@@ -99,6 +99,7 @@ def outcome(action):
 
 
 def test_operation_rechecks_original_receipts_without_rerendering(published, monkeypatch):
+    monkeypatch.setattr(observation, "_verified", observation.OrderedDict())
     before = deepcopy(published)
     replay = Mock(wraps=contact_sheet.build_recognizer_contact_sheet)
     checkpoint = Mock(wraps=checkpoints.load_recognizer_checkpoint)
@@ -112,7 +113,7 @@ def test_operation_rechecks_original_receipts_without_rerendering(published, mon
     right = artifacts.validate_payload(deepcopy(published), _analysis=analysis)
     assert left == right and published == before
     assert replay.call_count == 0
-    assert checkpoint.call_count == 2
+    assert checkpoint.call_count == 1
     assert load.call_args_list[len(first_reads):] == first_reads
     assert all(call.kwargs == {"verification": True} for call in load.call_args_list)
     # Each operation still reopens the original checkpoint and artifact bytes.
@@ -120,7 +121,8 @@ def test_operation_rechecks_original_receipts_without_rerendering(published, mon
     artifacts.validate_payload(published)
     artifacts.validate_payload(published)
     assert replay.call_count == 0
-    assert checkpoint.call_count == 5
+    assert checkpoint.call_count == 1
+    assert len(load.call_args_list) == 5 * len(first_reads)
 
 
 @pytest.mark.parametrize("key", ["metadata", *artifacts.REQUIRED_OUTPUTS, "preprocess_observation"])

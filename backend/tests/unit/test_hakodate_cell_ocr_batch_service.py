@@ -498,3 +498,31 @@ def test_local_yomitoku_word_parser_normalizes_absolute_boxes() -> None:
         "box": pytest.approx([0.1, 0.1, 0.3, 0.2]),
     }
     assert words[1] == {"text": "A", "x": pytest.approx(0.6), "y": pytest.approx(0.35), "box": None}
+
+
+def test_line_masks_reuse_is_pixel_bound_and_page_local(monkeypatch):
+    from src.services import hakodate_step_review_pipeline_service as pipeline
+
+    calls = []
+    compute = pipeline._compute_line_masks
+
+    def measured(image):
+        calls.append(image.shape)
+        return compute(image)
+
+    monkeypatch.setattr(pipeline, "_compute_line_masks", measured)
+    image = np.full((40, 60, 3), 255, dtype=np.uint8)
+    with pipeline.reuse_line_masks():
+        h, v = pipeline._split_line_masks(image)
+        h[:] = v[:] = 255
+        a, b = pipeline._split_line_masks(image.copy())
+        assert not a.any() and not b.any()
+        assert len(calls) == 1
+        image[20] = 0
+        assert pipeline._split_line_masks(image)[0].any()
+        assert len(calls) == 2
+    with pipeline.reuse_line_masks():
+        pipeline._split_line_masks(image)
+    pipeline._split_line_masks(image)
+    pipeline._split_line_masks(image)
+    assert len(calls) == 5

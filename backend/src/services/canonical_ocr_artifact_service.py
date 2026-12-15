@@ -152,6 +152,18 @@ def _verify(receipt):
     return data
 
 
+def verified_overlay(evidence, order_id):
+    packet = (evidence.get('artifact_manifest_json') or {}).get('artifact_packet') or {}
+    receipt = (packet.get('outputs') or {}).get('overlay_png') or {}
+    if (packet.get('order_id') != order_id or receipt.get('content_type') != 'image/png'
+            or type(receipt.get('size_bytes')) is not int or not 0 < receipt['size_bytes'] <= 16 * 1024 * 1024):
+        raise ValueError('overlay_unavailable')
+    data = _verify(receipt)
+    if not data.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError('overlay_invalid')
+    return data
+
+
 def validate_payload(payload, *, _analysis=None):
     pipeline = payload.get("hakodate_canonical_pipeline")
     if not isinstance(pipeline, dict):

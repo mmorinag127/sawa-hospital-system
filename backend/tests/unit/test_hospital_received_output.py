@@ -62,7 +62,11 @@ def workbook_bytes(values):
 @pytest.fixture
 def accepted(tmp_path, monkeypatch):
     identity = {'state': 'confirmed', 'revision': 9, 'confirmed_snapshot_id': 'owned-snapshot'}
-    monkeypatch.setattr(validation.order_workflow_v2_service, 'get_workflow_readonly', lambda order: (identity, None))
+    def read_identity(order, *, identity_only):
+        assert identity_only is True
+        return identity, None
+
+    monkeypatch.setattr(validation.order_workflow_v2_service, 'get_workflow_readonly', read_identity)
     content = workbook_bytes(['2026-01-08', 'Menu A', 2])
     path = tmp_path / 'accepted.xlsx'
     path.write_bytes(content)
@@ -170,3 +174,21 @@ def test_delivery_rows_explicitly_materialize_declared_blank_columns(zero_as_emp
     assert _resolve_delivery_cell(result[0],columns[1]) is None
     with pytest.raises(ValueError,match='delivery_column_source_unmapped'):
         _resolve_delivery_cell(result[0],{'source':'quantity','name':'未定義'})
+
+
+def test_received_set_has_one_shared_fence_and_checks_every_file(accepted, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    identity, content = accepted
+    csv = tmp_path / 'aggregate.csv'
+    csv.write_bytes(b'group,18')
+    book = tmp_path / 'accepted.xlsx'
+    monkeypatch.setattr(outputs, 'build_label_workbook_for_order', lambda order: (book, None))
+    monkeypatch.setattr(outputs, 'build_output_preview', lambda *args: {'delivery_note': book, 'aggregate': csv})
+    read = Mock(wraps=validation.confirmed_identity)
+    monkeypatch.setattr(validation, 'confirmed_identity', read)
+    files = {'labels': content, 'delivery': content, 'aggregate': csv.read_bytes()}
+    result = validation.validate_received_outputs('order', files)
+    assert set(result) == set(files) and read.call_count == 2
+    assert all(receipt['revision'] == identity['revision'] for receipt in result.values())
+    with pytest.raises(ValueError, match="output_business_content_mismatch:aggregate"):
+        validation.validate_received_outputs('order', {**files, 'aggregate': b'group,19'})

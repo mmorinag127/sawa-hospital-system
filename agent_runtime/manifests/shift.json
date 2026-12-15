@@ -1,6 +1,6 @@
 {
   "source_revision": "1306e03487a1db6ee6d7026bffe125bd137517ec",
-  "working_diff_sha256": "3518827f0dfed96b5a1d8739b7b650a85f5bac295dc7b89eb749273e1388c654",
+  "working_diff_sha256": "1f33c86ba0fec6861f96577aa49fce3e7ea8e6d34e8b55c63d89f21d6d885e7b",
   "files": {
     "backend/.dockerignore": "eac1f6c03c0f0a4720853b53e1ab37c7b633c31820aa05cbda28a0f5304c964d",
     "backend/Dockerfile": "b9c3d76f8dc68ae1ae31c09e0710e72315a9e985fb6886f3d603917d5698c2ce",
@@ -24,7 +24,7 @@
     "backend/shift_scheduler_backend/__init__.py": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "backend/shift_scheduler_backend/agent_trial_transport.py": "403e0598cbe14995e16dd6dc681747fa2b39869c201612859dc663a06a206dce",
     "backend/shift_scheduler_backend/assignment_validation.py": "084fba5fd5d6b6f27a91e828efb91aa02f3cdb745752c6373373dc7dfcccbfbe",
-    "backend/shift_scheduler_backend/candidate_command.py": "ec7c42908ead46d7b34b79ccf5ef3acc63a4491b7ac07058e1bdd2d6c96d394d",
+    "backend/shift_scheduler_backend/candidate_command.py": "5e2c88774af9c3de47df6dc5f2677fc5d2548aa2179c9b9c7c2b3eeacad7fcbe",
     "backend/shift_scheduler_backend/candidate_validation.py": "62501aae98b1876b7a4977d4565480f7cc53fe58780844d8dfcd57a0079a9e10",
     "backend/shift_scheduler_backend/constraint_api_schemas.py": "5377a0f735b40f482dc38465562a145680760963970ad07bdf5b994416312d10",
     "backend/shift_scheduler_backend/db.py": "a1238af3763cb23aaf5222d5ce576880be274084389000c21825449ff99e5558",
@@ -64,7 +64,7 @@
     "backend/shift_scheduler_backend/staging_copy_schema.py": "19dd886d86ae197f4582a9f8ce06a9e574d3faf61c166ea565664068901e953a",
     "backend/shift_scheduler_backend/staging_data.py": "5cb9c2ff11b351c7ec1bdb109b5a4f94a176c8c754e89dbcbbf2ce9cc3b57abd",
     "backend/shift_scheduler_backend/storage.py": "5f4081d4366c18409a325e497aeda9eec5ac0ef425dfc470e98fc6972a2b5011",
-    "backend/shift_scheduler_backend/validation_snapshot.py": "dc337b728482a91183c62bcfb9d02d5da0878cc750f16234fe2bc6ddc7e6f5a2",
+    "backend/shift_scheduler_backend/validation_snapshot.py": "27fd1df3de0128a235ad14d76a5d17c0ee63e06695f058db7f68e47c76f8545d",
     "pyproject.toml": "6592f10521048ddd283ccd1dc25afc2b17f90dd01c94bef7322c363b8d331c10"
   },
   "security_patches": [
@@ -91,6 +91,11 @@
       "path": "backend/shift_scheduler_backend/agent_trial_transport.py",
       "upstream_sha256": null,
       "bundled_sha256": "403e0598cbe14995e16dd6dc681747fa2b39869c201612859dc663a06a206dce"
+    },
+    {
+      "path": "backend/shift_scheduler_backend/candidate_command.py",
+      "upstream_sha256": "ec7c42908ead46d7b34b79ccf5ef3acc63a4491b7ac07058e1bdd2d6c96d394d",
+      "bundled_sha256": "5e2c88774af9c3de47df6dc5f2677fc5d2548aa2179c9b9c7c2b3eeacad7fcbe"
     },
     {
       "path": "backend/shift_scheduler_backend/main.py",
@@ -121,6 +126,11 @@
       "path": "backend/shift_scheduler_backend/staging_copy_migration.py",
       "upstream_sha256": "232a17adfedeae88c7af9ff3f710e9c632daae96710a67f45748d0e7a403e92d",
       "bundled_sha256": "f76f397b44456fc1379133b1173c5c0ecec5805b94c06bd27f4fac4db8e6e8a6"
+    },
+    {
+      "path": "backend/shift_scheduler_backend/validation_snapshot.py",
+      "upstream_sha256": "dc337b728482a91183c62bcfb9d02d5da0878cc750f16234fe2bc6ddc7e6f5a2",
+      "bundled_sha256": "27fd1df3de0128a235ad14d76a5d17c0ee63e06695f058db7f68e47c76f8545d"
     }
   ],
   "working_diff_basis": "canonical retained_extensions JSON"

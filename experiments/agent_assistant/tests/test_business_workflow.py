@@ -567,8 +567,10 @@ def test_fax_quantity_approvals_drive_confirmation_and_three_outputs_on_server(t
         run, _ = store.create('operator', 'owned-fax-task', '合成FAX処理', ['hospital'], 100, task_id=task, task_inputs={'inputs': {}, 'targets': targets})
         store.update(run['id'], status='running')
         tools = Tools(store, native)
+        paths = []
         transport = native.request
         async def request(run, domain, method, path, **kwargs):
+            paths.append(path)
             if method == 'GET' and path.startswith('/outputs/'):
                 return httpx.Response(200, content=b'synthetic output bytes; not real workbook proof', headers={'content-type': 'application/octet-stream'})
             return await transport(run, domain, method, path, **kwargs)
@@ -580,7 +582,12 @@ def test_fax_quantity_approvals_drive_confirmation_and_three_outputs_on_server(t
         engine.checkpoint(run['id'], phase='approval')
         assert await engine.advance(run['id']) is False
         assert store.get(run['id'])['status'] == 'completed'
-        assert sum(path.endswith('/confirm') for path in native.writes) == 1
+        validation = paths.index('/outputs/validate-received-set')
+        assert paths[validation + 1:].count('/orders/OA/workflow-v2') == 1
+        if task == 'hospital_pending_faxes':
+            assert [path.split('/')[-1] for path in native.writes] == ['review-and-save', 'bag-and-confirm']
+        else:
+            assert sum(path.endswith('/confirm') for path in native.writes) == 1
         with store.read() as db:
             # Original PDF stays in the archive, separately from the three outputs.
             assert db.execute('SELECT COUNT(*) FROM artifacts WHERE run_id=?', (run['id'],)).fetchone()[0] == 4

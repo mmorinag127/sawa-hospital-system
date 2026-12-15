@@ -107,6 +107,9 @@ class BusinessWorkflow:
         self.store.update(run['id'], expected_generation=run['generation'], status=status)
 
     def require_copy(self, run):
+        if getattr(self.tools.sandbox, 'direct', False):
+            self.tools.sandbox.check_binding(run)
+            return
         durable = getattr(self.tools.sandbox, 'durable_store', None)
         if durable is not None:
             durable.require_working_copy(run['id'])
@@ -511,13 +514,19 @@ class BusinessWorkflow:
             await self.tools.sandbox.start(run)
             await run_blocking(self.activate, run)
             run = await run_blocking(self.store.get, ident)
-            from .fax_preparation import enabled, prepare
+            from .fax_preparation import can_prepare_review, enabled, prepare
+            if (run['task_id'] == 'hospital_review_faxes' and not enabled(run)
+                    and not run.get('session_id') and not review
+                    and await can_prepare_review(self.tools, run)):
+                await run_blocking(self.checkpoint, ident, fax_harness=2)
+                run = await run_blocking(self.store.get, ident)
             if enabled(run) and not await prepare(self, run):
                 return True
             if await self.choose_layout(run):
                 return False
             if self.tools.faxes.active(run):
-                await self.tools.faxes.refresh(run)
+                if not enabled(run):
+                    await self.tools.faxes.refresh(run)
                 if not (await run_blocking(self.tools.faxes.items, ident)):
                     await self.call(run, 'complete_fax_work', {}, 'business:empty-faxes')
                     await self.release_completed(await run_blocking(self.store.get, ident))

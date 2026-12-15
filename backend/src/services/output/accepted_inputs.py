@@ -94,7 +94,10 @@ def _accepted_output_origin(session, order_id, current_input, candidate, *, lock
         _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, current_input, candidate)
         return order_service._json_snapshot({column.key: getattr(snapshot, column.key) for column in snapshot.__table__.columns})
     proof, start = _accepted_bagging_start_input(meta, current_input["workflow_revision"], candidate)
-    for key in ("order_id", "input_versions", "selected_pdf_receipt", "configured_input", "physical_menu_entries", "draft_id", "evidence_run_id"):
+    from src.services.workflow_attempt_guard_service import match_bagging_versions
+    if not match_bagging_versions(start.get("input_versions"), current_input.get("input_versions")):
+        raise ValueError("output original bagging input mismatch")
+    for key in ("order_id", "selected_pdf_receipt", "configured_input", "physical_menu_entries", "draft_id", "evidence_run_id"):
         if key not in start or not snapshots_equal(start[key], current_input.get(key)):
             raise ValueError("output original bagging input mismatch")
     if not snapshots_equal(candidate.get("configured_input"), start["configured_input"]):

@@ -64,7 +64,9 @@ class Recovery:
             directory = manager.sandbox.path(ident)
             if manager.sandbox.durable_store is not None:
                 await run_blocking(manager.sandbox.durable_store.require_working_copy, ident)
-            for domain in run['domains']:
+            if getattr(manager.sandbox, 'direct', False):
+                manager.sandbox.check_binding(run)
+            for domain in (() if getattr(manager.sandbox, 'direct', False) else run['domains']):
                 if not (directory / 'data' / domain / 'database.sqlite3').is_file():
                     raise Conflict('保存済みの業務データがありません。初期データへの置換は行いません')
             if run.get('task_id') == 'lunch_daily_bundle' and run['status'] == 'reconciliation_required':

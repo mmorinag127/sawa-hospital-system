@@ -386,7 +386,20 @@ def _validate_uploaded_terminal(row, upload, status):
         raise ValueError("ingest_delivery_uploaded_terminal_not_settled")
 
 
+from threading import Condition
+
+delivery_finished = Condition()
+
+
 def process(delivery_id, generation):
+    try:
+        return _process_delivery(delivery_id, generation)
+    finally:
+        with delivery_finished:
+            delivery_finished.notify_all()
+
+
+def _process_delivery(delivery_id, generation):
     from src.workers.ingest_worker import process_ingest_job
     observed = inspect_generation(delivery_id, generation)
     if observed["duplicate"]:

@@ -45,6 +45,8 @@ def trial_cookie_name(request):
 class NewRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_key: str = Field(min_length=8, max_length=128)
+    direct_approval: dict | None = None
+    pending_selection: str | None = None
     task_id: str | None = None
     selection_id: str | None = None
     target_keys: list[str] = Field(default_factory=list)
@@ -131,7 +133,18 @@ class TrialInvoiceColumns(BaseModel):
 
 
 def create_app(config, root, *, managed_client=None, gemini_client=None):
-    if config.get("durability") == "cloud-sql":
+    direct = 'direct_api' in config
+    if direct:
+        from .direct_api import DirectAPI, PREPARATION
+        if config.get('durability') == 'cloud-sql':
+            raise ValueError('試用台帳は通常業務と共有できません')
+        root = Path(root) / 'direct'
+        first_start = not (root / 'ledger.sqlite3').exists()
+        store = Store(root)
+        if first_start:
+            store.provider(config.get('initial_provider', 'gemini'))
+        sandbox = DirectAPI(root, config['direct_api'], store)
+    elif config.get("durability") == "cloud-sql":
         from .durable import cloud_store
         store = cloud_store(Path(root))
     else:
@@ -139,11 +152,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     if getattr(store, "new_ledger", False) and config.get("initial_provider"):
         store.provider(config["initial_provider"])
     store.recover()
-    sandbox = Sandbox(root, config.get("domains", {}), durable_store=store if config.get("durability") == "cloud-sql" else None, run_store=store)
-    if config.get("portal_auth_url") and "hospital" in sandbox.configs:
+    if not direct:
+        sandbox = Sandbox(root, config.get("domains", {}), durable_store=store if config.get("durability") == "cloud-sql" else None, run_store=store)
+    if not direct and config.get("portal_auth_url") and "hospital" in sandbox.configs:
         hospital = sandbox.configs["hospital"]
         hospital["env"] = {**hospital.get("env", {}), "AUTH_PROVIDER": "portal", "PORTAL_AUTH_ME_URL": config["portal_auth_url"]}
     tools = Tools(store, sandbox)
+    if direct:
+        sandbox.authorizations = tools.authorizations
     mcp = build_mcp(tools)
     managed = Providers(store, sandbox, tools, mcp, config, client=managed_client, gemini_client=gemini_client)
     from .business_workflow import BusinessWorkflow
@@ -215,12 +231,16 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         origin = request.headers.get("origin")
         if origin and origin.rstrip("/") != str(request.base_url).rstrip("/") and not request.headers.get("x-trial-token"):
             return JSONResponse({"detail": "Cross-origin trial access denied"}, status_code=403)
-        if request.url.path in ("/", "/admin") and config.get("durability") != "cloud-sql":
+        if not direct and request.url.path in ("/", "/admin") and config.get("durability") != "cloud-sql":
             response = FileResponse(Path(__file__).with_name("preview.html"))
             response.set_cookie(trial_cookie_name(request), secret, httponly=True, samesite="strict")
             return response
         if not hmac.compare_digest(request.headers.get("x-trial-token", request.cookies.get(trial_cookie_name(request), "")), secret):
             return JSONResponse({"detail": "Trial authentication required"}, status_code=401)
+        if direct and request.url.path.rstrip('/').split('/')[-1] in {
+                'hospital-source', 'rollback', 'trial-area-names', 'trial-menu-amount',
+                'trial-invoice-columns', 'upgrade-native'}:
+            return JSONResponse({'detail': '試用コピー専用の操作です'}, status_code=403)
         if request.url.path.startswith("/mcp"):
             ident = request.headers.get("x-run-id", "")
             try:
@@ -256,12 +276,15 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             domains[name] = {"configured": bool(cfg), "baseline_ready": (baseline / "trial-manifest.json").is_file() and (baseline / "database.sqlite3").is_file(),
                              "data": "registered_staging_snapshot" if cfg.get('registered_source') else json.loads((baseline / "trial-manifest.json").read_text()).get("data") if (baseline / "trial-manifest.json").is_file() else None,
                              "ocr_pipeline_configured": bool(cfg.get("env", {}).get("OCR_PIPELINE_BUCKET")) if name == "hospital" else None}
+        if direct:
+            domains = {name: {'configured': True, 'baseline_ready': True, 'data': 'business_api'}
+                       for name in sandbox.configs}
         with store.snapshot(view='configuration'):
             provider = store.provider()
             budget = budget_details()
-        return {"trial": True, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
+        return {"preparation": PREPARATION if direct else {}, "trial": not direct, "direct": direct, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
                 "hospital_source": store.hospital_source(owner),
-                "budget": budget, "run_cap_cents": config.get("run_cap_cents",100), "notice": "専用コピーを使用。既存環境への反映はありません。"}
+                "budget": budget, "run_cap_cents": config.get("run_cap_cents",100), "notice": "通常業務のデータに反映されます。" if direct else "専用コピーを使用。既存環境への反映はありません。"}
 
     @app.put('/hospital-source')
     async def register_hospital_source(payload: HospitalSource, request: Request):
@@ -281,7 +304,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
 
     @app.post("/tasks/{task_id}/targets")
     async def task_targets(task_id: str, payload: TargetRequest, request: Request):
-        if task_id not in TASKS:
+        if task_id not in TASKS or (direct and task_id not in CONTRACTS):
             raise ValueError("対象選択を行う作業項目を指定してください")
         await authorize(request.headers.get("authorization", ""), [TASKS[task_id]["domain"]])
         return await tools.flow.options(task_id, payload.inputs, owner, request.headers.get("authorization", ""))
@@ -381,6 +404,13 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         provider = await asyncio.to_thread(store.provider)
         injected = gemini_client if provider == 'gemini' else managed_client
         task = TASKS.get(payload.task_id) if payload.task_id else None
+        if direct and (payload.task_id not in CONTRACTS or payload.direct_approval != {
+                'task': payload.task_id, 'selection': payload.pending_selection if payload.task_id == 'hospital_pending_faxes' else payload.selection_id,
+                'targets': payload.target_keys, 'layout': payload.layout_id,
+                'changes': PREPARATION[payload.task_id]}):
+            raise Conflict('通常業務の対象と変更内容を確認して開始してください')
+        if not direct and payload.direct_approval is not None:
+            raise Conflict('接続先が変わりました。画面を再読み込みしてください')
         if payload.task_id and payload.task_id not in CONTRACTS:
             raise ValueError('画面に表示されている業務を選択してください')
         if await run_blocking(managed.missing) and injected is None and (not task or CONTRACTS[payload.task_id].prepare == 'agent'):
@@ -406,6 +436,15 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         elif payload.hospital_source_sha256 is not None:
             raise ValueError('原本セットの指定は未処理FAXの作業専用です')
         provider = await asyncio.to_thread(store.provider)
+        if direct:
+            if payload.task_id == 'hospital_pending_faxes':
+                with store.read() as db:
+                    row = db.execute('SELECT payload FROM selections WHERE id=? AND owner=? AND task_id=?',
+                                     (payload.pending_selection, owner, payload.task_id)).fetchone()
+                if not row or json.loads(row['payload']).get('direct_api') != sandbox.binding:
+                    raise Conflict('未処理FAX一覧を再取得してください')
+                task_inputs['approved_faxes'] = [x['data'] for x in json.loads(row['payload'])['choices']]
+            task_inputs.update(direct_api=sandbox.binding, direct_approved=True, start_approval=payload.direct_approval)
         school_copy = task and domains == ['school-lunch'] and sandbox.durable_store is not None
         initial_business = business.initial_state(payload.task_id) if school_copy else None
         run, fresh = await run_blocking(store.create, owner, payload.request_key, instruction, domains, payload.cap_cents if payload.cap_cents is not None else config.get("run_cap_cents", 100), task_id=payload.task_id, task_inputs=task_inputs, provider=provider, initial_business=initial_business)
@@ -985,7 +1024,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 f"/orders/{order_id}/workflow-v2/ocr-results/{evidence_id}", authorization=authorization)
             if not response.is_success:
                 raise Conflict("このOCR結果の重ね表示画像を取得できません")
-            data = await run_blocking(read_overlay, sandbox.path(ident) / "data" / "hospital", item, response.json())
+            if direct:
+                overlay = await sandbox.request(run, 'hospital', 'GET',
+                    f'/orders/{order_id}/workflow-v2/ocr-results/{evidence_id}/overlay', authorization=authorization)
+                if not overlay.is_success:
+                    raise Conflict('対象のOCR画像を取得できません')
+                data = read_overlay(None, item, response.json(), remote=overlay.content)
+            else:
+                data = await run_blocking(read_overlay, sandbox.path(ident) / "data" / "hospital", item, response.json())
         current = await run_blocking(tools.faxes.item, ident, fax_id)
         latest = await run_blocking(store.get, ident, owner)
         if (latest["generation"] != run["generation"] or latest["status"] in ("rolled_back", "rollback_stop_pending")

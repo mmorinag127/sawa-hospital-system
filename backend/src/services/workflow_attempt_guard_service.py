@@ -100,7 +100,8 @@ def is_selected_pdf_failure(error: Any) -> bool:
 
 
 def _track_execution_input(session: Any, boundary: dict[str, Any]) -> None:
-    session.info.setdefault("ocr_execution_input_before_write", (boundary, deepcopy(boundary)))
+    if "ocr_execution_input_before_write" not in session.info:
+        session.info["ocr_execution_input_before_write"] = (boundary, deepcopy(boundary))
 
 
 @event.listens_for(Session, "after_rollback")
@@ -301,7 +302,24 @@ def selected_order_template_input(session: Any, order: Any, *, lock: bool = Fals
     return projection, receipt
 
 
-def _order_execution_input(session: Any, order: Any, *, lock: bool = False, original_input: dict[str, Any] | None = None) -> dict[str, Any]:
+def projection_dependencies(session, order_id):
+    """Only for validated reads. Writes and active execution owners require full snapshots."""
+    from src.services.projection_versions import source_versions
+    if current_nonworkflow_execution() is not None:
+        return None
+    order = _read_current_sheet_order(session, order_id)
+    if order is None or not _current_sheet_read_owner_matches(session, order_id):
+        return None
+    versions = source_versions(session, order_id)
+    if not versions or "order_sheet_drafts" in versions:
+        return None
+    dependencies = _order_execution_input(session, order, projection_versions=versions)
+    if not dependencies.get("configured_input") or not dependencies.get("workflow"):
+        return None
+    return dependencies
+
+
+def _order_execution_input(session: Any, order: Any, *, lock: bool = False, original_input: dict[str, Any] | None = None, projection_versions=None) -> dict[str, Any]:
     from src.services.initial_saved_import_service import get_binding, execution_input
     imported = get_binding(session, order.id, template_version_id=order.template_version_id)
     if imported is not None:
@@ -336,11 +354,23 @@ def _order_execution_input(session: Any, order: Any, *, lock: bool = False, orig
     if lock:
         decisions_query = decisions_query.with_for_update()
     decisions = session.execute(decisions_query).scalars().all()
-    evidence = session.get(OrderOcrEvidenceRun, workflow.evidence_run_id, populate_existing=True, with_for_update=lock) if workflow and workflow.evidence_run_id else None
-    draft = session.get(OrderSheetDraft, workflow.draft_id, populate_existing=True, with_for_update=lock) if workflow and workflow.draft_id else None
-    cache = session.get(OrderOcrCache, order.id, populate_existing=True, with_for_update=lock)
-    document = session.get(OrderDocument, order.current_document_id, populate_existing=True, with_for_update=lock) if order.current_document_id else None
+    if projection_versions is not None:
+        if lock or original_input is not None or not workflow or workflow.draft_id:
+            raise ValueError("current_sheet_input_changed")
+        evidence = projection_versions["order_ocr_evidence_runs"]
+        cache = projection_versions.get("order_ocr_cache")
+        document = projection_versions["order_documents"]
+        draft = None
+        if evidence["id"] != workflow.evidence_run_id or document["id"] != order.current_document_id:
+            raise ValueError("current_sheet_input_changed")
+    else:
+        evidence = session.get(OrderOcrEvidenceRun, workflow.evidence_run_id, populate_existing=True, with_for_update=lock) if workflow and workflow.evidence_run_id else None
+        draft = session.get(OrderSheetDraft, workflow.draft_id, populate_existing=True, with_for_update=lock) if workflow and workflow.draft_id else None
+        cache = session.get(OrderOcrCache, order.id, populate_existing=True, with_for_update=lock)
+        document = session.get(OrderDocument, order.current_document_id, populate_existing=True, with_for_update=lock) if order.current_document_id else None
     def row_snapshot(row: Any) -> Any:
+        if isinstance(row, dict):
+            return row
         return {column.key: getattr(row, column.key) for column in row.__table__.columns if column.computed is None} if row is not None else None
     return _json_snapshot({
         "order_exists": True,
@@ -594,7 +624,7 @@ def capture_nonworkflow_execution(
                 key: {"order_id": key, "order_exists": True,
                       "workflow_exists": value["workflow_exists"],
                       "workflow_revision": value["workflow_revision"],
-                      "processing_start_input": deepcopy(value),
+                      "processing_start_input": value,
                       "input_sha256": sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()}
                 for key, value in original_inputs.items()
             },
@@ -1001,15 +1031,52 @@ def lock_actual_write_ownership(
     )
 
 
+def bagging_versions(versions):
+    """Seal the two large OCR bodies, leaving their original rows untouched."""
+    compact = dict(versions)
+    for key in ("evidence", "cache"):
+        if key in compact and not _is_bagging_digest(compact[key]):
+            compact[key] = bagging_digest(compact[key])
+    return compact
+
+
+def bagging_digest(row):
+    # Same JSON representation before and after persisting date/datetime fields.
+    body = json.dumps(row, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                      default=lambda value: value.isoformat(), separators=(",", ":"))
+    return {"bagging_sha256_v1": sha256(body.encode()).hexdigest()}
+
+
+def _is_bagging_digest(row):
+    return isinstance(row, dict) and set(row) == {"bagging_sha256_v1"}
+
+
+def matches_bagging_version(expected, current):
+    if _is_bagging_digest(expected):
+        return expected == (current if _is_bagging_digest(current) else bagging_digest(current))
+    return snapshots_equal(expected, current)
+
+
+def match_bagging_versions(expected, current):
+    if not isinstance(expected, dict) or not isinstance(current, dict) or expected.keys() != current.keys():
+        return False
+    return all(matches_bagging_version(value, current[key]) if key in ("evidence", "cache")
+               else snapshots_equal(value, current[key]) for key, value in expected.items())
+
+
 def synchronous_input_versions(
     order: Any, evidence: Any, draft: Any, cache: Any, order_lines: Any = None,
+    *, seal_ocr: bool = False, locked_comparison: bool = False,
 ) -> dict[str, Any]:
-    """Keep the exact read inputs, including in-place edits, for the write CAS."""
-    versions = {
-        name: deepcopy({column.key: getattr(row, column.key) for column in row.__table__.columns if column.computed is None})
-        if row is not None else None
-        for name, row in (("order", order), ("evidence", evidence), ("draft", draft), ("cache", cache))
-    }
+    """Freeze inputs at capture. Locked comparison consumes live rows immediately."""
+    versions = {}
+    for name, row in (("order", order), ("evidence", evidence), ("draft", draft), ("cache", cache)):
+        values = ({c.key: getattr(row, c.key) for c in row.__table__.columns if c.computed is None}
+                  if row is not None else None)
+        if seal_ocr and name in ("evidence", "cache"):
+            versions[name] = bagging_digest(values)
+        else:
+            versions[name] = values if locked_comparison else deepcopy(values)
     versions["order_lines"] = [
         deepcopy({column.key: getattr(row, column.key) for column in row.__table__.columns})
         for row in sorted(order.lines if order_lines is None else order_lines, key=lambda row: row.id)
@@ -1109,11 +1176,11 @@ def lock_current_synchronous_cache_write(
     pdf_receipt = expected_input_versions.get("selected_pdf_receipt")
     if not is_selected_pdf_failure(source_failure) and not verify_selected_pdf_receipt(session, pdf_receipt):
         return reject("selected_pdf_changed")
-    current_versions = synchronous_input_versions(order, evidence, draft, cache, lines)
+    current_versions = synchronous_input_versions(order, evidence, draft, cache, lines, locked_comparison=True)
     current_versions["selected_pdf_receipt"] = pdf_receipt
-    if not snapshots_equal(current_versions, expected_input_versions):
+    if not match_bagging_versions(expected_input_versions, current_versions):
         changed = sorted(key for key in current_versions.keys() | expected_input_versions.keys()
-                         if not snapshots_equal(current_versions.get(key), expected_input_versions.get(key)))
+                         if not matches_bagging_version(expected_input_versions.get(key), current_versions.get(key)))
         return reject("input_versions_changed:" + ",".join(changed))
     if cache is not None and cache.updated_at != expected_cache_updated_at:
         return reject("cache_revision_changed")

@@ -882,6 +882,7 @@ def build_fixed_quad_template_registration(
     template_sheet_name: str | None = None,
     page: int = 1,
     rotation_degrees: int = 0,
+    geometry_only: bool = False,
 ) -> tuple[FixedQuadTemplateRegistrationResult, dict[str, np.ndarray]]:
     if type(rotation_degrees) is not int or rotation_degrees not in (0, 180):
         raise ValueError("fax_rotation_invalid")
@@ -895,12 +896,11 @@ def build_fixed_quad_template_registration(
             quad_source = "edge_locked_v4_estimated_from_fax_pdf"
     if rotation_degrees == 180:
         quad_px = quad_px[2:] + quad_px[:2]
-    original = render_pdf_page_to_bgr(fax_pdf, width=render_width, page=page)
-    template = render_template_pdf_to_canvas(
-        template_pdf,
-        width=canvas_width,
-        height=canvas_height,
-    )
+    if geometry_only and (output_dir is not None or template_axes_x is None or template_axes_y is None):
+        raise ValueError("registration_geometry_requires_explicit_axes_without_output")
+    if not geometry_only:
+        original = render_pdf_page_to_bgr(fax_pdf, width=render_width, page=page)
+        template = render_template_pdf_to_canvas(template_pdf, width=canvas_width, height=canvas_height)
     if template_axes_x is not None or template_axes_y is not None:
         xs, ys = _normalize_explicit_template_axes(
             template_axes_x, template_axes_y,
@@ -915,20 +915,22 @@ def build_fixed_quad_template_registration(
             expected_y_edge_count=expected_y_count,
         )
     table_bbox = [xs[0], ys[0], xs[-1], ys[-1]]
-    rectified = rectify_fax_to_template_grid(
-        original,
-        quad_px=quad_px,
-        table_bbox=table_bbox,
-        canvas_width=canvas_width,
-        canvas_height=canvas_height,
-    )
+    step_images = {}
+    if not geometry_only:
+        rectified = rectify_fax_to_template_grid(
+            original,
+            quad_px=quad_px,
+            table_bbox=table_bbox,
+            canvas_width=canvas_width,
+            canvas_height=canvas_height,
+        )
 
-    quad = np.array(quad_px, dtype=np.float32)
-    step_images = {
-        "step1": draw_fixed_quad_overlay(original, quad),
-        "step2": draw_rectified_fax_overlay(rectified, table_bbox),
-        "step3": draw_template_grid_overlay(rectified, xs, ys),
-    }
+        quad = np.array(quad_px, dtype=np.float32)
+        step_images = {
+            "step1": draw_fixed_quad_overlay(original, quad),
+            "step2": draw_rectified_fax_overlay(rectified, table_bbox),
+            "step3": draw_template_grid_overlay(rectified, xs, ys),
+        }
     result = FixedQuadTemplateRegistrationResult(
         facility_code=facility_code,
         order_id=order_id,

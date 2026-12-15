@@ -156,7 +156,7 @@ def _capture_synchronous_cache_write_input(order_id: str, *, write_session: Any 
             ]
             input_versions = None
         else:
-            input_versions = synchronous_input_versions(order, evidence, draft, cache)
+            input_versions = synchronous_input_versions(order, evidence, draft, cache, seal_ocr=for_materialization)
             input_versions["selected_pdf_receipt"] = pdf_receipt
         if _for_read_projection:
             # Only the canonical menu payload is consumed by the read candidate.

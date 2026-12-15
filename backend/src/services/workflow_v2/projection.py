@@ -185,6 +185,23 @@ def _workflow_has_downstream_lineage(row: OrderWorkflowState) -> bool:
 
 
 
+def get_workflow_references(order_id: str):
+    """Identifiers for matching a separately validated sheet, never a decision."""
+    with session_scope() as session, session.no_autoflush:
+        order, error = _get_order_or_error(session, order_id)
+        if error:
+            return None, error
+        row = _get_workflow_readonly(session, order.id)
+        if row is None:
+            return None, "workflow_not_initialized"
+        workflow = state._serialize_workflow(row, session=session)
+        fields = ("order_id", "revision", "selected_ocr_result_id", "saved_sheet_id",
+                  "facility_id", "week_start", "week_end", "template_id", "template_version_id",
+                  "template_source", "quad_override", "row_axis_override",
+                  "recognition_override_invalidation", "expanded_cell_copy_mode")
+        return {**{k: workflow[k] for k in fields}, "validation_state": "references_only"}, None
+
+
 def get_workflow(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
     return get_workflow_readonly(order_id)
 

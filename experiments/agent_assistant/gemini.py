@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 
-from .managed import Managed, SYSTEM
+from .managed import Managed, SYSTEM, system_for
 from .mcp_server import call_local
 from .store import Conflict
 from .sandbox import run_blocking
@@ -230,7 +230,7 @@ class Gemini(Managed):
                 if output_limit < 1:
                     await run_blocking(self.store.update, ident, expected_generation=generation, status='budget_reached')
                     return
-                body = {'model': pin['model'], 'input': inputs, 'system_instruction': SYSTEM,
+                body = {'model': pin['model'], 'input': inputs, 'system_instruction': system_for(self.tools),
                     'store': True, 'background': False, 'generation_config': {'max_output_tokens': output_limit},
                     'tools': [{'type': 'function', 'name': d['name'], 'description': d['description'], 'parameters': d['input_schema']} for d in model_definitions(self.tools, run)]}
                 if pin.get('thinking_level'):

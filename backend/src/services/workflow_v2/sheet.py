@@ -1,5 +1,10 @@
 """Sheet implementation for order_workflow_v2_service."""
 from __future__ import annotations
+
+import hashlib
+from collections import OrderedDict
+from threading import Lock
+
 from .commands import Any
 from .commands import Order
 from .commands import OrderWorkflowState
@@ -719,6 +724,144 @@ def get_saved_sheet(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
 
 
 
+# Only cache the derived view. The selected PDF, evidence artifacts and publication
+# fence are checked against live inputs even on a hit. Never cache a draft or a decision.
+_projection_lock = Lock()
+_projections = OrderedDict()
+
+
+def _projection_key(order_id, publication_input, pdf_receipt, include_legacy):
+    if not publication_input.get("order_exists") or publication_input.get("sheet_source_unavailable"):
+        return None
+    # Review receipts change the optimistic lock but do not change OCR cells.
+    # Keep every other input, including overrides and the authored menu.
+    workflow = dict(publication_input["workflow"])
+    workflow.pop("revision", None)
+    actions = dict(workflow.get("secondary_actions_json") or {})
+    meta = dict(actions.get(state.WORKFLOW_V2_META_KEY) or {})
+    for field in ("anomaly_review", "anomaly_review_id", "pre_save_checks"):
+        meta.pop(field, None)
+    actions[state.WORKFLOW_V2_META_KEY] = meta
+    workflow["secondary_actions_json"] = actions
+    inputs = [order_id, {**publication_input, "workflow_revision": None, "workflow": workflow},
+              pdf_receipt, include_legacy]
+    # capture_current_sheet_input already normalizes every field to JSON.
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, ensure_ascii=False, allow_nan=False).encode()).digest()
+
+
+def _versioned_receipt(order_id, inputs, versions, pdf, legacy):
+    if not versions or legacy or inputs.get("draft"):
+        return None
+    compact = dict(inputs)
+    for field, table, pk in (("evidence", "order_ocr_evidence_runs", "id"),
+                             ("cache", "order_ocr_cache", "order_id"),
+                             ("document", "order_documents", "id")):
+        version = versions.get(table)
+        if (inputs.get(field) or {}).get(pk) != (version or {}).get("id"):
+            return None
+        compact[field] = version
+    payload = inputs["evidence"]["payload_json"]
+    pipeline = payload["hakodate_canonical_pipeline"]
+    packet = dict(packet=pipeline["artifact_packet"], outputs=pipeline["outputs"],
+                  expected_sheet_cells=pipeline["expected_sheet_cells"], producer_version=pipeline["version"],
+                  order_id=order_id, source_receipt=payload["hakodate_repair_source_receipt"])
+    return _projection_key(order_id, compact, pdf, False), copy.deepcopy(packet)
+
+
+def _versioned_match(order_id, receipt):
+    from src.services.workflow_attempt_guard_service import projection_dependencies, capture_selected_pdf_receipt
+    from src.services.canonical_ocr_artifact_service import validate_packet
+    expected, packet = receipt
+    if packet["order_id"] != order_id:
+        return False
+    with session_scope() as session:
+        first = projection_dependencies(session, order_id)
+        if not first:
+            return False
+        order, error = _get_order_or_error(session, order_id)
+        if error:
+            return False
+        pdf = capture_selected_pdf_receipt(session, order)
+        if _projection_key(order_id, first, pdf, False) != expected:
+            return False
+    # Release the DB snapshot while checking files. Catch an intervening write on a fresh read.
+    validate_packet(**packet)
+    with session_scope() as session:
+        current = projection_dependencies(session, order_id)
+        if (not current or current["workflow_revision"] != first["workflow_revision"]
+                or _projection_key(order_id, current, pdf, False) != expected):
+            raise ValueError("current_sheet_input_changed")
+        if not verify_selected_pdf_receipt(session, pdf, read_only=True):
+            raise ValueError("selected_pdf_input_mismatch")
+        return True
+
+
+def unchanged_projection(order_id, token):
+    """Check live inputs without building or returning the sheet again."""
+    from src.services.workflow_attempt_guard_service import capture_current_sheet_input, capture_selected_pdf_receipt
+    from src.services.canonical_ocr_artifact_service import validate_payload
+    from src.services.recognition_acceptance_service import payload_for_evidence
+
+    with _projection_lock:
+        receipt = next((proof for key, (_, proof) in _projections.items()
+                        if key.hex() == token), None)
+    if receipt:
+        return _versioned_match(order_id, receipt)
+
+    with session_scope() as session:
+        inputs = capture_current_sheet_input(order_id, read_session=session)
+        if not inputs.get("evidence") or not inputs.get("configured_input") or inputs.get("draft"):
+            return False
+        order, error = _get_order_or_error(session, order_id)
+        if error:
+            return False
+        pdf = capture_selected_pdf_receipt(session, order)
+        key = _projection_key(order_id, inputs, pdf, False)
+        if not key or key.hex() != token:
+            return False
+    validate_payload(payload_for_evidence(inputs["evidence"], copy_payload=False))
+    with session_scope() as session:
+        current = capture_current_sheet_input(order_id, read_session=session)
+        return (current.get("workflow_revision") == inputs["workflow_revision"]
+                and _projection_key(order_id, current, pdf, False) == key
+                and verify_selected_pdf_receipt(session, pdf, read_only=True))
+
+
+def _remember_projection(key, value, receipt=None):
+    if key is None:
+        return
+    snapshot = copy.deepcopy(value)
+    with _projection_lock:
+        _projections[key] = (snapshot, receipt)
+        _projections.move_to_end(key)
+        if len(_projections) > 4:
+            _projections.popitem(last=False)
+
+
+def _read_projection(key):
+    with _projection_lock:
+        value = _projections.get(key)
+    return copy.deepcopy(value[0]) if value else None
+
+
+def _recheck_projection(order_id, key, result, original, pdf_receipt, include_legacy):
+    """Match both independent snapshots, including evidence, and verify live files."""
+    from src.services.canonical_ocr_artifact_service import validate_payload
+    from src.services.recognition_acceptance_service import payload_for_evidence
+    from src.services.workflow_attempt_guard_service import capture_current_sheet_input
+
+    validate_payload(payload_for_evidence(original["evidence"], copy_payload=False))
+    with session_scope() as session:
+        current = capture_current_sheet_input(order_id, read_session=session)
+        # Never span a concurrent review, even if it preserves the projection.
+        if (current.get("workflow_revision") != original["workflow_revision"]
+                or _projection_key(order_id, current, pdf_receipt, include_legacy) != key):
+            return None, "current_sheet_input_changed"
+        if not verify_selected_pdf_receipt(session, pdf_receipt, read_only=True):
+            return None, "selected_pdf_input_mismatch"
+    return result, None
+
+
 def build_sheet_from_selected_ocr(order_id: str, *, include_legacy_quantity_basis: bool = False) -> tuple[dict[str, Any] | None, str | None]:
     return build_sheet_from_ocr_evidence(order_id, include_legacy_quantity_basis=include_legacy_quantity_basis)
 
@@ -748,6 +891,14 @@ def _build_sheet_from_selected_ocr(
 ) -> tuple[dict[str, Any] | None, str | None]:
     from src.services.initial_saved_import_service import get_binding
     from src.services.initial_saved_source_service import current_sheet_payload
+    from src.services.projection_versions import source_versions
+    versions = None
+    if evidence_run_override is None and synchronous_write_input is None and not include_legacy_quantity_basis:
+        with _projection_lock:
+            previous = next(((value, proof) for value, proof in reversed(_projections.values())
+                             if proof and value["order_id"] == order_id), None)
+        if previous and _versioned_match(order_id, previous[1]):
+            return copy.deepcopy(previous[0]), None
     with session_scope() as session:
         imported = get_binding(session, order_id)
         if imported is not None:
@@ -758,10 +909,29 @@ def _build_sheet_from_selected_ocr(
                 return None, "initial_saved_import_candidate_not_selected"
             return {"order_id": order_id, "selected_ocr_result_id": snapshot["evidence"]["id"],
                     "sheet": current_sheet_payload(snapshot), "source": "initial_saved_import/v1"}, None
+        if evidence_run_override is None and synchronous_write_input is None and not include_legacy_quantity_basis:
+            versions = source_versions(session, order_id)
     from src.services.workflow_attempt_guard_service import (
         capture_current_sheet_input, bind_current_sheet_input, validate_current_sheet_input, snapshots_equal,
+        capture_selected_pdf_receipt,
     )
     publication_input = capture_current_sheet_input(order_id)
+    key = None
+    selected = publication_input.get("evidence") or {}
+    if (evidence_run_override is None and synchronous_write_input is None
+            and not publication_input.get("draft") and publication_input.get("configured_input")
+            and not (publication_input.get("workflow") or {}).get("draft_id")
+            and selected.get("id") and isinstance(selected.get("payload_json"), dict)
+            and selected["payload_json"].get("hakodate_canonical_pipeline")):
+        with session_scope() as session:
+            order, error = _get_order_or_error(session, order_id)
+            if error:
+                return None, error
+            initial_pdf = capture_selected_pdf_receipt(session, order)
+        key = _projection_key(order_id, publication_input, initial_pdf, include_legacy_quantity_basis)
+        cached = _read_projection(key)
+        if cached is not None:
+            return _recheck_projection(order_id, key, cached, publication_input, initial_pdf, include_legacy_quantity_basis)
     with session_scope() as session:
         order, error = _get_order_or_error(session, order_id)
         if error:
@@ -778,9 +948,8 @@ def _build_sheet_from_selected_ocr(
         evidence = session.get(OrderOcrEvidenceRun, evidence_id) if evidence_id else None
         if evidence is None or evidence.order_id != order.id:
             return None, "selected_ocr_missing"
-        serialized = ocr_evidence_service._serialize_evidence_run(evidence, include_payload=True)
-        if evidence_run_override is not None and not snapshots_equal(evidence_run_override, serialized):
-            return None, "candidate_evidence_changed"
+        from src.services.canonical_ocr_artifact_service import _EvidenceAnalysis
+        analysis = _EvidenceAnalysis()
         evidence_snapshot = copy.deepcopy({column.key: getattr(evidence, column.key) for column in evidence.__table__.columns if column.computed is None})
         from src.services.recognition_acceptance_service import payload_for_evidence
         payload = payload_for_evidence(evidence)
@@ -807,26 +976,79 @@ def _build_sheet_from_selected_ocr(
         facility_id = _normalize_id(meta.get("facility_id"))
         template_id = _normalize_id(meta.get("template_id"))
         selected_ocr_result_id = evidence.id
-        captured = _get_order_service_module()._capture_synchronous_cache_write_input(order.id, write_session=session)
-        if not isinstance(captured, dict) or captured.get("evidence_run_id") != workflow.evidence_run_id:
-            return None, "synchronous_input_missing"
-        if synchronous_write_input is not None and any(
-            not snapshots_equal(value, synchronous_write_input.get(key)) for key, value in captured.items()
-        ):
-            return None, "synchronous_input_conflict"
-        rejection = ocr_evidence_service.evidence_run_selectability_error(evidence)
+        order_service_module = _get_order_service_module()
+        if key is not None:
+            # The selected read already owns a complete, detached input snapshot.
+            # A candidate or write still needs the separate compare-and-swap proof.
+            if (workflow.revision != publication_input["workflow_revision"]
+                    or not snapshots_equal(selected, evidence_snapshot)
+                    or workflow.template_version_id != evidence.template_version_id):
+                return None, "current_sheet_input_changed"
+            serialized = selected
+            captured = {"input_versions": {"order": publication_input["order"]},
+                        "configured_input": publication_input["configured_input"],
+                        "physical_menu_entries": publication_input["physical_menu_entries"],
+                        "selected_pdf_receipt": initial_pdf}
+        else:
+            captured = order_service_module._capture_synchronous_cache_write_input(order.id, write_session=session, _analysis=analysis)
+            if not isinstance(captured, dict) or captured.get("evidence_run_id") != workflow.evidence_run_id:
+                return None, "synchronous_input_missing"
+            if synchronous_write_input is not None and any(
+                not snapshots_equal(value, synchronous_write_input.get(key)) for key, value in captured.items()
+            ):
+                return None, "synchronous_input_conflict"
+            if evidence_run_override is not None:
+                serialized = ocr_evidence_service._serialize_evidence_run(evidence, include_payload=True, _analysis=analysis)
+                if not snapshots_equal(evidence_run_override, serialized):
+                    return None, "candidate_evidence_changed"
+            else:
+                serialized = captured["evidence"]
+        rejection = ocr_evidence_service.evidence_run_selectability_error(evidence, _analysis=analysis)
         if rejection:
             return None, rejection
+        pdf_receipt = captured["selected_pdf_receipt"]
     if not isinstance(payload, dict):
         return None, "selected_ocr_payload_missing"
     if not facility_id:
         return None, "facility_id_required"
 
-    order_service_module = _get_order_service_module()
     try:
-        order_service_module._validate_selected_hakodate_artifacts(serialized, captured)
+        order_service_module._validate_selected_hakodate_artifacts(serialized, captured, _analysis=analysis)
     except ValueError as exc:
         return None, str(exc)
+    result, error = _project_selected_sheet(
+        order_service_module, order_id, facility_id, template_id, payload, captured,
+        meta, selected_ocr_result_id, template_version_id, include_legacy_quantity_basis,
+    )
+    if error:
+        return None, error
+    projected = result["sheet"]
+    # A candidate is not part of the selected-input receipt: re-read it as well.
+    with session_scope() as session:
+        validate_current_sheet_input(session, order_id, bind_current_sheet_input(
+            {"order_id": order_id, "sheet": projected}, publication_input,
+        ))
+        current = session.get(OrderOcrEvidenceRun, selected_ocr_result_id, populate_existing=True)
+        if current is None or not snapshots_equal(
+            evidence_snapshot, {column.key: getattr(current, column.key) for column in current.__table__.columns if column.computed is None},
+        ):
+            return None, "candidate_evidence_changed"
+        if not verify_selected_pdf_receipt(session, pdf_receipt, read_only=True):
+            return None, "selected_pdf_input_mismatch"
+        order_service_module._validate_selected_hakodate_artifacts(serialized, captured)
+    if key is not None:
+        result = {**result, "projection_token": key.hex()}
+    receipt = None
+    if key and versions:
+        with session_scope() as session:
+            if source_versions(session, order_id) == versions:
+                receipt = _versioned_receipt(order_id, publication_input, versions, initial_pdf, include_legacy_quantity_basis)
+    _remember_projection(key, result, receipt)
+    return result, None
+
+
+def _project_selected_sheet(order_service_module, order_id, facility_id, template_id, payload, captured,
+                            meta, selected_ocr_result_id, template_version_id, include_legacy_quantity_basis):
     assignment = order_service_module._build_hakodate_evidence_assignment_from_payload(  # noqa: SLF001
         order_id=order_id,
         facility_id=facility_id,
@@ -872,20 +1094,7 @@ def _build_sheet_from_selected_ocr(
     from src.services.sheet_quantity_value_service import editable_sheet
     legacy_quantity_basis = projected
     projected = editable_sheet(projected)
-    # A candidate is not part of the selected-input receipt: re-read it as well.
-    with session_scope() as session:
-        validate_current_sheet_input(session, order_id, bind_current_sheet_input(
-            {"order_id": order_id, "sheet": projected}, publication_input,
-        ))
-        current = session.get(OrderOcrEvidenceRun, selected_ocr_result_id, populate_existing=True)
-        if current is None or not snapshots_equal(
-            evidence_snapshot, {column.key: getattr(current, column.key) for column in current.__table__.columns if column.computed is None},
-        ):
-            return None, "candidate_evidence_changed"
-        if not verify_selected_pdf_receipt(session, captured["selected_pdf_receipt"], read_only=True):
-            return None, "selected_pdf_input_mismatch"
-        order_service_module._validate_selected_hakodate_artifacts(serialized, captured)
-    return {
+    result = {
         "order_id": order_id,
         "selected_ocr_result_id": selected_ocr_result_id,
         "sheet": projected,
@@ -895,8 +1104,8 @@ def _build_sheet_from_selected_ocr(
         "warnings": list(projected.get("warnings") or []),
         "source": "workflow_v2_selected_ocr_projection",
         **({"legacy_quantity_basis": legacy_quantity_basis} if include_legacy_quantity_basis else {}),
-    }, None
-
+    }
+    return result, None
 
 
 @workflow_command

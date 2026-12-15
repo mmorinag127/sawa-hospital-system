@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import lru_cache
+from hashlib import sha256
 from dataclasses import asdict, dataclass
 from datetime import date
 import itertools
@@ -123,7 +127,32 @@ def _draw_quad_points(
     return Image.alpha_composite(out, layer).convert("RGB")
 
 
+_line_masks = ContextVar("ocr_line_masks", default=None)
+
+
+@contextmanager
+def reuse_line_masks():
+    """Limit reuse to the last image in one page's preprocessing pass."""
+    token = _line_masks.set({})
+    try:
+        yield
+    finally:
+        _line_masks.reset(token)
+
+
 def _split_line_masks(image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    cache = _line_masks.get()
+    if cache is None:
+        return _compute_line_masks(image_bgr)
+    key = (image_bgr.shape, image_bgr.dtype, sha256(np.ascontiguousarray(image_bgr)).digest())
+    if key not in cache:
+        cache.clear()
+        cache[key] = _compute_line_masks(image_bgr)
+    horizontal, vertical = cache[key]
+    return horizontal.copy(), vertical.copy()
+
+
+def _compute_line_masks(image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
     gray = cv2.fastNlMeansDenoising(gray, None, h=7, templateWindowSize=7, searchWindowSize=21)
     _thr, inv = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
@@ -639,6 +668,7 @@ def snap_regions_x_to_local_fax_rulings(
         best = min(candidates, key=lambda candidate: abs(float(candidate) - value))
         return float(best) if abs(float(best) - value) <= max_distance else None
 
+    @lru_cache(maxsize=128)
     def detected_y_edges_for_x_span(x0: float, x1: float) -> list[float]:
         span_width = max(1.0, float(x1) - float(x0))
         inset = min(6.0, span_width * 0.22)
@@ -667,6 +697,7 @@ def snap_regions_x_to_local_fax_rulings(
                 merged.append(float(value))
         return merged
 
+    @lru_cache(maxsize=128)
     def detected_x_edges_for_y_span(y0: float, y1: float) -> list[float]:
         span_height = max(1.0, float(y1) - float(y0))
         inset = min(5.0, span_height * 0.18)
