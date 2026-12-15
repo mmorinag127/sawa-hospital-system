@@ -64,7 +64,18 @@ def test_formal_migration_preserves_all_data_and_seals_each_domain(bundle, monke
             columns = set(values[0]) if values else set()
             normalize = lambda records: sorted(repr(sorted(record.items())) for record in records)
             assert normalize({key: row[key] for key in columns} for row in migrated[name]) == normalize(values), (domain, name)
-    assert set(after) - set(before['hospital']) == {"portal_sessions", "portal_login_attempts", "order_dashboard_counts"}
+    assert set(after) - set(before['hospital']) == {
+        "portal_sessions", "portal_login_attempts", "order_dashboard_counts",
+        "projection_input_versions", "computation_cache",
+    }
+    assert after["computation_cache"] == []
+    sources = {"order_ocr_cache": "order_id", "order_ocr_evidence_runs": "id",
+               "order_sheet_drafts": "id", "order_documents": "id"}
+    versions = after["projection_input_versions"]
+    assert {(row["source"], row["row_id"]) for row in versions} == {
+        (table, str(row[key])) for table, key in sources.items() for row in after[table]
+    }
+    assert all(len(row["token"]) == 32 for row in versions)
     assert after["portal_sessions"] == after["portal_login_attempts"] == []
     release = json.loads((bundle / "release.json").read_text())
     assert release["domains"]["hospital"]["baseline_files"] == source_manifest(baseline)
