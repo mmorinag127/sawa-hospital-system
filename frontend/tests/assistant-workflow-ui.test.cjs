@@ -1033,3 +1033,21 @@ test('staging history shows every status and removes only confirmed stops and fi
   assert.match(h.document.body.textContent,/停止を確認できない1件/);
  }finally{await h.close();}
 });
+
+test('staging detail and history use the same right-hand delete action',async()=>{
+ const h=await mount({initial:makeRun('completed'),beforeGet:async url=>{
+  if(url.endsWith('/config'))return {data:{...config,history_cleanup:true}};
+ }});
+ try{
+  await h.click(h.document.querySelector(".history-panel .history-row"));
+  const heading=h.document.querySelector('.active-work .panel-heading.history-entry');
+  const row=h.document.querySelector('.history-panel li.history-entry');
+  for(const group of [heading,row]){
+   assert.ok(group);
+   assert.ok(group.lastElementChild.matches('button.history-delete'));
+   assert.equal(group.lastElementChild.textContent,'削除');
+   assert.match(group.lastElementChild.getAttribute('aria-label'),/履歴から削除$/);
+  }
+  assert.equal(h.document.querySelectorAll('.active-work .history-delete').length,1);
+ }finally{await h.close();}
+});
