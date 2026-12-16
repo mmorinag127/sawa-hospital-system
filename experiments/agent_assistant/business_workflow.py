@@ -639,7 +639,7 @@ class BusinessWorkflow:
             self.kick(ident)
         return True
 
-    def projection(self, run, review=None, faxes=(), *, question=..., awaiting_fax=None):
+    def projection(self, run, review=None, faxes=(), *, question=..., awaiting_fax=None, detail=False):
         if not owned(run):
             return {'state': 'completed' if run['status'] == 'completed' else 'archived', 'title': '作業が完了しました' if run['status'] == 'completed' else '以前の試用記録', 'message': '過去の作業記録です。実行状況の確認は管理者が対応します。', 'next_action': 'none'}
         state = run['task_inputs']['business_workflow']
@@ -655,17 +655,29 @@ class BusinessWorkflow:
         elif self.budget_paused(run):
             review_ready = (review and review['state'] == 'awaiting_approval' and run['task_id'] != 'hospital_review_faxes'
                             or (any(item['state'] == 'awaiting_approval' for item in faxes) if awaiting_fax is None else awaiting_fax))
-            status, title, message, action = 'budget_paused', '依頼のAI利用上限に達しました', '回答・承認は保持されています。確認案の承認と、必要な承認がそろった作業の保存・出力は追加のAI呼出しなしで続けられます。AIが必要な作業は停止しています。', 'approve' if review_ready else 'reconcile'
+            status, title, message, action = 'budget_paused', '依頼のAI利用上限に達しました', '確認案の承認と、必要な承認がそろった作業の保存・出力は追加のAI呼出しなしで続けられます。AIが必要な作業は停止しています。', 'approve' if review_ready else 'reconcile'
         elif phase == 'source' and run['status'] == 'waiting_input':
             status, title, message, action = 'source', '原本を添付してください', '選択した学校・対象月の献立・調理手配書を添付してください。', 'source'
         elif phase == 'support' or run['status'] in ('reconciliation_required', 'failed'):
-            status, title, message, action = 'checking', '保存した内容を確認しています', '回答・承認した内容は保存されています。システム側で確認しており、操作は必要ありません。解決できない場合は管理者が対応します。', 'none'
+            status, action = 'checking', 'none'
+            if run['status'] == 'failed' or (phase == 'support' and state.get('attempts', 0) >= 4 and not state.get('retryable')):
+                title = '作業を続けられませんでした'
+                message = '同じ依頼を再送せず、管理者にこの依頼の状況を確認してください。'
+            else:
+                title = '処理結果を確認しています'
+                message = '同じ依頼を再送せずにお待ちください。作業一覧から進み具合を確認できます。'
         elif review and review['state'] == 'awaiting_approval' or (any(item['state'] == 'awaiting_approval' for item in faxes) if awaiting_fax is None else awaiting_fax):
             status, title, message, action = 'review', '内容を確認してください', '内容がよければ承認してください。その後は保存・帳票作成まで自動で進みます。', 'approve'
         elif run['status'] == 'waiting_input' and (self.store.pending_question(run['id']) if question is ... else question):
             status, title, message, action = 'question', 'この質問にお答えください', '表示された選択肢または入力欄で回答すると、続きの作業へ進みます。', 'answer'
         else:
             status, title, message, action = 'working', '保存・帳票作成を進めています' if phase == 'saving' else '訂正内容を反映しています' if phase == 'correction' or review and review['state']=='needs_correction' else '作業を進めています', '確認が必要になったら、ここに質問や確認する内容が表示されます。', 'none'
+        if (detail and status in ('checking', 'budget_paused') and not awaiting_fax
+                and not (review and review['state'] == 'awaiting_approval')):
+            receipt = {'answer': '質問への回答', 'approval': '承認の記録', 'correction': '訂正依頼'}.get(
+                self.store.last_operator_input(run['id']))
+            if receipt:
+                message = f'{receipt}を保存しました。' + message
         guidance = REVIEW_ONLY.get(run['task_id'])
         if guidance:
             if status == 'review':

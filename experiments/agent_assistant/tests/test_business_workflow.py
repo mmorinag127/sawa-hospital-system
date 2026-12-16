@@ -799,3 +799,50 @@ def test_review_and_export_guidance_does_not_promise_unrelated_writes(task, expe
     assert '保存' not in engine.projection(run)['title']
     run['status'] = 'completed'
     assert expected in engine.projection(run)['message']
+
+
+@pytest.mark.parametrize('status', ['reconciliation_required', 'budget_reached', 'failed'])
+def test_input_receipt_requires_a_persisted_operator_event(tmp_path, status):
+    store, native, tools, run = shift(tmp_path)
+    engine, run = attach(store, native, tools, run)
+    run['status'] = status
+    store.event(run['id'], 'fax_preparation', {'items': []})
+    initial = engine.projection(run, detail=True)
+    assert '保存しました' not in initial['message']
+    assert '保存されています' not in initial['message'] and '保持されています' not in initial['message']
+    assert '保存した' not in initial['title']
+    assert {'failed': '管理者', 'reconciliation_required': '再送せず', 'budget_reached': '上限'}[status] in (
+        initial['title'] + initial['message'])
+    for kind, payload, label in (
+        ('operator_reply', {'message': '回答'}, '質問への回答'),
+        ('task_decision', {'approve': True}, '承認の記録'),
+        ('fax_decision', {'approve': False}, '訂正依頼'),
+    ):
+        store.event(run['id'], kind, payload)
+        store.event(run['id'], 'business_support', {})
+        assert engine.projection(run, detail=True)['message'] == label + 'を保存しました。' + initial['message']
+        assert engine.projection(run)['message'] == initial['message']
+
+
+def test_exhausted_support_does_not_ask_operator_to_wait(tmp_path):
+    store, native, tools, run = shift(tmp_path)
+    engine, run = attach(store, native, tools, run)
+    run['task_inputs']['business_workflow'].update(phase='support', attempts=4, retryable=False)
+    assert '管理者' in engine.projection(run, detail=True)['message']
+    run['task_inputs']['business_workflow']['retryable'] = True
+    assert 'お待ちください' in engine.projection(run, detail=True)['message']
+
+
+@pytest.mark.parametrize('kind,payload', [
+    ('tool_result', {'result': {'question': '次の質問', 'command_id': 'next'}}),
+    ('fax_review', {'fax_id': 'next', 'review_id': 'new'}),
+    ('task_review', {'review_id': 'new'}),
+])
+def test_new_prompt_supersedes_an_earlier_receipt(tmp_path, kind, payload):
+    store, native, tools, run = shift(tmp_path)
+    engine, run = attach(store, native, tools, run)
+    run['status'] = 'reconciliation_required'
+    store.event(run['id'], 'operator_reply', {'message': '前回の回答'})
+    assert '回答を保存しました' in engine.projection(run, detail=True)['message']
+    store.event(run['id'], kind, payload)
+    assert '保存しました' not in engine.projection(run, detail=True)['message']

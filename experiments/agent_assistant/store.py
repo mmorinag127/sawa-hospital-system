@@ -409,6 +409,21 @@ class Store:
                              (ident, kind)).fetchone()
             return {**dict(row), 'payload': json.loads(row['payload'])} if row else None
 
+    def last_operator_input(self, ident):
+        with self.read() as db:
+            row = db.execute("SELECT kind,payload FROM events WHERE run_id=? "
+                             "AND (kind IN ('operator_reply','task_decision','fax_decision','task_review','fax_review') "
+                             "OR (kind='tool_result' AND " + self.question_condition + ")) "
+                             "ORDER BY id DESC LIMIT 1", (ident,)).fetchone()
+        if not row or row['kind'] in ('tool_result', 'task_review', 'fax_review'):
+            return None
+        if row['kind'] == 'operator_reply':
+            return 'answer'
+        approved = json.loads(row['payload']).get('approve')
+        if isinstance(approved, bool):
+            return 'approval' if approved else 'correction'
+        return None
+
     def pending_question(self, ident):
         from .conversation import pending_question
         with self.read() as db:

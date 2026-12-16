@@ -236,7 +236,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
       if(polling || document.hidden || history.loading)return;
       polling=true;
       try{if(active)await history.refresh();}
-      catch{if(active)setPollNotice("作業の進み具合を確認しています。回答した内容は保持されています。");}
+      catch{if(active)setPollNotice("進み具合を取得できませんでした。自動で再確認します。");}
       finally{polling=false;}
     },2500);
     return()=>{active=false;clearInterval(timer);};
@@ -755,7 +755,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
         })}
       </section>}
       {!terminal && renderArtifacts()}
-      {!adminView && <div className="assistant-footer"><span className="muted">回答した内容は保存されています。作業一覧へ戻っても、この作業は引き続き確認できます。</span><button className="primary" onClick={newTask}>{terminal || selected.status==="rollback_stop_pending" ? "別の作業を始める" : "作業一覧に戻る"}</button></div>}
+      {!adminView && <div className="assistant-footer"><span className="muted">作業一覧へ戻っても、この作業は引き続き確認できます。</span><button className="primary" onClick={newTask}>{terminal || selected.status==="rollback_stop_pending" ? "別の作業を始める" : "作業一覧に戻る"}</button></div>}
       <details className="conversation-history"><summary>これまでのやり取り{messages?.length ? `（${messages.length}件）` : ""}</summary><div role="log">{messages?.map(message=><div className={message.role==="user" ? "chat-bubble user-message" : "chat-bubble"} key={message.id}><strong>{message.role==="user" ? "あなた" : "エージェント"}</strong><p>{message.text}</p></div>)}</div></details>
       {budgetPaused && <section className="assistant-notice"><h3>{view!.title}</h3>{adminView && <p>{view!.message}</p>}<button disabled={busy || controlling} onClick={()=>control("reconcile-business")}>承認済みの作業を続ける</button></section>}
       {adminView && selected.status==="reconciliation_required" && !budgetPaused && !faxReviewOnly && !canReopenFaxes && <button className="primary" disabled={controlling || busy} onClick={()=>control("resume")}>保存済みの結果を確認して再開</button>}

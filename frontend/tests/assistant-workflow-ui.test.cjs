@@ -73,14 +73,14 @@ test('administrator reopens saved FAX reviews without using the model resume ope
 
 test('operator can continue approved work on the same budget-paused run', async()=>{
  const initial={...makeRun('budget_reached'), pending_question:null,
-  business:{state:'budget_paused',title:'依頼のAI利用上限に達しました',message:'回答・承認は保持されています。',next_action:'reconcile'}};
+  business:{state:'budget_paused',title:'依頼のAI利用上限に達しました',message:'承認の記録を保存しました。',next_action:'reconcile'}};
  const h=await mount({initial,beforePost:async(url)=>{
   if(url.endsWith('/reconcile-business'))return {data:initial};
  }});
  try{
   await h.click(h.button('承認済みの作業を続ける'));
   assert.deepEqual(h.calls.filter(call=>call.method==='post').map(call=>call.url),['/assistant-trial/runs/r1/reconcile-business']);
-  assert.ok(h.document.body.textContent.includes('回答・承認は保持されています'));
+  assert.ok(h.document.body.textContent.includes('承認の記録を保存しました'));
  }finally{await h.close();}
 });
 
@@ -280,9 +280,10 @@ async function mount({initial=null,targets,adminView=false,beforeGet,beforePost,
   if(!value?.id || !value.status)return value;
   if(value.business)return value;
   let state=value.status==='completed'?'completed':['stopped','rolled_back','stop_pending','rollback_stop_pending'].includes(value.status)?'archived':['reconciliation_required','failed','budget_reached'].includes(value.status)?'checking':value.status==='waiting_input'&&value.task_id==='lunch_import'&&!value.events?.some(e=>e.kind==='source')?'source':value.status==='waiting_input'&&value.pending_question?'question':value.status==='running'&&(value.task_review?.state==='awaiting_approval'||value.fax_items?.some(f=>f.state==='awaiting_approval'))?'review':'working';
-  const titles={completed:'作業が完了しました',archived:'以前の試用記録',checking:'保存した内容を確認しています',source:'原本を添付してください',question:'この質問にお答えください',review:'内容を確認してください',working:'作業を進めています'};
+  const titles={completed:'作業が完了しました',archived:'以前の試用記録',checking:'処理結果を確認しています',source:'原本を添付してください',question:'この質問にお答えください',review:'内容を確認してください',working:'作業を進めています'};
   if(state==='working'&&value.task_review?.state==='needs_correction')titles.working='訂正内容を反映しています';
-  return {...value,business:{state,title:titles[state],message:state==='checking'?'回答・承認した内容は保存されています。システム側で確認しており、操作は必要ありません。':state==='completed'?'保存・出力が完了しました。':'質問に答え、内容を確認してください。',next_action:({question:'answer',review:'approve',source:'source',completed:'outputs'})[state]||'none'},business_messages:value.conversation||[]};
+  if(value.status==='failed')return {...value,business:{state:'checking',title:'作業を続けられませんでした',message:'同じ依頼を再送せず、管理者にこの依頼の状況を確認してください。',next_action:'none'},business_messages:value.conversation||[]};
+  return {...value,business:{state,title:titles[state],message:state==='checking'?'同じ依頼を再送せずにお待ちください。作業一覧から進み具合を確認できます。':state==='completed'?'保存・出力が完了しました。':'質問に答え、内容を確認してください。',next_action:({question:'answer',review:'approve',source:'source',completed:'outputs'})[state]||'none'},business_messages:value.conversation||[]};
  }
  const rawGet=api.get,rawPost=api.post;
  api.get=async(...args)=>{const result=await rawGet(...args);return {...result,data:Array.isArray(result.data)?result.data.map(businessResponse):result.data?.items?{...result.data,items:result.data.items.map(businessResponse)}:businessResponse(result.data)};};
@@ -517,7 +518,7 @@ test('correction sends the current review and failure reason stays visible',asyn
   assert.equal(h.button('訂正を依頼する').disabled,true);
   await h.change(h.document.querySelector('textarea'),'11月2日の担当を確認してください');await h.click(h.button('訂正を依頼する'));
   const call=h.calls.find(c=>c.url.endsWith('/decision'));assert.deepEqual(call.body,{review_id:'review-current',approve:false,message:'11月2日の担当を確認してください'});assert.match(h.document.body.textContent,/訂正内容を反映しています/);
-  h.setRun({...h.run,status:'failed',conversation:[{id:'failure-message',role:'assistant',text:'半日勤務の設定が不足しています。'}]});await h.poll();assert.match(h.document.querySelector('.next-action').textContent,/システム側で確認/);assert.equal(h.run.conversation[0].text,'半日勤務の設定が不足しています。');assert.equal(h.document.querySelector('.work-controls'),null);assert.ok(h.button('作業一覧に戻る'));
+  h.setRun({...h.run,status:'failed',conversation:[{id:'failure-message',role:'assistant',text:'半日勤務の設定が不足しています。'}]});await h.poll();assert.match(h.document.querySelector('.next-action').textContent,/管理者にこの依頼の状況を確認/);assert.equal(h.run.conversation[0].text,'半日勤務の設定が不足しています。');assert.equal(h.document.querySelector('.work-controls'),null);assert.ok(h.button('作業一覧に戻る'));
  }finally{await h.close();}
 });
 
@@ -1097,4 +1098,18 @@ test('pending FAX counts only appear after discovery and retry clears the prior 
   await h.wait(()=>h.document.body.textContent.includes('未処理FAX 1件'));
   assert.doesNotMatch(h.document.body.textContent,/試用原本の版を確認してください/);
  }finally{await h.close();}
+});
+
+for (const recorded of [false,true]) test(`checking only shows a recorded answer receipt; recorded=${recorded}`,async()=>{
+ const message=(recorded?'質問への回答を保存しました。':'')+'同じ依頼を再送せずにお待ちください。';
+ const initial={...makeRun('reconciliation_required'),pending_question:null,
+  business:{state:'checking',title:'処理結果を確認しています',message,next_action:'none'}};
+ const h=await mount({initial});
+ try {
+  const work=h.document.querySelector('.active-work');
+  assert.ok(work.querySelector('[role=status]').textContent.includes(message));
+  assert.equal(work.textContent.includes('回答を保存しました'),recorded);
+  assert.doesNotMatch(work.textContent,/保存されています|保持されています|承認の記録/);
+  assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+ } finally {await h.close();}
 });
