@@ -15,6 +15,17 @@ from .store import Conflict, now
 from .sandbox import run_blocking
 
 
+# These tasks review existing records and never save a new schedule or order.
+REVIEW_ONLY = {
+    'shift_check': ('人員不足・勤務制約の検査結果を確認してください。勤務表・条件・確定状態は変更しません。',
+                    '検査結果の確認を完了しています', '検査結果の確認が完了しました。勤務表・条件・確定状態は変更していません。'),
+    'shift_export': ('確定済みの勤務表を確認してください。承認後にExcelを出力します。',
+                     '勤務表を出力しています', '確定済みの勤務表をExcelに出力しました。'),
+    'hospital_outputs': ('確定済みの注文を確認してください。承認後にラベル・納品書・製造集計を出力します。',
+                         '注文の帳票を出力しています', 'ラベル・納品書・製造集計を出力しました。'),
+}
+
+
 class BusinessWorkflow:
     def __init__(self, store, tools, providers):
         self.store, self.tools, self.providers = store, tools, providers
@@ -200,8 +211,8 @@ class BusinessWorkflow:
         for index, (name, parameters) in enumerate(reads):
             result = await self.call(run, name, {'parameters': parameters}, command + ':read:' + str(index))
             evidence.append(result['command_id'])
-        summary = ('人員不足・勤務制約の検査結果を確認してください。勤務表・条件・確定状態は変更しません。'
-                   if task == 'shift_check' else '選択した対象の内容を確認してください。承認後は必要な保存・帳票作成まで自動で進みます。')
+        summary = (REVIEW_ONLY[task][0] if task in REVIEW_ONLY else
+                   '選択した対象の内容を確認してください。承認後は必要な保存・帳票作成まで自動で進みます。')
         return await self.call(run, 'request_task_approval', {'summary': summary, 'evidence_commands': evidence, 'actions': []}, command + ':review')
 
     async def choose_layout(self, run):
@@ -655,4 +666,12 @@ class BusinessWorkflow:
             status, title, message, action = 'question', 'この質問にお答えください', '表示された選択肢または入力欄で回答すると、続きの作業へ進みます。', 'answer'
         else:
             status, title, message, action = 'working', '保存・帳票作成を進めています' if phase == 'saving' else '訂正内容を反映しています' if phase == 'correction' or review and review['state']=='needs_correction' else '作業を進めています', '確認が必要になったら、ここに質問や確認する内容が表示されます。', 'none'
+        guidance = REVIEW_ONLY.get(run['task_id'])
+        if guidance:
+            if status == 'review':
+                message = guidance[0]
+            elif status == 'working' and phase == 'saving':
+                title = guidance[1]
+            elif status == 'completed':
+                message = guidance[2]
         return {'state': status, 'title': title, 'message': message, 'next_action': action, 'deliverables': list(CONTRACTS[run['task_id']].deliverables)}

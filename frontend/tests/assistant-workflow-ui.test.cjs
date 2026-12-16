@@ -1083,3 +1083,18 @@ test('staging removal during a pending history refresh drops the confirmed row e
   assert.match(h.document.querySelector('dialog[open]').textContent,/1件削除しました/);
  }finally{await h.close();}
 });
+
+test('pending FAX counts only appear after discovery and retry clears the prior lookup error',async()=>{
+ let count=0;
+ const h=await mount({beforePost:async url=>{
+  if(url.endsWith('/target-lookups') && ++count===1)return {data:{state:'failed',result:{message:'試用原本の版を確認してください'}}};
+ }});
+ try{
+  await h.click([...h.document.querySelectorAll('.assistant-task')].find(b=>b.textContent.includes('未処理FAX')));
+  await h.wait(()=>h.document.body.textContent.includes('試用原本の版を確認してください'));
+  assert.doesNotMatch(h.document.body.textContent,/確認中件/);
+  await h.click(h.button('対象を再読み込み'));
+  await h.wait(()=>h.document.body.textContent.includes('未処理FAX 1件'));
+  assert.doesNotMatch(h.document.body.textContent,/試用原本の版を確認してください/);
+ }finally{await h.close();}
+});

@@ -154,11 +154,15 @@ def copy_registered(target, baseline, source, *, fetch=download, runtime=None):
         with sqlite3.connect(f'file:{root / "database.sqlite3"}?mode=ro', uri=True) as actual, \
                 sqlite3.connect(f'file:{baseline / "database.sqlite3"}?mode=ro', uri=True) as expected:
             if actual.execute('SELECT version_num FROM alembic_version').fetchall() != expected.execute('SELECT version_num FROM alembic_version').fetchall():
-                raise Conflict('実注文コピーと業務APIのDB移行版が一致しません')
+                raise source_conflict('データの版が異なります')
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
             if schema_rows(actual, schema) != schema_rows(expected, schema):
-                raise Conflict('実注文コピーと業務APIのDB構造が一致しません')
+                raise source_conflict('データ構造が異なります')
         shutil.copytree(root, target)
+
+def source_conflict(reason):
+    return Conflict(f"病院注文の試用原本の{reason}。管理画面の「病院注文の試用原本」で現行版の原本セットを登録し、依頼画面で「対象を再読み込み」を押してください。")
+
 
 def migrate_copy(database, baseline, runtime):
     # Only the verified, unpacked request copy may be migrated.
@@ -176,7 +180,7 @@ def migrate_copy(database, baseline, runtime):
         subprocess.run([runtime["python"], "-m", "alembic", "-c", str(backend / "alembic.ini"),
                         "upgrade", "head"], cwd=backend, env=env, check=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise Conflict("検証用の注文コピーを現行版に更新できません。管理画面で病院の原本セットを再登録し、対象を再取得してください。") from exc
+        raise source_conflict('データを現行版に更新できません') from exc
 
 def schema_rows(db, query):
     # Alembic reflection can emit independent foreign keys in different orders.

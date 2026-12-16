@@ -787,3 +787,15 @@ def test_internal_ids_and_recovery_are_never_presented_as_operator_questions(tmp
         assert store.get(run['id'])['status'] == 'running'
         assert not any(event['kind'] == 'tool_result' and event['payload'].get('result', {}).get('question') for event in store.events(run['id']))
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('task,expected', [('shift_check','検査結果'), ('shift_export','Excel'), ('hospital_outputs','製造集計')])
+def test_review_and_export_guidance_does_not_promise_unrelated_writes(task, expected):
+    engine = object.__new__(BusinessWorkflow)
+    run = dict(task_id=task, status='running', task_inputs={'business_workflow': {'phase':'review','version':1}})
+    view = engine.projection(run, {'state':'awaiting_approval'})
+    assert expected in view['message'] and '保存・帳票作成' not in view['message']
+    run['task_inputs']['business_workflow']['phase'] = 'saving'
+    assert '保存' not in engine.projection(run)['title']
+    run['status'] = 'completed'
+    assert expected in engine.projection(run)['message']
