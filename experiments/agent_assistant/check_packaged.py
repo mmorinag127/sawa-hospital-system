@@ -20,10 +20,12 @@ async def check():
     root=Path('/tmp/sawa-agent-image-smoke')
     try:
         for domain,cfg in config['domains'].items():
-            # Import/start smoke needs no recognition weights or external API key.
-            cfg=dict(cfg);cfg.pop('model_cache',None)
             sandbox=Sandbox(root,{domain:cfg})
             run={'id':uuid4().hex,'domains':[domain]}
+            if domain == 'hospital':
+                run['task_id'] = 'hospital_pending_faxes'
+            elif domain == 'school-lunch':
+                run['task_id'] = 'lunch_import'
             try:
                 sandbox.prepare(run)
                 await sandbox.start(run)

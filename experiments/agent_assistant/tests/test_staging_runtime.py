@@ -165,6 +165,7 @@ def test_runtime_passes_existing_pipeline_settings_only_to_owned_hospital(tmp_pa
         'OCR_PIPELINE_TARGET_AUDIENCE':'https://existing-pipeline.example.com'}
     for name,value in settings.items():monkeypatch.setenv(name,value)
     config=configuration(tmp_path)
+    assert all('model_cache' not in domain for domain in config['domains'].values())
     pipeline={k:v for k,v in settings.items() if k.startswith('OCR_PIPELINE_')}
     assert all(config['domains']['hospital']['env'][k]==v for k,v in pipeline.items())
     for domain in ('shift','school-lunch'):

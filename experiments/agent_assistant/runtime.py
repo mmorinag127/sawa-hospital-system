@@ -49,7 +49,7 @@ def configuration(root):
         if actual != release['baseline_files']:
             raise RuntimeError('試用baselineの内容を照合できません: '+domain)
         domains[domain] = {'worktree':str(source),'source_manifest':str(manifest),
-            'baseline':str(baseline),'model_cache':'/opt/hf','python':'/opt/agent/'+domain+'/bin/python','env':{}}
+            'baseline':str(baseline),'python':'/opt/agent/'+domain+'/bin/python','env':{}}
         if domain == 'hospital':
             domains[domain]['facility_master_file'] = 'facility-master.json'
             domains[domain]['initialize_pending_sources'] = True
