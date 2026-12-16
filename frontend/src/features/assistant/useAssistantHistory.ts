@@ -41,6 +41,12 @@ export default function useAssistantHistory() {
   const patch = useCallback((run: AssistantRunSummary) => setPage(current => ({ ...current,
     items: current.items.map(item => item.id === run.id ? { ...item, ...run } : item),
   })), []);
-  return { items: page.items, hasNext: !!page.next, hasPrevious: !!back.length,
+  const remove = useCallback((ids: string[]) => {
+    ++generation.current;
+    setLoading(false);
+    const removed = new Set(ids);
+    setPage(current => ({ ...current, items: current.items.filter(item => !removed.has(item.id)) }));
+  }, []);
+  return { items: page.items, remove, hasNext: !!page.next, hasPrevious: !!back.length,
     loading, unfinished, refresh, filter, next, previous, patch };
 }

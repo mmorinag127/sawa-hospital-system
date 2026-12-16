@@ -76,3 +76,14 @@
   }
   .assistant-page .panel-heading.history-entry > .status-tag { max-width: 30%; }
 }
+.assistant-page .history-confirm {
+  width: min(440px, calc(100vw - 40px));
+  max-height: 85vh;
+  box-sizing: border-box;
+  border: 1px solid #d9e2df;
+  border-radius: 12px;
+  padding: 22px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.assistant-page .history-confirm::backdrop { background: rgb(15 37 32 / 45%); }

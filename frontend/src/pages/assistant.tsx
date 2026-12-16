@@ -516,39 +516,55 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
   const nextTitle=!adminView && view ? view.title : technicalTitle;
   const messages=adminView ? selected?.conversation : selected?.business_messages;
   function selectTask(id:string) {const value=tasks.find(t=>t.id===id)!;setDomain(value.domain);setTaskId(id);setTargetMonth("");setServiceDate("");setSchoolId("");setSourceRunId("");setAbsenceDate("");resetTargets();setChoosingTask(false);setError("");}
+  type RemovalTarget = Pick<AssistantRunSummary, "id" | "status" | "instruction">;
+  const [removal, setRemoval] = useState<RemovalTarget[]>([]);
   const [historyNotice, setHistoryNotice] = useState("");
-  function removeHistory(targets: Pick<AssistantRunSummary, "id" | "status" | "instruction">[]) {
-    if (!config?.history_cleanup || busy || history.loading || !targets.length) return;
-    const subject = targets.length === 1 ? `「${targets[0].instruction}」` : `このページの依頼${targets.length}件`;
-    const active = targets.filter(run => !terminalRun(run.status));
-    const warning = active.length ? `未完了の${active.length}件は停止を試み、停止を確認できない依頼は履歴に残します。自動で再開されません。\n` : "";
-    if (!window.confirm(`${subject}を作業履歴から削除しますか？\n${warning}業務データ、利用料金、監査記録は残ります。`)) return;
-    void act(async () => {
-      setHistoryNotice("");
-      const ids = targets.filter(run => terminalRun(run.status)).map(run => run.id);
-      for (const run of active) {
-        try {
-          const {data} = await assistantApi.post<Run>(`/assistant-trial/runs/${run.id}/stop`, {});
-          if (data.id === run.id && terminalRun(data.status)) ids.push(run.id);
-        } catch {
-          // An uncertain stop is never permission to remove the history entry.
-        }
-      }
+  const removalDialog = useRef<HTMLDialogElement>(null);
+  function removeHistory(targets: RemovalTarget[]) {
+    if (!config?.history_cleanup || busy || !targets.length) return;
+    setRemoval(targets);
+    setHistoryNotice("");
+    removalDialog.current?.showModal();
+  }
+  async function confirmRemoval() {
+    if (busy || !removal.length || !config?.history_cleanup) return;
+    const ids = removal.filter(run => terminalRun(run.status)).map(run => run.id);
+    const active = removal.filter(run => !terminalRun(run.status));
+    const pending: string[] = [];
+    setHistoryNotice("履歴から削除しています…");
+    for (const run of active) {
+      setHistoryNotice(`「${run.instruction}」の停止を確認しています…`);
       try {
-        if (ids.length) {
-          await assistantApi.post("/assistant-trial/run-history/remove", { ids });
-          if (selectedId.current && ids.includes(selectedId.current)) newTask();
+        const {data} = await assistantApi.post<Run>(`/assistant-trial/runs/${run.id}/stop`, {});
+        if (data.id === run.id && terminalRun(data.status)) {
+          ids.push(run.id);
+          continue;
         }
-        const pending = targets.length - ids.length;
-        setHistoryNotice(`作業履歴から${ids.length}件削除しました。` + (pending
-          ? `停止を確認できない${pending}件は残しています。時間をおいて再度削除してください。` : ""));
-      } finally {
-        await history.refresh(true);
+      } catch {
+        // Keep the entry when the stop could not be verified.
       }
-    });
+      pending.push(run.instruction);
+    }
+    try {
+      if (ids.length) {
+        setHistoryNotice(`${ids.length}件を履歴から削除しています…`);
+        const {data} = await assistantApi.post<{removed:string[]}>("/assistant-trial/run-history/remove", { ids });
+        if (data.removed.length !== ids.length || !ids.every(id => data.removed.includes(id))) {
+          throw new Error("削除結果が依頼と一致しません");
+        }
+        history.remove(data.removed);
+        if (selectedId.current && ids.includes(selectedId.current)) newTask();
+      }
+      setHistoryNotice(`作業履歴から${ids.length}件削除しました。` + (pending.length
+        ? `停止を確認できない${pending.length}件（${pending.join("、")}）は残しています。時間をおいて再度削除してください。` : ""));
+    } catch {
+      setHistoryNotice("削除の完了を確認できませんでした。最新の履歴を確認し、残っている依頼を再度削除してください。");
+    }
+    try { await history.refresh(true); }
+    catch { setHistoryNotice(value => value + " 一覧を再取得できませんでした。ページを再読み込みしてください。"); }
   }
   function removeButton(run: Pick<AssistantRunSummary, "id" | "status" | "instruction">) {
-    return config?.history_cleanup && <button className="history-delete" disabled={busy || history.loading}
+    return config?.history_cleanup && <button className="history-delete" disabled={busy}
       aria-label={`${run.instruction}を履歴から削除`} title="履歴から削除" onClick={() => removeHistory([run])}>削除</button>;
   }
   function newTask(){selectedId.current=undefined;setSelected(null);setChoosingTask(true);resetTargets();setError("");setControlNotice("");}
@@ -594,6 +610,19 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     </section>;
   }
   return <main className="assistant-page" ref={pageRef}>
+    {config?.history_cleanup && <dialog ref={removalDialog} className="history-confirm"
+      aria-labelledby="history-confirm-title" onCancel={event => { if (busy) event.preventDefault(); }}>
+      <h2 id="history-confirm-title">作業履歴から削除</h2>
+      {historyNotice ? <p role="status">{historyNotice}</p> : <>
+        <p>{removal.length === 1 ? `「${removal[0].instruction}」` : `このページの依頼${removal.length}件`}を履歴から削除しますか？</p>
+        {removal.some(run => !terminalRun(run.status)) && <p>未完了の依頼は停止します。停止を確認できない依頼は履歴に残します。</p>}
+        <p>業務データ、利用料金、監査記録は残ります。</p>
+      </>}
+      <div className="answer-options">
+        <button disabled={busy} onClick={() => removalDialog.current?.close()}>{historyNotice ? "閉じる" : "キャンセル"}</button>
+        {!historyNotice && <button className="primary" disabled={busy} onClick={() => void act(confirmRemoval)}>履歴から削除する</button>}
+      </div>
+    </dialog>}
     <header className="assistant-heading"><div><p className="eyebrow">業務アシスタント</p><h1>{adminView ? "利用料金の管理" : "AIに依頼"} <span className="trial-tag">{config?.direct ? "通常業務" : "試用版"}</span></h1><p className="assistant-description">{config?.direct ? "通常業務のデータに反映されます。停止しても保存済みの変更は戻りません。" : adminView ? "利用金額と上限を確認できます。" : "作業を選んだら、あとは質問に答えるだけ。内容を確認してから保存します。"}</p></div>{adminView && <Link className="quiet-link" href="/admin">管理画面へ戻る</Link>}</header>
     {error && <div role="alert" className="assistant-error">{error}</div>}
     {adminView && config && <section className="assistant-panel"><h2>今月の利用料金</h2><dl className="costs"><div><dt>使用額（概算・定価換算）</dt><dd>{dollars(config.budget.spent_cents)}</dd></div><div><dt>実行中の予約額</dt><dd>{dollars(config.budget.reserved_cents)}</dd></div><div><dt>月次上限</dt><dd>{dollars(config.budget.monthly_cents)}</dd></div><div><dt>利用可能額</dt><dd>{dollars(config.budget.available_cents)}</dd></div></dl><p className="muted">{config.budget.notice} 米ドル表示です。既存OCR等の料金は含みません。</p><form onSubmit={e=>{e.preventDefault();act(async()=>{await apiClient.put("/assistant-trial/budget",{monthly_cents:cents(month)});await load(selected?.id);});}}><label>月次予算（USD）<input value={month} onChange={e=>setMonth(e.target.value)} inputMode="decimal" placeholder={(config.budget.monthly_cents/100).toFixed(2)} required/></label><button className="primary" disabled={busy}>上限を保存する</button></form></section>}
@@ -770,8 +799,8 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     <details className="assistant-panel history-panel" open={adminView || config?.history_cleanup}><summary>作業の履歴 <span>{runs.length}件{history.hasNext?"（続きあり）":""}</span></summary>
       <label>表示する依頼<select value={history.unfinished?"unfinished":"all"} disabled={history.loading}
         onChange={event=>void history.filter(event.target.value==="unfinished").catch(showError)}><option value="all">すべて</option><option value="unfinished">未完了のみ</option></select></label>
-      {historyNotice && <p role="status">{historyNotice}</p>}
-      {config?.history_cleanup && runs.length > 1 && <button className="quiet" disabled={busy || history.loading}
+
+      {config?.history_cleanup && runs.length > 1 && <button className="quiet" disabled={busy}
         onClick={() => removeHistory(runs)}>このページの履歴を一括削除（{runs.length}件）</button>}
       {!runs.length && <p className="muted">該当する依頼はありません。</p>}
       <ul>{runs.map((run:AssistantRunSummary)=><li className="history-entry" key={run.id}><button className="history-row" disabled={busy} onClick={()=>openRun(run.id)}><span><strong>{run.instruction}</strong><small>{run.domains.map(id=>labels[id]).join(" ／ ")}</small></span><span className="status-tag">{adminView ? states[run.status] || run.status : businessLabels[businessProgress(run).state]}{adminView ? ` · ${run.provider==="gemini"?"Gemini・概算":"Claude・定価換算"} ${dollars(run.spent)}` : ""}</span></button>

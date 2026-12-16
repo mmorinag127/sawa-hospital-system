@@ -271,6 +271,9 @@ async function mount({initial=null,targets,adminView=false,beforeGet,beforePost,
  const dom=new JSDOM('<div id="root"></div>',{url:'http://localhost/assistant',pretendToBeVisual:true});const saved=new Map();
  for(const key of ['window','document','navigator','HTMLElement','Element','Node','Event','MouseEvent','HTMLInputElement','HTMLSelectElement','HTMLTextAreaElement','FormData']){saved.set(key,Object.getOwnPropertyDescriptor(global,key));Object.defineProperty(global,key,{configurable:true,writable:true,value:dom.window[key]});}
  saved.set('IS_REACT_ACT_ENVIRONMENT',Object.getOwnPropertyDescriptor(global,'IS_REACT_ACT_ENVIRONMENT'));global.IS_REACT_ACT_ENVIRONMENT=true;
+ const dialog=dom.window.HTMLDialogElement.prototype;
+ dialog.showModal ??= function(){this.open=true;};
+ dialog.close ??= function(){this.open=false;};
  const React=require('react'),{createRoot}=require('react-dom/client');const intervals=[],timeouts=[],calls=[],cache=new Map();let run=initial;
  const api={async get(url,options){calls.push({method:'get',url,options});if(beforeGet){const override=await beforeGet(url,options);if(override)return override;}if(url.includes('/artifacts/'))return {data:new Blob(['synthetic artifact'])};if(url.includes('/question-drawings/'))return {data:new Blob(['<svg/>'],{type:'image/svg+xml'})};if(url===base+'/config')return {data:config};if(url===base+'/tasks')return {data:tasks};if(url===base+'/budget')return {data:config.budget};if(url===base+'/runs')return {data:run?[run]:[]};if(url===base+'/run-history')return {data:{items:run?[run]:[],next:null}};if(url===base+'/run-lookup')return {data:{run:run&&run.request_key===options?.params?.request_key?run:null}};if(url===base+'/runs/r1')return {data:structuredClone(run)};throw Error(url);},async post(url,body,options){calls.push({method:'post',url,options,body:JSON.parse(JSON.stringify(body||{}))});if(beforePost){const result=await beforePost(url,body,options);if(result)return result;}if(url.endsWith('/target-lookups')){const result=await(targets?targets(url,body):{selection_id:'s1',choices:[{key:'2026-11',label:'11月の勤務計画',data:{}}],schools:[],layouts:[]});return {data:{lookup_id:body.request_key,state:'completed',result:{inputs:{month:'2026-11',...body.inputs},month_choices:[{month:'2026-11',label:'2026年11月',reason:'登録済みの条件で作成します'}],...result}}};};if(url===base+'/runs'){run=makeRun();return {data:structuredClone(run)};}if(url.endsWith('/reply')){run={...run,status:'running',pending_question:null,task_review:{id:'review-1',state:'awaiting_approval',summary:'作成した勤務表を確認してください',evidence:[{operation:'shift_get_run',data:{assignments:[{staff_name:'合成人員',work_date:'2026-11-02',position:'担当',quantity:0}]}},{operation:'shift_get_constraints',data:{rows:[{reason:'全件表示の確認'}]}}],actions:[]}};return {data:run};}if(url.endsWith('/decision')){run={...run,status:body.approve?'completed':'running',task_review:{...run.task_review,state:body.approve?'approved':'needs_correction'},artifacts:body.approve?[{id:'a1',name:'勤務表.xlsx',size:1000}]:[]};return {data:run};}if(url.endsWith('/stop')){run={...run,status:'stopped'};return {data:run};}if(url.endsWith('/rollback')){run={...run,status:'rolled_back',task_review:null};return {data:run};}throw Error(url);}};
  function businessResponse(value){
@@ -1027,8 +1030,11 @@ test('staging history shows every status and removes only confirmed stops and fi
  try{
   const buttons=()=>h.document.querySelectorAll('.history-panel button[aria-label$="を履歴から削除"]');
   assert.equal(buttons().length,6);
-  window.confirm=()=>false;await h.click(buttons()[0]);assert.equal(sent.length,0);
-  window.confirm=()=>true;await h.click(h.document.querySelector('.history-panel button.quiet'));
+  await h.click(buttons()[0]);
+  assert.ok(h.document.querySelector('dialog[open]'));
+  await h.click(h.button('キャンセル'));assert.equal(sent.length,0);
+  await h.click(h.document.querySelector('.history-panel button.quiet'));
+  await h.click(h.button('履歴から削除する'));
   assert.deepEqual(sent,[['h0','h1','h4','h5','h2']]);assert.equal(buttons().length,1);
   assert.match(h.document.body.textContent,/停止を確認できない1件/);
  }finally{await h.close();}
@@ -1049,5 +1055,31 @@ test('staging detail and history use the same right-hand delete action',async()=
    assert.match(group.lastElementChild.getAttribute('aria-label'),/履歴から削除$/);
   }
   assert.equal(h.document.querySelectorAll('.active-work .history-delete').length,1);
+ }finally{await h.close();}
+});
+
+test('staging removal during a pending history refresh drops the confirmed row even when reload fails',async()=>{
+ let reads=0,release;
+ const initial=makeRun('completed');
+ const h=await mount({initial,beforeGet:async url=>{
+  if(url.endsWith('/config'))return {data:{...config,history_cleanup:true}};
+  if(url.endsWith('/run-history')){
+   if(++reads===2)await new Promise(resolve=>release=resolve);
+   if(reads===3)throw Error('reload failed');
+   return {data:{items:[initial],next:null}};
+  }
+ },beforePost:async(url,body)=>{
+  if(url.endsWith('/run-history/remove'))return {data:{removed:body.ids}};
+ }});
+ try{
+  await h.click(h.button('最新の依頼へ'));
+  assert.equal(typeof release,'function');
+  const button=h.document.querySelector('.history-panel .history-delete');
+  assert.equal(button.disabled,false);
+  await h.click(button);
+  await h.click(h.button('履歴から削除する'));
+  await h.settle(()=>release());
+  assert.equal(h.document.querySelector('.history-panel .history-row'),null);
+  assert.match(h.document.querySelector('dialog[open]').textContent,/1件削除しました/);
  }finally{await h.close();}
 });
