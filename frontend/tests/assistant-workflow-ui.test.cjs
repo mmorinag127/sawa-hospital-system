@@ -1010,8 +1010,8 @@ test('direct FAX start requires consent and submits the displayed batch identity
  } finally {await h.close();}
 });
 
-test('staging history limits removal to settled stopped and failed rows and confirms before submission', async()=>{
- let items=['stopped','failed','running','stop_pending','completed','failed'].map((status,i)=>({
+test('staging history shows every status and removes only confirmed stops and finished runs', async()=>{
+ let items=['stopped','failed','running','rollback_stop_pending','completed','rolled_back'].map((status,i)=>({
   ...makeRun(status),id:'h'+i,instruction:'履歴'+i,reserved:i===5?1:0
  }));
  const sent=[];
@@ -1019,14 +1019,17 @@ test('staging history limits removal to settled stopped and failed rows and conf
   if(url.endsWith('/config'))return {data:{...config,history_cleanup:true}};
   if(url.endsWith('/run-history'))return {data:{items,next:null}};
  },beforePost:async(url,body)=>{
+  if(url.endsWith('/h2/stop'))return {data:{...items[2],status:'stopped'}};
+  if(url.endsWith('/h3/stop'))return {data:items[3]};
   if(!url.endsWith('/run-history/remove'))return;
   sent.push(body.ids);items=items.filter(item=>!body.ids.includes(item.id));return {data:{removed:body.ids}};
  }});
  try{
-  const buttons=()=>h.document.querySelectorAll('button[aria-label$="を履歴から削除"]');
-  assert.equal(buttons().length,2);
+  const buttons=()=>h.document.querySelectorAll('.history-panel button[aria-label$="を履歴から削除"]');
+  assert.equal(buttons().length,6);
   window.confirm=()=>false;await h.click(buttons()[0]);assert.equal(sent.length,0);
   window.confirm=()=>true;await h.click(h.document.querySelector('.history-panel button.quiet'));
-  assert.deepEqual(sent,[['h0','h1']]);assert.equal(buttons().length,0);
+  assert.deepEqual(sent,[['h0','h1','h4','h5','h2']]);assert.equal(buttons().length,1);
+  assert.match(h.document.body.textContent,/停止を確認できない1件/);
  }finally{await h.close();}
 });

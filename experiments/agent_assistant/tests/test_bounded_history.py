@@ -105,9 +105,9 @@ def test_history_removal_is_staging_only_atomic_and_keeps_billing(tmp_path, monk
     app = create_app({}, tmp_path)
     store = app.state.store
     ids = []
-    for index, status in enumerate(('stopped', 'failed', 'completed', 'waiting_input', 'failed', 'stop_pending')):
+    for index, status in enumerate(('stopped', 'failed', 'completed', 'rolled_back', 'waiting_input', 'stop_pending')):
         ident = make_run(store, f'history-{index}')['id']
-        store.update(ident, status=status, reserved=1 if index == 4 else 0, spent=2)
+        store.update(ident, status=status, reserved=1 if index == 2 else 0, spent=2)
         ids.append(ident)
     before = store.budget()
     with TestClient(app) as client:
@@ -120,12 +120,12 @@ def test_history_removal_is_staging_only_atomic_and_keeps_billing(tmp_path, monk
             return
         with pytest.raises(Conflict):
             store.remove_history('other', ids[:2])
-        for blocked in ids[2:] + ['missing']:
+        for blocked in ids[4:] + ['missing']:
             assert client.post(path, json={'ids': [ids[0], blocked]}).status_code == 409
         assert len(store.listing('operator')) == len(ids)
-        assert client.post(path, json={'ids': ids[:2]}).json()['removed'] == sorted(ids[:2])
-        assert {r['id'] for r in store.listing('operator')} == set(ids[2:])
-        assert {r['id'] for r in client.get('/run-history').json()['items']} == set(ids[2:])
+        assert client.post(path, json={'ids': ids[:4]}).json()['removed'] == sorted(ids[:4])
+        assert {r['id'] for r in store.listing('operator')} == set(ids[4:])
+        assert {r['id'] for r in client.get('/run-history').json()['items']} == set(ids[4:])
         assert store.budget() == before
         assert store.get(ids[0])['spent'] == 2
         assert client.post(path, json={'ids': ids[:1]}).status_code == 409

@@ -279,7 +279,7 @@ class Store:
 
     # Keep the ledger for billing, recovery and idempotent request lookup.
     _visible_history = ("NOT EXISTS (SELECT 1 FROM events h WHERE h.run_id=runs.id "
-                        "AND h.kind='history_removed' AND runs.status IN ('stopped','failed'))")
+                        "AND h.kind='history_removed' AND runs.status IN ('stopped','failed','completed','rolled_back'))")
 
     def remove_history(self, owner, identities):
         ids = sorted(set(identities))
@@ -289,10 +289,10 @@ class Store:
         with self.tx() as db:
             eligible = db.execute(
                 f"SELECT id FROM runs WHERE owner=? AND id IN ({marks}) "
-                "AND status IN ('stopped','failed') AND reserved=0 AND " + self._visible_history,
+                "AND status IN ('stopped','failed','completed','rolled_back') AND " + self._visible_history,
                 [owner, *ids]).fetchall()
             if len(eligible) != len(ids):
-                raise Conflict('削除できない依頼があります。履歴を更新し、停止済み・失敗の依頼を選び直してください。')
+                raise Conflict('削除できない依頼があります。履歴を更新し、停止状況を確認してから再度削除してください。')
             stamp = now()
             for ident in ids:
                 db.execute('INSERT INTO events(run_id,kind,payload,created) VALUES(?,?,?,?)',
