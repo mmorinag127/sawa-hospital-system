@@ -355,6 +355,9 @@ def test_shift_generation_approval_and_export_are_server_owned(tmp_path, task):
         assert review['state'] == 'awaiting_approval'
         assert native.data['/solve-runs/501']['confirmed'] is False
         await tools.flow.decide(store.get(run['id']), review['id'], True, '')
+        engine = BusinessWorkflow(store, tools, NoModel())
+        assert not engine.decision_ready(run['id'], False, review_id=review['id'], schedule=False)
+        assert tools.flow.review(run['id'])['state'] == 'approved'
         assert await engine.advance(run['id']) is False
         assert store.get(run['id'])['status'] == 'completed'
         assert native.data['/solve-runs/501']['confirmed'] is True
@@ -846,3 +849,37 @@ def test_new_prompt_supersedes_an_earlier_receipt(tmp_path, kind, payload):
     assert '回答を保存しました' in engine.projection(run, detail=True)['message']
     store.event(run['id'], kind, payload)
     assert '保存しました' not in engine.projection(run, detail=True)['message']
+
+
+@pytest.mark.parametrize('callback', [True, False])
+def test_shift_review_correction_consumed_once_across_restart(tmp_path, callback):
+    async def scenario():
+        store, native, tools, run = shift(tmp_path, 'shift_wishes')
+        engine, run = attach(store, native, tools, run)
+        ident = run['id']
+        engine.checkpoint(ident, phase='approval')
+        review = {'id': 'first', 'state': 'needs_correction',
+                  'decision': {'approve': False, 'message': '休日数を2日にする'}}
+        tools.flow.save_review(ident, review)
+        if callback:
+            assert engine.decision_ready(ident, False, review_id='first', schedule=False)
+        else:
+            engine.kick_many = AsyncMock()
+            assert await engine.advance(ident)
+        engine.shift_questions.advance = AsyncMock(return_value=True)
+        assert await engine.advance(ident)
+        engine.shift_questions.advance.assert_awaited_once()
+        resumed = BusinessWorkflow(store, tools, NoModel())
+        assert not resumed.decision_ready(ident, False, review_id='first', schedule=False)
+        assert resumed.state(ident)['phase'] == 'preparing'
+        resumed.prepare_selected = AsyncMock(return_value={})
+        assert not await resumed.advance(ident)
+        resumed.prepare_selected.assert_awaited_once()
+        assert resumed.state(ident)['epoch'] == 1
+        tools.flow.save_review(ident, dict(review, id='second'))
+        assert not resumed.decision_ready(ident, False, review_id='first', schedule=False)
+        assert resumed.decision_ready(ident, False, review_id='second', schedule=False)
+        assert resumed.state(ident)['epoch'] == 2
+        assert [e['payload']['question_id'] for e in store.events(ident, kinds=('business_shift_answer',))] == [
+            'review:first', 'review:second']
+    asyncio.run(scenario())

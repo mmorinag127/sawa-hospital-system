@@ -616,7 +616,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 current = await asyncio.to_thread(store.get, ident, owner)
                 result = await tools.flow.decide(current,payload.review_id,payload.approve,payload.message)
         if owned(run):
-            if await run_blocking(business.decision_ready, ident, payload.approve, schedule=False):
+            if await run_blocking(business.decision_ready, ident, payload.approve, review_id=payload.review_id, schedule=False):
                 await business.kick_many([ident])
         return result
 

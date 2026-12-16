@@ -456,8 +456,8 @@ class BusinessWorkflow:
                 and any(item['state'] not in ('awaiting_approval','approved','completed') for item in faxes)):
             await self.continue_model(run, '提示済みの確認案と利用者の回答は保持してください。残るFAXの処理状況を取得し、未提示の確認案だけ準備してください。利用者の承認を代行しないでください。')
             return True
-        if not approved and review and review['state']=='needs_correction' and state['phase'] not in ('correction','shift_adjustment','question'):
-            if await run_blocking(self.decision_ready, ident, False, schedule=False):
+        if not approved and review and review['state']=='needs_correction' and state.get('correction_review_id') != review['id'] and state['phase'] not in ('correction','shift_adjustment','question'):
+            if await run_blocking(self.decision_ready, ident, False, review_id=review['id'], schedule=False):
                 await self.kick_many([ident])
             return True
         all_faxes_approved = bool(faxes) and all(item['state'] in ('approved', 'completed') and (item.get('decision') or {}).get('approve') for item in faxes)
@@ -620,19 +620,50 @@ class BusinessWorkflow:
         if schedule:
             self.kick(run['id'])
 
-    def decision_ready(self, ident, approve, *, schedule=True):
+    def consume_correction(self, run, review_id):
+        from .shift_questions import SHIFT_TASKS
+        ident = run['id']
+        # The old review remains visible until its replacement is ready. Commit
+        # its answer and cursor together so a restart cannot enqueue it twice.
+        with self.store.tx() as db:
+            current = db.execute('SELECT generation,status,task_inputs FROM runs WHERE id=?', (ident,)).fetchone()
+            if current['generation'] != run['generation'] or current['status'] != run['status']:
+                return False
+            row = db.execute('SELECT payload FROM task_reviews WHERE run_id=?', (ident,)).fetchone()
+            review = json.loads(row['payload']) if row else None
+            if not review or review['id'] != review_id or review['state'] != 'needs_correction':
+                return False
+            context = json.loads(current['task_inputs'])
+            state = context['business_workflow']
+            if state.get('correction_review_id') == review_id:
+                return False
+            state['correction_review_id'] = review_id
+            shift = run['task_id'] in SHIFT_TASKS
+            answered = False
+            if shift:
+                question = 'review:' + review_id
+                # Older runs recorded the answer without a cursor.
+                answered = any(json.loads(event['payload']).get('question_id') == question for event in
+                               db.execute("SELECT payload FROM events WHERE run_id=? AND kind='business_shift_answer'", (ident,)))
+                if not answered:
+                    answer = {'question_id': question, 'choice': {'action': 'parse', 'text': review['decision']['message']}}
+                    db.execute('INSERT INTO events(run_id,provider_id,kind,payload,created) VALUES(?,?,?,?,?)',
+                               (ident, 'business_shift_answer:' + question, 'business_shift_answer', json.dumps(answer, ensure_ascii=False), now()))
+            if not answered:
+                state.update(phase='shift_adjustment' if shift else 'correction', epoch=state['epoch'] + 1)
+            db.execute('UPDATE runs SET task_inputs=?,updated=? WHERE id=?', (json.dumps(context, ensure_ascii=False), now(), ident))
+        self.store.event(ident, 'business_progress', {'phase': state['phase']})
+        return True
+
+    def decision_ready(self, ident, approve, *, review_id=None, schedule=True):
         run = self.store.get(ident)
         if run['status'] in ('completed', 'stopped', 'rolled_back', 'stop_pending', 'rollback_stop_pending', 'stopping'):
             return False
-        state = self.state(ident)
-        if not approve:
-            from .shift_questions import SHIFT_TASKS
-            if run['task_id'] in SHIFT_TASKS:
-                review = self.tools.flow.review(ident)
-                self.store.event(ident, 'business_shift_answer', {'question_id':'review:'+review['id'], 'choice':{'action':'parse', 'text':review['decision']['message']}})
-                self.checkpoint(ident, phase='shift_adjustment', epoch=state.get('epoch', 0) + 1)
-            else:
-                self.checkpoint(ident, phase='correction', epoch=state.get('epoch', 0) + 1)
+        if not approve and review_id is not None:
+            if not self.consume_correction(run, review_id):
+                return False
+        elif not approve:
+            self.checkpoint(ident, phase='correction', epoch=self.state(ident).get('epoch', 0) + 1)
         elif self.tools.faxes.active(run) and not all(item['state'] in ('approved', 'completed') for item in self.tools.faxes.items(ident)):
             self.checkpoint(ident, phase='correction')
         if schedule:
