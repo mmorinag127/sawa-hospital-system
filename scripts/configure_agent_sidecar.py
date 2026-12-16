@@ -91,6 +91,7 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
     env.extend(value(k,v) for k,v in {
         'SAWA_TRIAL_WEB_TOKEN':token,'SAWA_TRIAL_OPERATOR_ACCOUNT':config['operator_account'],
         'PORTAL_AUTH_ME_URL':f'https://worker-{environment}-avlnzjjrca-dt.a.run.app/portal/auth/me',
+        'SAWA_AGENT_ENVIRONMENT':environment,
         'GEMINI_AGENT_MODEL':config['gemini_model'],
         'GEMINI_AGENT_INPUT_USD_PER_MILLION':config['input_usd_per_million'],
         'GEMINI_AGENT_OUTPUT_USD_PER_MILLION':config['output_usd_per_million'],

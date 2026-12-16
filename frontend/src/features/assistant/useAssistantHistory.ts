@@ -3,7 +3,7 @@ import { apiClient } from "../../services/apiClient";
 import type { BusinessProgress } from "../../components/assistant/BusinessProgress";
 
 export type AssistantRunSummary = {
-  id: string; instruction: string; domains: string[]; status: string; spent: number;
+  id: string; instruction: string; domains: string[]; status: string; spent: number; reserved?: number;
   provider?: string; business?: BusinessProgress; task_id?: string;
 };
 type Cursor = { before_created: string; before_id: string };

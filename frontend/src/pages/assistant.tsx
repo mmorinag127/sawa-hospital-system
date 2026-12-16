@@ -46,7 +46,7 @@ type Run = { business?:BusinessProgress; business_messages?:ChatMessage[]; reque
 type Budget = { monthly_cents: number; spent_cents: number; reserved_cents: number; available_cents: number; notice: string;
   reservations?: { id: string; instruction: string; status: string; reserved: number }[] };
 type HospitalSource = {uri:string;sha256:string;captured_at:string;orders:{order_id:string;facility_id:string;week:string}[]};
-type Configuration = { direct?:boolean; preparation?:Record<string,string>; hospital_source?:HospitalSource; run_cap_cents?:number; provider_id?:string; provider?:string; providers?:{id:string;label:string;missing:string[]}[]; missing: string[]; domains: Record<string, { configured: boolean; baseline_ready: boolean; data?: string }>; budget: Budget };
+type Configuration = { history_cleanup?:boolean; direct?:boolean; preparation?:Record<string,string>; hospital_source?:HospitalSource; run_cap_cents?:number; provider_id?:string; provider?:string; providers?:{id:string;label:string;missing:string[]}[]; missing: string[]; domains: Record<string, { configured: boolean; baseline_ready: boolean; data?: string }>; budget: Budget };
 const labels: Record<string, string> = { hospital: "病院注文", shift: "シフト", "school-lunch": "学校給食" };
 const states: Record<string, string> = { preparing: "準備中", running: "処理中", waiting_input: "確認待ち", completed: "完了", stopping: "停止中", stopped: "停止済み", rolled_back: "元に戻しました", failed: "準備失敗", reconciliation_required: "結果の照合が必要", stop_pending: "業務停止済み・接続先の停止確認中", rollback_stop_pending: "復元済み・接続先の停止確認中", budget_reached: "予算到達" };
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
@@ -516,6 +516,21 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
   const nextTitle=!adminView && view ? view.title : technicalTitle;
   const messages=adminView ? selected?.conversation : selected?.business_messages;
   function selectTask(id:string) {const value=tasks.find(t=>t.id===id)!;setDomain(value.domain);setTaskId(id);setTargetMonth("");setServiceDate("");setSchoolId("");setSourceRunId("");setAbsenceDate("");resetTargets();setChoosingTask(false);setError("");}
+  const removable = (run: AssistantRunSummary) => config?.history_cleanup === true &&
+    (run.status === "stopped" || run.status === "failed") && run.reserved === 0;
+  const removableRuns = runs.filter(removable);
+  function removeHistory(targets: AssistantRunSummary[]) {
+    if (busy || history.loading || !targets.length) return;
+    const subject = targets.length === 1 ? `「${targets[0].instruction}」` : `このページの停止済み・失敗した依頼${targets.length}件`;
+    if (!window.confirm(`${subject}を作業履歴から削除しますか？業務データ、利用料金、監査記録は残ります。`)) return;
+    const ids = targets.map(run => run.id);
+    void act(async () => {
+      await assistantApi.post("/assistant-trial/run-history/remove", { ids });
+      if (selectedId.current && ids.includes(selectedId.current)) newTask();
+      await history.refresh(true);
+      setControlNotice(`作業履歴から${ids.length}件削除しました。`);
+    });
+  }
   function newTask(){selectedId.current=undefined;setSelected(null);setChoosingTask(true);resetTargets();setError("");setControlNotice("");}
   async function openRun(id:string){selectedId.current=id;setControlNotice("");await act(()=>load(id));}
   useEffect(()=>{
@@ -735,8 +750,13 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     <details className="assistant-panel history-panel" open={adminView}><summary>作業の履歴 <span>{runs.length}件{history.hasNext?"（続きあり）":""}</span></summary>
       <label>表示する依頼<select value={history.unfinished?"unfinished":"all"} disabled={history.loading}
         onChange={event=>void history.filter(event.target.value==="unfinished").catch(showError)}><option value="all">すべて</option><option value="unfinished">未完了のみ</option></select></label>
+      {removableRuns.length > 1 && <button className="quiet" disabled={busy || history.loading}
+        onClick={() => removeHistory(removableRuns)}>このページの停止済み・失敗を一括削除（{removableRuns.length}件）</button>}
       {!runs.length && <p className="muted">該当する依頼はありません。</p>}
-      <ul>{runs.map((run:AssistantRunSummary)=><li key={run.id}><button className="history-row" disabled={busy} onClick={()=>openRun(run.id)}><span><strong>{run.instruction}</strong><small>{run.domains.map(id=>labels[id]).join(" ／ ")}</small></span><span className="status-tag">{adminView ? states[run.status] || run.status : businessLabels[businessProgress(run).state]}{adminView ? ` · ${run.provider==="gemini"?"Gemini・概算":"Claude・定価換算"} ${dollars(run.spent)}` : ""}</span></button></li>)}</ul>
+      <ul>{runs.map((run:AssistantRunSummary)=><li key={run.id}><button className="history-row" disabled={busy} onClick={()=>openRun(run.id)}><span><strong>{run.instruction}</strong><small>{run.domains.map(id=>labels[id]).join(" ／ ")}</small></span><span className="status-tag">{adminView ? states[run.status] || run.status : businessLabels[businessProgress(run).state]}{adminView ? ` · ${run.provider==="gemini"?"Gemini・概算":"Claude・定価換算"} ${dollars(run.spent)}` : ""}</span></button>
+        {removable(run) && <button className="quiet" disabled={busy || history.loading}
+          aria-label={`${run.instruction}を履歴から削除`} onClick={() => removeHistory([run])}>履歴から削除</button>}
+      </li>)}</ul>
       <button disabled={history.loading||!history.hasPrevious} onClick={()=>void history.previous().catch(showError)}>新しい100件</button>
       <button disabled={history.loading||!history.hasNext} onClick={()=>void history.next().catch(showError)}>以前の100件</button>
       <button disabled={history.loading} onClick={()=>void history.refresh(true).catch(showError)}>最新の依頼へ</button>

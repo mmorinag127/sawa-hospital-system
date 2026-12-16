@@ -42,6 +42,11 @@ def trial_cookie_name(request):
     return 'sawa_trial_'+str(request.url.port or 80)
 
 
+class HistoryRemoval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[StrictStr] = Field(min_length=1, max_length=100)
+
+
 class NewRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_key: str = Field(min_length=8, max_length=128)
@@ -134,6 +139,7 @@ class TrialInvoiceColumns(BaseModel):
 
 def create_app(config, root, *, managed_client=None, gemini_client=None):
     direct = 'direct_api' in config
+    history_cleanup = os.environ.get('SAWA_AGENT_ENVIRONMENT') == 'stg'
     if direct:
         from .direct_api import DirectAPI, PREPARATION
         if config.get('durability') == 'cloud-sql':
@@ -282,7 +288,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         with store.snapshot(view='configuration'):
             provider = store.provider()
             budget = budget_details()
-        return {"preparation": PREPARATION if direct else {}, "trial": not direct, "direct": direct, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
+        return {"history_cleanup": history_cleanup, "preparation": PREPARATION if direct else {}, "trial": not direct, "direct": direct, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
                 "hospital_source": store.hospital_source(owner),
                 "budget": budget, "run_cap_cents": config.get("run_cap_cents",100), "notice": "通常業務のデータに反映されます。" if direct else "専用コピーを使用。既存環境への反映はありません。"}
 
@@ -349,6 +355,13 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         listing, response = await asyncio.to_thread(read_response)
         await business.kick_many([run['id'] for run in listing if owned(run)], request.headers.get('authorization', ''))
         return response
+
+    @app.post('/run-history/remove')
+    @_complete_request
+    async def remove_history(body: HistoryRemoval):
+        if not history_cleanup:
+            raise HTTPException(status_code=404, detail='履歴削除は検証環境専用です')
+        return {'removed': await asyncio.to_thread(store.remove_history, owner, body.ids)}
 
     @app.get('/run-history')
     async def run_history(request: Request, before_created: str | None = Query(default=None, max_length=64),

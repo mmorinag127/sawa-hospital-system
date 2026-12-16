@@ -277,14 +277,36 @@ class Store:
                     raise KeyError(ident)
                 return dict(row)
 
+    # Keep the ledger for billing, recovery and idempotent request lookup.
+    _visible_history = ("NOT EXISTS (SELECT 1 FROM events h WHERE h.run_id=runs.id "
+                        "AND h.kind='history_removed' AND runs.status IN ('stopped','failed'))")
+
+    def remove_history(self, owner, identities):
+        ids = sorted(set(identities))
+        if not ids or len(ids) > 100:
+            raise ValueError('削除する依頼を1〜100件指定してください')
+        marks = ','.join('?' for _ in ids)
+        with self.tx() as db:
+            eligible = db.execute(
+                f"SELECT id FROM runs WHERE owner=? AND id IN ({marks}) "
+                "AND status IN ('stopped','failed') AND reserved=0 AND " + self._visible_history,
+                [owner, *ids]).fetchall()
+            if len(eligible) != len(ids):
+                raise Conflict('削除できない依頼があります。履歴を更新し、停止済み・失敗の依頼を選び直してください。')
+            stamp = now()
+            for ident in ids:
+                db.execute('INSERT INTO events(run_id,kind,payload,created) VALUES(?,?,?,?)',
+                           (ident, 'history_removed', '{}', stamp))
+        return ids
+
     def listing(self, owner):
         with self.read() as db:
-            return [self.decode(row) for row in db.execute("SELECT * FROM runs WHERE owner=? ORDER BY created DESC,id DESC LIMIT 100", (owner,))]
+            return [self.decode(row) for row in db.execute("SELECT * FROM runs WHERE owner=? AND " + self._visible_history + " ORDER BY created DESC,id DESC LIMIT 100", (owner,))]
 
     def run_history(self, owner, *, before_created=None, before_id=None, unfinished=False):
         if bool(before_created) != bool(before_id):
             raise ValueError('依頼履歴cursorの日時とIDを両方指定してください')
-        condition, values = 'owner=?', [owner]
+        condition, values = 'owner=? AND ' + self._visible_history, [owner]
         if before_created is not None:
             datetime.fromisoformat(before_created)
             condition += ' AND (created<? OR (created=? AND id<?))'
@@ -292,7 +314,7 @@ class Store:
         if unfinished:
             condition += " AND status NOT IN ('completed','stopped','rolled_back','failed')"
         with self.read() as db:
-            records = db.execute('SELECT id,instruction,domains,status,spent,created,updated,task_id,provider,cap,'
+            records = db.execute('SELECT id,instruction,domains,status,spent,reserved,created,updated,task_id,provider,cap,'
                 + self.workflow_phase_expression + ' AS _workflow_phase,'
                 + self.workflow_version_expression + ' AS _workflow_version '
                 'FROM runs WHERE ' + condition + ' ORDER BY created DESC,id DESC LIMIT 101', values).fetchall()

@@ -94,3 +94,38 @@ def test_browser_history_does_not_return_provider_checkpoints_or_native_payloads
         assert any(item.get('question_id') == 'question' for item in payload['conversation'])
         assert any('原文を保持' in item['text'] for item in payload['conversation'])
     assert store.events(run['id']) == before
+
+
+@pytest.mark.parametrize('environment', ['stg', 'prod', ''])
+def test_history_removal_is_staging_only_atomic_and_keeps_billing(tmp_path, monkeypatch, environment):
+    from fastapi.testclient import TestClient
+    from experiments.agent_assistant.app import create_app
+    monkeypatch.setenv('SAWA_TRIAL_OPERATOR_ACCOUNT', 'operator')
+    monkeypatch.setenv('SAWA_AGENT_ENVIRONMENT', environment)
+    app = create_app({}, tmp_path)
+    store = app.state.store
+    ids = []
+    for index, status in enumerate(('stopped', 'failed', 'completed', 'waiting_input', 'failed', 'stop_pending')):
+        ident = make_run(store, f'history-{index}')['id']
+        store.update(ident, status=status, reserved=1 if index == 4 else 0, spent=2)
+        ids.append(ident)
+    before = store.budget()
+    with TestClient(app) as client:
+        path = '/run-history/remove'
+        assert client.post(path, json={'ids': ids[:2]}).status_code == 401
+        client.headers['x-trial-token'] = app.state.token
+        if environment != 'stg':
+            assert client.post(path, json={'ids': ids[:2]}).status_code == 404
+            assert len(store.listing('operator')) == len(ids)
+            return
+        with pytest.raises(Conflict):
+            store.remove_history('other', ids[:2])
+        for blocked in ids[2:] + ['missing']:
+            assert client.post(path, json={'ids': [ids[0], blocked]}).status_code == 409
+        assert len(store.listing('operator')) == len(ids)
+        assert client.post(path, json={'ids': ids[:2]}).json()['removed'] == sorted(ids[:2])
+        assert {r['id'] for r in store.listing('operator')} == set(ids[2:])
+        assert {r['id'] for r in client.get('/run-history').json()['items']} == set(ids[2:])
+        assert store.budget() == before
+        assert store.get(ids[0])['spent'] == 2
+        assert client.post(path, json={'ids': ids[:1]}).status_code == 409

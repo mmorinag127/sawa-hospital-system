@@ -1009,3 +1009,24 @@ test('direct FAX start requires consent and submits the displayed batch identity
   assert.equal(creates()[0].body.pending_selection,'s1');
  } finally {await h.close();}
 });
+
+test('staging history limits removal to settled stopped and failed rows and confirms before submission', async()=>{
+ let items=['stopped','failed','running','stop_pending','completed','failed'].map((status,i)=>({
+  ...makeRun(status),id:'h'+i,instruction:'履歴'+i,reserved:i===5?1:0
+ }));
+ const sent=[];
+ const h=await mount({openInitial:false, beforeGet:async url=>{
+  if(url.endsWith('/config'))return {data:{...config,history_cleanup:true}};
+  if(url.endsWith('/run-history'))return {data:{items,next:null}};
+ },beforePost:async(url,body)=>{
+  if(!url.endsWith('/run-history/remove'))return;
+  sent.push(body.ids);items=items.filter(item=>!body.ids.includes(item.id));return {data:{removed:body.ids}};
+ }});
+ try{
+  const buttons=()=>h.document.querySelectorAll('button[aria-label$="を履歴から削除"]');
+  assert.equal(buttons().length,2);
+  window.confirm=()=>false;await h.click(buttons()[0]);assert.equal(sent.length,0);
+  window.confirm=()=>true;await h.click(h.document.querySelector('.history-panel button.quiet'));
+  assert.deepEqual(sent,[['h0','h1']]);assert.equal(buttons().length,0);
+ }finally{await h.close();}
+});
