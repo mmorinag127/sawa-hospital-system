@@ -883,3 +883,40 @@ def test_shift_review_correction_consumed_once_across_restart(tmp_path, callback
         assert [e['payload']['question_id'] for e in store.events(ident, kinds=('business_shift_answer',))] == [
             'review:first', 'review:second']
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('pending', [True, False])
+def test_reply_during_question_poll_preserves_new_phase(tmp_path, monkeypatch, pending):
+    async def scenario():
+        store, native, tools, run = shift(tmp_path, 'shift_wishes')
+        engine, run = attach(store, native, tools, run)
+        ident = run['id']
+        engine.checkpoint(ident, phase='question')
+        engine.set_status(run, 'waiting_input')
+
+        def concurrent_reply(key):
+            engine.checkpoint(key, phase='shift_adjustment', epoch=1)
+            engine.set_status(run, 'preparing')
+            return {'question_id': 'previous'} if pending else None
+
+        monkeypatch.setattr(store, 'pending_question', concurrent_reply)
+        assert await engine.advance(ident)
+        assert engine.state(ident)['phase'] == 'shift_adjustment'
+        assert store.get(ident)['status'] == 'preparing'
+    asyncio.run(scenario())
+
+
+def test_reply_after_missing_input_detection_wins_over_support(tmp_path):
+    from experiments.agent_assistant.business_workflow import MissingInput
+
+    async def scenario():
+        store, native, tools, run = shift(tmp_path, 'shift_wishes')
+        engine, run = attach(store, native, tools, run)
+        ident = run['id']
+        engine.checkpoint(ident, phase='shift_adjustment', epoch=1)
+        engine.advance = AsyncMock(side_effect=[MissingInput(0), False])
+        await engine.drive(ident)
+        assert engine.advance.await_count == 2
+        assert engine.state(ident)['phase'] == 'shift_adjustment'
+        assert not store.events(ident, kinds=('business_support',))
+    asyncio.run(scenario())

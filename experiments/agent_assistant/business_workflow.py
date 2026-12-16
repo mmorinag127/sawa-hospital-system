@@ -26,6 +26,12 @@ REVIEW_ONLY = {
 }
 
 
+class MissingInput(Conflict):
+    def __init__(self, epoch):
+        super().__init__('必要な質問または確認結果を取得できません。保存済み内容を保持して担当者が確認します')
+        self.epoch = epoch
+
+
 class BusinessWorkflow:
     def __init__(self, store, tools, providers):
         self.store, self.tools, self.providers = store, tools, providers
@@ -38,11 +44,13 @@ class BusinessWorkflow:
     def state(self, ident):
         return self.store.get(ident)['task_inputs'].get('business_workflow', {})
 
-    def checkpoint(self, ident, **values):
+    def checkpoint(self, ident, *, expected_epoch=None, **values):
         with self.store.tx() as db:
             row = db.execute('SELECT task_inputs FROM runs WHERE id=?', (ident,)).fetchone()
             context = json.loads(row['task_inputs'])
             state = context.get('business_workflow', {})
+            if expected_epoch is not None and state.get('epoch') != expected_epoch:
+                return state
             if all(state.get(key) == value for key, value in values.items()):
                 return state
             state = {**state, **values}
@@ -378,9 +386,16 @@ class BusinessWorkflow:
         if release is not None and not await release(run['id'], expected_generation=run['generation']):
             raise Conflict('完了した依頼の実行資源を解放できません')
 
+    async def wait_for_input(self, ident, state, phase='question'):
+        # An operator may reply as soon as the question is published, before
+        # the driver records its wait. A newer answer owns the next phase.
+        epoch = state['epoch']
+        saved = await run_blocking(self.checkpoint, ident, expected_epoch=epoch, phase=phase)
+        return saved['epoch'] != epoch
+
     async def advance(self, ident):
         run = await run_blocking(self.store.get, ident)
-        state = await run_blocking(self.state, ident)
+        state = run['task_inputs']['business_workflow']
         if run['status'] == 'completed':
             await self.release_completed(run)
             await run_blocking(self.checkpoint, ident, phase='completed')
@@ -504,11 +519,9 @@ class BusinessWorkflow:
             return True
         if review and review['state'] == 'awaiting_approval' or any(item['state'] == 'awaiting_approval' for item in faxes):
             await run_blocking(self.activate, run)
-            await run_blocking(self.checkpoint, ident, phase='approval')
-            return False
+            return await self.wait_for_input(ident, state, 'approval')
         if run['status'] == 'waiting_input' and await run_blocking(self.store.pending_question, ident):
-            await run_blocking(self.checkpoint, ident, phase='question')
-            return False
+            return await self.wait_for_input(ident, state)
         if model_busy:
             return True
         if run['status'] == 'waiting_input' and state['phase'] in ('analysing', 'checking'):
@@ -533,8 +546,7 @@ class BusinessWorkflow:
             if result is True:
                 await run_blocking(self.checkpoint, ident, phase='preparing')
                 return True
-            await run_blocking(self.checkpoint, ident, phase='question')
-            return False
+            return await self.wait_for_input(ident, state)
         if state['phase'] == 'preparing':
             await self.tools.sandbox.start(run)
             await run_blocking(self.activate, run)
@@ -561,8 +573,7 @@ class BusinessWorkflow:
                     return False
             if CONTRACTS[run['task_id']].prepare != 'agent':
                 result = await self.prepare_selected(run)
-                await run_blocking(self.checkpoint, ident, phase='question' if result.get('waiting_input') else 'approval')
-                return False
+                return await self.wait_for_input(ident, state, 'question' if result.get('waiting_input') else 'approval')
             await run_blocking(self.checkpoint, ident, phase='analysing')
             await self.providers.start(run)
             return True
@@ -571,7 +582,9 @@ class BusinessWorkflow:
             await run_blocking(self.checkpoint, ident, phase='checking')
             await self.providers.resume(ident)
             return True
-        raise Conflict('必要な質問または確認結果を取得できません。保存済み内容を保持して担当者が確認します')
+        if (await run_blocking(self.state, ident))['epoch'] != state['epoch']:
+            return True
+        raise MissingInput(state['epoch'])
 
     async def apply_recovery(self, run, review):
         from .fax_workflow import digest
@@ -597,8 +610,11 @@ class BusinessWorkflow:
                 attempt = state.get('attempts', 0) + 1
                 delay = min(300, 15 * 2 ** min(attempt, 4))
                 retryable = isinstance(exc, (RecoveryPending, httpx.TransportError, TimeoutError, ConnectionError)) or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500
+                expected = exc.epoch if isinstance(exc, MissingInput) else None
+                saved = await run_blocking(self.checkpoint, ident, expected_epoch=expected, phase='support', resume_phase=state.get('resume_phase') if state['phase']=='support' else state['phase'], attempts=attempt, next_attempt=time.time() + delay, retryable=retryable)
+                if expected is not None and saved.get('epoch') != expected:
+                    continue
                 await run_blocking(self.store.event, ident, 'business_support', {'class': type(exc).__name__, 'message': str(exc) if isinstance(exc, (ValueError, Conflict)) else '処理結果が未確定です。依頼の履歴と業務データを照合してください。'})
-                await run_blocking(self.checkpoint, ident, phase='support', resume_phase=state.get('resume_phase') if state['phase']=='support' else state['phase'], attempts=attempt, next_attempt=time.time() + delay, retryable=retryable)
                 if isinstance(exc,BusinessInputRequired):
                     await run_blocking(self.checkpoint,ident,attempts=4,next_attempt=0)
                     return
