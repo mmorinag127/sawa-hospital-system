@@ -20,7 +20,7 @@ def create_gateway(factory):
             await send({"type": "websocket.close", "code": 1013})
             return
         response = JSONResponse(
-            {"detail": "エージェントの準備に失敗しました。保存済み内容は保持されています。" if failed
+            {"detail": "エージェントの準備に失敗しました。管理者に起動状況を確認してください。" if failed
              else "エージェントを準備しています。業務操作はまだ受け付けていません。",
              "code": "agent_initialization_failed" if failed else "agent_initializing"},
             status_code=503,

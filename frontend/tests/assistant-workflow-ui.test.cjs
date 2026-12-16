@@ -1113,3 +1113,15 @@ for (const recorded of [false,true]) test(`checking only shows a recorded answer
   assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  } finally {await h.close();}
 });
+
+test('a rejected request does not promise that input was saved',async()=>{
+ const h=await mount({beforePost:async url=>{if(url===base+'/runs')throw {response:{status:409,data:{detail:'revision conflict'}}};}});
+ try{
+  await h.click([...h.document.querySelectorAll('.assistant-task')].find(b=>b.textContent.includes('未処理FAX')));
+  await h.wait(()=>!h.button('この内容で始める').disabled);
+  await h.click(h.button('この内容で始める'));
+  const notice=h.document.querySelector('.assistant-error').textContent;
+  assert.match(notice,/作業一覧で依頼の状態を確認/);
+  assert.doesNotMatch(notice,/保存|保持|revision/);
+ }finally{await h.close();}
+});

@@ -500,7 +500,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 current = await asyncio.to_thread(store.get, run['id'])
                 if current['generation'] != run['generation'] or current['status'] in ('completed', 'stopping', 'stopped', 'rolled_back', 'stop_pending', 'rollback_stop_pending'):
                     return current
-                await run_blocking(store.event, run["id"], "error", {"message": LABELS[run["provider"]]+"の開始に失敗しました。保存済み内容は保持しています。", "class": type(exc).__name__})
+                await run_blocking(store.event, run["id"], "error", {"message": LABELS[run["provider"]]+"の開始に失敗しました。管理画面で依頼の状態を確認してください。", "class": type(exc).__name__})
                 await managed.stop(run["id"], expected_generation=run['generation'])
         return await asyncio.to_thread(store.get, run["id"], owner)
 
@@ -646,7 +646,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 await business.kick_many([ident])
                 return await asyncio.to_thread(store.get, ident, owner)
             if business.budget_paused(await run_blocking(store.get, ident, owner)):
-                raise Conflict('AI利用上限に達しました。保存済みの回答は保持されています')
+                raise Conflict('AI利用上限に達したため、この回答は受け付けられません。作業一覧で依頼の状態を確認してください。')
             await managed.reply(ident, payload.message, payload.question_id, payload.option)
             await run_blocking(business.checkpoint, ident, phase='analysing')
             await business.kick_many([ident])

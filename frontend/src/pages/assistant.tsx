@@ -283,7 +283,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     const detail = data?.detail;
     const text = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map(item=>item.msg || item.message).filter(Boolean).join("。") : detail?.message || e?.message || "処理を進められませんでした。入力内容を確認してください。";
     setError(!adminView && /(?:API|revision|draft_id|If-Match|接続先|token|timeout)/i.test(text)
-      ? "依頼を進められませんでした。入力は保持されています。管理画面で詳細を確認してください。" : text);
+      ? "処理結果を確認できませんでした。同じ操作を繰り返さず、作業一覧で依頼の状態を確認してください。" : text);
   }
   async function act(fn: () => Promise<void>) {
     pendingRequests.current++;setError(""); setBusy(true);

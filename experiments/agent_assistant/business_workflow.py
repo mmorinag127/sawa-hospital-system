@@ -69,7 +69,7 @@ class BusinessWorkflow:
             self.require_copy(run)
         except Conflict:
             self.checkpoint(run['id'], version=1, phase='support', resume_phase='checking', epoch=0, attempts=4)
-            self.store.event(run['id'], 'business_support', {'message': '保存済みの業務データの復元を管理者が確認します。過去の回答・承認は保持しています。'})
+            self.store.event(run['id'], 'business_support', {'message': '作業用データを開けません。依頼の履歴と復元状況を確認してください。'})
             return
         review = self.tools.flow.review(run['id'])
         phase = 'saving' if review and review['state'] == 'approved' else 'approval' if review and review['state'] == 'awaiting_approval' else 'question' if self.store.pending_question(run['id']) else 'checking'
@@ -597,7 +597,7 @@ class BusinessWorkflow:
                 attempt = state.get('attempts', 0) + 1
                 delay = min(300, 15 * 2 ** min(attempt, 4))
                 retryable = isinstance(exc, (RecoveryPending, httpx.TransportError, TimeoutError, ConnectionError)) or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500
-                await run_blocking(self.store.event, ident, 'business_support', {'class': type(exc).__name__, 'message': str(exc) if isinstance(exc, (ValueError, Conflict)) else '業務結果の照合が必要です。回答・承認・保存済み内容は保持しています。'})
+                await run_blocking(self.store.event, ident, 'business_support', {'class': type(exc).__name__, 'message': str(exc) if isinstance(exc, (ValueError, Conflict)) else '処理結果が未確定です。依頼の履歴と業務データを照合してください。'})
                 await run_blocking(self.checkpoint, ident, phase='support', resume_phase=state.get('resume_phase') if state['phase']=='support' else state['phase'], attempts=attempt, next_attempt=time.time() + delay, retryable=retryable)
                 if isinstance(exc,BusinessInputRequired):
                     await run_blocking(self.checkpoint,ident,attempts=4,next_attempt=0)
