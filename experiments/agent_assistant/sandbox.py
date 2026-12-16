@@ -176,7 +176,7 @@ class Sandbox:
             hospital_source = run.get('task_inputs', {}).get('hospital_source')
             if domain == 'hospital' and hospital_source is not None:
                 from .hospital_source import copy_registered
-                copy_registered(before / domain, baseline, hospital_source)
+                copy_registered(before / domain, baseline, hospital_source, runtime=cfg)
                 continue
             copy_tree(baseline, before / domain)
             # Online SQLite backup includes committed WAL contents, without copying locks.

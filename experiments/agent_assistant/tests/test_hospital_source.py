@@ -85,3 +85,14 @@ def test_registered_source_is_owner_scoped_and_persisted(tmp_path):
     store.hospital_source('one',descriptor)
     assert store.hospital_source('two') is None
     assert Store(tmp_path/'ledger.sqlite3').hospital_source('one')==descriptor
+
+
+def test_schema_compares_foreign_key_definitions_independent_of_order():
+    def rows(first, second):
+        with sqlite3.connect(':memory:') as db:
+            db.execute(f'CREATE TABLE sample (a INTEGER,b INTEGER,\n\t{first}, \n\t{second}\n)')
+            return source.schema_rows(db, 'SELECT type,name,tbl_name,sql FROM sqlite_master')
+    a = 'FOREIGN KEY(a) REFERENCES x(id)'
+    b = 'FOREIGN KEY(b) REFERENCES y(id)'
+    assert rows(a, b) == rows(b, a)
+    assert rows(a, b) != rows(a, b + ' ON DELETE CASCADE')

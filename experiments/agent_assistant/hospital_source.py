@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
+import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 import zipfile
@@ -140,7 +141,7 @@ def inspect(value, root, *, fetch=download):
         'week':item['week']} for item in manifest['pending_sources']], 'captured_at':manifest['authority']['captured_at']}
 
 
-def copy_registered(target, baseline, source, *, fetch=download):
+def copy_registered(target, baseline, source, *, fetch=download, runtime=None):
     target, baseline = Path(target), Path(baseline)
     value = descriptor({key:source[key] for key in ('uri', 'sha256')})
     if target.exists():
@@ -148,11 +149,45 @@ def copy_registered(target, baseline, source, *, fetch=download):
     with TemporaryDirectory(prefix='.hospital-source-', dir=target.parent) as directory:
         root = Path(directory)
         unpack(fetch(value), root, value)
+        if runtime:
+            migrate_copy(root / "database.sqlite3", baseline / "database.sqlite3", runtime)
         with sqlite3.connect(f'file:{root / "database.sqlite3"}?mode=ro', uri=True) as actual, \
                 sqlite3.connect(f'file:{baseline / "database.sqlite3"}?mode=ro', uri=True) as expected:
             if actual.execute('SELECT version_num FROM alembic_version').fetchall() != expected.execute('SELECT version_num FROM alembic_version').fetchall():
                 raise Conflict('実注文コピーと業務APIのDB移行版が一致しません')
             schema = "SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
-            if actual.execute(schema).fetchall() != expected.execute(schema).fetchall():
+            if schema_rows(actual, schema) != schema_rows(expected, schema):
                 raise Conflict('実注文コピーと業務APIのDB構造が一致しません')
         shutil.copytree(root, target)
+
+def migrate_copy(database, baseline, runtime):
+    # Only the verified, unpacked request copy may be migrated.
+    def versions(path):
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+            return db.execute("SELECT version_num FROM alembic_version ORDER BY version_num").fetchall()
+
+    if versions(database) == versions(baseline):
+        return
+    backend = Path(runtime["worktree"]).resolve() / "backend"
+    env = {key: os.environ[key] for key in ("PATH", "LANG") if key in os.environ}
+    env.update(PYTHONDONTWRITEBYTECODE="1", PYTHONPATH=str(backend),
+               ALEMBIC_DB_URI="sqlite:///" + str(database.resolve()))
+    try:
+        subprocess.run([runtime["python"], "-m", "alembic", "-c", str(backend / "alembic.ini"),
+                        "upgrade", "head"], cwd=backend, env=env, check=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Conflict("検証用の注文コピーを現行版に更新できません。管理画面で病院の原本セットを再登録し、対象を再取得してください。") from exc
+
+def schema_rows(db, query):
+    # Alembic reflection can emit independent foreign keys in different orders.
+    rows = []
+    for kind, name, table, ddl in db.execute(query):
+        if kind == "table":
+            lines = ddl.splitlines()
+            keys = [i for i, line in enumerate(lines) if line.startswith("\tFOREIGN KEY(")]
+            clauses = sorted(lines[i].rstrip().removesuffix(",") for i in keys)
+            for i, clause in zip(keys, clauses):
+                lines[i] = clause + (", " if lines[i].rstrip().endswith(",") else "")
+            ddl = "\n".join(lines)
+        rows.append((kind, name, table, ddl))
+    return rows
