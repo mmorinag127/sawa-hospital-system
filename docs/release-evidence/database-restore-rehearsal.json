@@ -2,10 +2,10 @@
   "payload": {
     "instance": "sawahospitalsystem:asia-northeast2:orders-prod",
     "database": "orders",
-    "migration_source_sha256": "f0a12b239e8b6246bc6579fd9c44145e88fc8e4fb9a25d035dbfd1741b9fab61",
-    "dump_sha256": "f010f881f923eddf4368e86edfb53965a4baad021dc30d2b4b6ad4cad05f0e62",
-    "restore_and_start_seconds": 27.913,
-    "migration_seconds": 6.161,
+    "migration_source_sha256": "9cee3a4bf06ce3f68ce41e38e86a6663fb21f8824b0e237b70d05205af9fe625",
+    "dump_sha256": "91c04965bfd16623163be0884084b67e576f860c3f780e9dd6b3c1b3462671a6",
+    "restore_and_start_seconds": 42.18,
+    "migration_seconds": 8.623,
     "formal_head_verified": true,
     "existing_values_preserved": true,
     "restored_sequences_preserved": true,
@@ -17,9 +17,9 @@
     "pre_migration_restore": {
       "verified": true
     },
-    "recovery_rehearsal_seconds": 60.861,
+    "recovery_rehearsal_seconds": 85.867,
     "cloud_sql_restore_verified": false,
     "old_runtime_verified": false
   },
-  "signature": "MEUCIQDkImOZYUDK2KNc4ykfcKDMM3n+DUIzq082WUwfOza+2gIgRSoqzGe105mGJla0Tg2Gg1jbxLR6T8kfet41pjWvwak="
+  "signature": "MEQCICaHHLlAz6VcuJwde4zQtFRKpwb3JBrx1LnFSvbUR25oAiBPkFlM5y8SzAWsAWjUPf8mSFUE/Vc1R0hv8/Ip6xngDg=="
 }
