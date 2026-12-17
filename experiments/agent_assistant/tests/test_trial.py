@@ -127,7 +127,8 @@ def test_restore_is_per_request_and_preserves_original_and_audit(tmp_path, domai
     assert store.get(run["id"])["status"] == "running"  # Restoration never rewrites history implicitly.
 
 
-def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp_path):
+@pytest.mark.parametrize("task", ["hospital_outputs", "hospital_review_faxes"])
+def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp_path, task, monkeypatch):
     store, sandbox, _, initial = prepared(tmp_path)
     store.update(initial['id'],status='completed',reserved=0)
     calls = []
@@ -139,11 +140,18 @@ def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp
             db.execute('INSERT INTO quantities VALUES(20)')
     sandbox.durable_store = SimpleNamespace(materialize_copy=materialize,persist_files=lambda ident:None)
     sandbox.configs['hospital']['initialize_pending_sources'] = True
+    def migrate(database, baseline, runtime):
+        assert baseline == Path(runtime["baseline"]) / "database.sqlite3"
+        assert database == sandbox.path(run["id"]) / "before/hospital/database.sqlite3"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE migrated(id INTEGER)")
+    monkeypatch.setattr("experiments.agent_assistant.hospital_source.migrate_copy", migrate)
     source = {'owner':'user','run_id':'a'*32}
     run, _ = store.create('user','source-copy-request','copy',['hospital'],100,
-                          task_id='hospital_outputs',task_inputs={'source_copy':source})
+                          task_id=task,task_inputs={'source_copy':source})
     sandbox.prepare(run)
     with sqlite3.connect(sandbox.path(run['id'])/'data/hospital/database.sqlite3') as db:
+        assert db.execute("SELECT count(*) FROM migrated").fetchone() == (0,)
         assert db.execute('SELECT value FROM quantities').fetchone()[0] == 20
     assert calls == [source]
     with sqlite3.connect(Path(sandbox.configs['hospital']['baseline'])/'database.sqlite3') as db:

@@ -166,6 +166,9 @@ class Sandbox:
                 self.durable_store.materialize_copy(source_copy,before/domain)
                 if not (before/domain/'database.sqlite3').is_file():
                     raise Conflict('引継ぎ元の保存済みDBがありません')
+                from .hospital_source import migrate_copy
+                migrate_copy(before / domain / "database.sqlite3",
+                             Path(cfg["baseline"]) / "database.sqlite3", cfg)
                 continue
             baseline = Path(cfg["baseline"]).resolve()
             marker = baseline / "trial-manifest.json"
