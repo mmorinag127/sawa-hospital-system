@@ -174,7 +174,16 @@ def test_valid_owned_cache_write_drops_injected_archive_and_retains_operator_nin
     assert saved["hakodate_ocr_evidence_records"] == records
     assert payload == original
     after = _snapshot(get_engine())
-    assert all(after[table] == before[table] for table in before if table != "order_ocr_cache")
+    # Migration 0041 rotates only the version of the cache row just saved.
+    versions = "projection_input_versions"
+    key = ("order_ocr_cache", case.id)
+    old, = set(before[versions]) - set(after[versions])
+    new, = set(after[versions]) - set(before[versions])
+    assert old[:2] == new[:2] == key
+    assert old[2] != new[2] and len(new[2]) == 32
+    assert {table for table in before if after[table] != before[table]} == {
+        "order_ocr_cache", versions,
+    }
     visible, error = order_service.get_ocr_sheet(case.id)
     assert error is None
     for key in ("fields", "header", "rows", "row_ids"):

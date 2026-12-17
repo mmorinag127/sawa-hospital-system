@@ -1,6 +1,7 @@
 import copy
 import ast
 import json
+import subprocess
 from pathlib import Path
 import sys
 from unittest.mock import Mock
@@ -60,11 +61,28 @@ def test_web_candidate_write_protection_is_preserved():
     assert updated['spec']['template']['spec']['containers'][0]['env']==value['spec']['template']['spec']['containers'][0]['env']
 
 
-def test_recovery_recipe_old_business_byte_identity(tmp_path):
+def test_current_runtime_changes_refuse_0039_recovery(tmp_path):
+    destination = tmp_path / "incompatible"
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        recovery.prepare(destination)
+    assert error.value.returncode == 1
+    assert error.value.cmd[:3] == ["git", "diff", "--quiet"]
+    assert not destination.exists()
+
+
+def test_recovery_recipe_old_business_byte_identity(tmp_path, monkeypatch):
+    # Exercise the original 0039 bridge against the compatible production release.
+    source = tmp_path / "source"
+    commit = "63b96f3cd203c7f5a9e49e0d387463947763a5a8"
+    subprocess.run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(ROOT), str(source)], check=True)
+    subprocess.run(["git", "sparse-checkout", "set", "scripts", "backend", "ocr_pipeline"], cwd=source, check=True)
+    subprocess.run(["git", "switch", "--quiet", "--detach", commit], cwd=source, check=True)
+    monkeypatch.setattr(recovery, "ROOT", source)
     result=recovery.prepare(tmp_path/'recovery')
     assert (result.parent/'recovery-source.json').is_file()
+    assert json.loads((result.parent/'recovery-source.json').read_text())["bridge_source_sha"] == commit
     generated=(result/'src/maintenance/formal_migration_schema.py').read_text()
-    original=(ROOT/'backend/src/maintenance/formal_migration_schema.py').read_text()
+    original=(source/'backend/src/maintenance/formal_migration_schema.py').read_text()
     assert generated == original.replace('head = formal_head_revision()', 'head = recovery_head_revision(connection)') + '\nfrom src.maintenance.online_recovery_schema import recovery_head_revision\n'
     ast.parse(generated, feature_version=(3,11))
 
