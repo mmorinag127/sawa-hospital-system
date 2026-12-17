@@ -17,6 +17,27 @@ spec=importlib.util.spec_from_file_location('sidecar',ROOT/'scripts/configure_ag
 sidecar=importlib.util.module_from_spec(spec);spec.loader.exec_module(sidecar)
 
 
+@pytest.mark.parametrize("environment,limit", [("prod",300),("stg",0)])
+def test_direct_environment_isolation(monkeypatch,tmp_path,environment,limit):
+    import runpy
+    from experiments.agent_assistant import ledger_namespace, runtime
+    monkeypatch.setenv("SAWA_AGENT_ENVIRONMENT",environment)
+    monkeypatch.setenv("SAWA_ASSISTANT_MODE","direct")
+    monkeypatch.setenv("SAWA_ASSISTANT_LEDGER","cloud-sql-direct")
+    ns=runpy.run_path(ledger_namespace.__file__)
+    assert ns["INITIAL_MONTHLY_CENTS"]==limit and ns["SCHEMA"]=="sawa_agent_direct"
+    monkeypatch.setattr(ledger_namespace,"DIRECT_CLOUD",True)
+    monkeypatch.setenv("SAWA_TRIAL_WEB_TOKEN","x"*40)
+    monkeypatch.setenv("SAWA_TRIAL_OPERATOR_ACCOUNT","test@example.com")
+    for key,service in [('HOSPITAL','worker'),('SHIFT','shift-api'),('SCHOOL_LUNCH','price-api')]:
+        monkeypatch.setenv(f'SAWA_ASSISTANT_{key}_URL',f'https://{service}-{environment}-avlnzjjrca-dt.a.run.app')
+    monkeypatch.setenv("PORTAL_AUTH_ME_URL",f'https://worker-{environment}-avlnzjjrca-dt.a.run.app/portal/auth/me')
+    assert runtime.configuration(tmp_path)["durability"]=="cloud-sql-direct"
+    monkeypatch.setenv("SAWA_ASSISTANT_SHIFT_URL","https://wrong.invalid")
+    with pytest.raises(RuntimeError,match="接続先"):
+        runtime.configuration(tmp_path)
+
+
 def test_lookup_does_not_copy_models_or_persist_orphan_before_images(tmp_path):
     async def scenario():
         from experiments.agent_assistant.tests.test_trial import prepared

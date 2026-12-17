@@ -572,7 +572,8 @@ class _ConnectionLease:
 def cloud_store(root, *, direct=False):
     import os
     from .ledger_namespace import DIRECT_CLOUD
-    if direct != DIRECT_CLOUD or (direct and os.environ.get('DB_HOST') != '/cloudsql/sawahospitalsystem:asia-northeast2:orders-stg'):
+    environment = os.environ.get('SAWA_AGENT_ENVIRONMENT')
+    if direct != DIRECT_CLOUD or (direct and os.environ.get('DB_HOST') != f'/cloudsql/sawahospitalsystem:asia-northeast2:orders-{environment}'):
         raise RuntimeError('実行モードと履歴の保存先が一致しません')
     required = ('DB_HOST','DB_NAME','DB_USER','DB_PASSWORD')
     if any(not os.environ.get(name) for name in required):
