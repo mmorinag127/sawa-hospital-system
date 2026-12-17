@@ -166,6 +166,16 @@ class Sandbox:
                 self.durable_store.materialize_copy(source_copy,before/domain)
                 if not (before/domain/'database.sqlite3').is_file():
                     raise Conflict('引継ぎ元の保存済みDBがありません')
+                # Delivery receipts bind the original request root. Never replay
+                # them or carry its transport identity into a new request.
+                deliveries = before / domain / "local-deliveries"
+                if deliveries.exists():
+                    for receipt in deliveries.iterdir():
+                        if receipt.name.startswith("."):
+                            continue
+                        if json.loads(receipt.read_text()).get("state") != "returned":
+                            raise Conflict("未完了の配送があるため、元の依頼の処理結果を確認してください")
+                    shutil.rmtree(deliveries)
                 from .hospital_source import migrate_copy
                 migrate_copy(before / domain / "database.sqlite3",
                              Path(cfg["baseline"]) / "database.sqlite3", cfg)

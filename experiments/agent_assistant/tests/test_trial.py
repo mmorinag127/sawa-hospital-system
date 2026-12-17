@@ -128,13 +128,18 @@ def test_restore_is_per_request_and_preserves_original_and_audit(tmp_path, domai
 
 
 @pytest.mark.parametrize("task", ["hospital_outputs", "hospital_review_faxes"])
-def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp_path, task, monkeypatch):
+@pytest.mark.parametrize("delivery", ["returned", "accepted"])
+def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp_path, task, delivery, monkeypatch):
     store, sandbox, _, initial = prepared(tmp_path)
     store.update(initial['id'],status='completed',reserved=0)
     calls = []
     def materialize(source, target):
         calls.append(source)
         target.mkdir(parents=True)
+        transport = target / "local-deliveries"
+        transport.mkdir()
+        (transport / ".identity").write_text("old")
+        (transport / "job").write_text(json.dumps({"state": delivery}))
         with sqlite3.connect(target/'database.sqlite3') as db:
             db.execute('CREATE TABLE quantities(value INTEGER)')
             db.execute('INSERT INTO quantities VALUES(20)')
@@ -149,7 +154,12 @@ def test_source_copy_preparation_uses_frozen_copy_without_initializing_again(tmp
     source = {'owner':'user','run_id':'a'*32}
     run, _ = store.create('user','source-copy-request','copy',['hospital'],100,
                           task_id=task,task_inputs={'source_copy':source})
+    if delivery == "accepted":
+        with pytest.raises(Conflict, match="未完了の配送"):
+            sandbox.prepare(run)
+        return
     sandbox.prepare(run)
+    assert not (sandbox.path(run['id'])/'data/hospital/local-deliveries').exists()
     with sqlite3.connect(sandbox.path(run['id'])/'data/hospital/database.sqlite3') as db:
         assert db.execute("SELECT count(*) FROM migrated").fetchone() == (0,)
         assert db.execute('SELECT value FROM quantities').fetchone()[0] == 20
