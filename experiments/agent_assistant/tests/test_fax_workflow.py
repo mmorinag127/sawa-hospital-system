@@ -466,7 +466,8 @@ def test_quantity_projection_change_requires_exact_legacy_and_current_basis(setu
     asyncio.run(scenario())
 
 
-@pytest.mark.parametrize('change', [None, 'pending', 'revision', 'binding', 'native_upgrade'])
+@pytest.mark.parametrize('change', [None, 'pending', 'revision', 'binding', 'native_upgrade',
+                                    'saved', 'wrong_id', 'stale', 'signature', 'not_review_only'])
 def test_saved_fax_reviews_reopen_without_contacting_a_provider(setup, tmp_path, change):
     from experiments.agent_assistant.business_workflow import BusinessWorkflow
     from experiments.agent_assistant.execution_binding import record
@@ -498,6 +499,22 @@ def test_saved_fax_reviews_reopen_without_contacting_a_provider(setup, tmp_path,
         first = (await tools.faxes.submit(run, 'A', '保存済み案'))['review']
         second = (await tools.faxes.submit(run, 'B', '承認済み案'))['review']
         await tools.faxes.decide(run, 'B', second['id'], True, '元の承認')
+        saved_all = change in ('saved', 'wrong_id', 'stale', 'signature', 'not_review_only')
+        if saved_all:
+            business.checkpoint(ident, fax_review_only=change != 'not_review_only')
+            await tools.faxes.decide(run, 'A', first['id'], True, '元の承認')
+            native.wfs['OA']['revision'] += 3
+            item = tools.faxes.item(ident, 'A')
+            basis = await tools.faxes.capture(run, item, references_only=True)
+            decision = dict(item['decision'], approved_revision=basis['revision'],
+                            native_signature=basis['signature'])
+            if change == 'wrong_id':
+                decision['review_id'] = second['id']
+            if change == 'stale':
+                native.wfs['OA']['revision'] += 1
+            if change == 'signature':
+                decision['native_signature'] = 'changed'
+            tools.faxes.set(ident, 'A', decision=decision)
         previous = tools.faxes.items(ident)
         store.update(ident, status='reconciliation_required')
         current = store.get(ident)
@@ -507,7 +524,7 @@ def test_saved_fax_reviews_reopen_without_contacting_a_provider(setup, tmp_path,
             native.wfs['OA']['revision'] += 1
         if change == 'native_upgrade':
             manifest.write_text(json.dumps({'source_revision': 'new', 'files': {}}))
-        if change in ('pending', 'revision', 'binding'):
+        if change in ('pending', 'revision', 'binding', 'wrong_id', 'stale', 'signature', 'not_review_only'):
             with pytest.raises(Conflict):
                 await reopen(business, current, 'different system' if change == 'binding' else 'system')
             assert store.get(ident)['status'] == 'reconciliation_required'
@@ -519,9 +536,10 @@ def test_saved_fax_reviews_reopen_without_contacting_a_provider(setup, tmp_path,
             assert opened['spent'] == current['spent'] and opened['reserved'] == current['reserved']
             assert bool(store.events(ident, kinds=('native_runtime_upgrade',))) == (change == 'native_upgrade')
             assert store.latest_event(ident, 'fax_review_reopened')['payload']['provider_called'] is False
-            assert not await business.advance(ident)
-            with pytest.raises(Conflict, match='追加AIなし'):
-                await tools.faxes.decide(opened, 'A', first['id'], False, 'モデルへ依頼')
+            if not saved_all:
+                assert not await business.advance(ident)
+                with pytest.raises(Conflict, match='追加AIなし'):
+                    await tools.faxes.decide(opened, 'A', first['id'], False, 'モデルへ依頼')
         assert tools.faxes.items(ident) == previous
         assert not native.writes
     asyncio.run(scenario())

@@ -736,6 +736,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 raise Conflict('依頼は処理中です。完了後に確認案を開いてください')
             tools.authorizations[ident] = authorization
             await reopen(business, current, SYSTEM)
+        await business.kick_many([ident], authorization)
         return await run_blocking(store.get, ident, owner)
 
     @app.post('/runs/{ident}/trial-menu-amount')

@@ -17,7 +17,9 @@ def _check_saved_reviews(run, db, expected=None):
         if rows != expected:
             raise Conflict("照合中にFAX確認案または回答が変更されました")
         return rows
-    if (not rows or not any(state in ("awaiting_approval", "needs_correction") for _, state, *_ in rows)
+    review_only = run["task_inputs"].get("business_workflow", {}).get("fax_review_only") is True
+    if (not rows or not any(state in ("awaiting_approval", "needs_correction")
+                            or (review_only and state == "approved") for _, state, *_ in rows)
             or any(state not in ("awaiting_approval", "needs_correction", "approved", "completed")
                    or not review for _, state, _, review, _ in rows)):
         raise Conflict("全対象の確認案が保存済みの依頼だけを開けます")
@@ -43,24 +45,42 @@ async def reopen(business, run, system):
     saved = await run_blocking(snapshot)
     await tools.sandbox.start(run)
     await run_blocking(business.require_copy, run)
-    for fax_id, state, serialized, review, _ in saved:
+    for fax_id, state, serialized, review, decision in saved:
+        review = json.loads(review)
+        if state in ("approved", "completed"):
+            decision = json.loads(decision or "null") or {}
+            if (decision.get("approve") is not True or not review.get("id")
+                    or decision.get("review_id") != review["id"]):
+                raise Conflict("確認案と承認記録が一致しません")
         if state == "completed":
             continue
-        source, review = json.loads(serialized), json.loads(review)
+        source = json.loads(serialized)
         evidence_id = review_evidence_id(review)
         order_id = source.get("order_id")
         if any(not isinstance(x, str) or not x.isascii() or not x.isalnum()
                for x in (fax_id, order_id, evidence_id)):
             raise Conflict("確認案の注文・採用OCRを特定できません")
         live = (await tools.faxes.get(run, f"/ingest/uploads/{fax_id}")).json()
-        workflow = (await tools.faxes.get(run, f"/orders/{order_id}/workflow-v2")).json()
+        revision = review.get("revision")
+        if state == "approved":
+            # Successful native writes advance the decision, not the immutable proposal.
+            item = await run_blocking(tools.faxes.item, ident, fax_id)
+            basis = await tools.faxes.capture(run, item, references_only=True)
+            workflow = basis["workflow"]
+            approved = decision.get("approved_revision")
+            if (type(approved) is not int or type(revision) is not int or approved < revision
+                    or not decision.get("native_signature") or basis["signature"] != decision["native_signature"]):
+                raise Conflict("承認後の保存内容を照合できません")
+            revision = approved
+        else:
+            workflow = (await tools.faxes.get(run, f"/orders/{order_id}/workflow-v2")).json()
         if (not source.get("sha256") or source["sha256"] != review["original"].get("sha256")
                 or review.get("order_id") != order_id
                 or any(not source.get(key) or source[key] != live.get(actual) for key, actual in (
                     ("sha256", "content_sha256"), ("order_id", "current_order_id"),
                     ("document_id", "current_document_id"), ("facility_id", "facility_hint"), ("week", "week_hint")))
                 or workflow.get("selected_ocr_result_id") != evidence_id
-                or workflow.get("revision") != review.get("revision")):
+                or workflow.get("revision") != revision):
             raise Conflict("確認案と現在の原本・採用OCR・版が一致しません")
 
     def publish(db):
