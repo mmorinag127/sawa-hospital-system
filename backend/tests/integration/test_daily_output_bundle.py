@@ -252,10 +252,22 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
                 select(table).order_by(*table.primary_key.columns)).mappings()]
                 for table in db.Base.metadata.sorted_tables}
 
+    expected_slots = {f"{kind}/v1/{registered['id']}" for kind in ("delivery", "aggregate")}
+    published = set()
     writes = []
     def observe(_conn, _cursor, statement, _parameters, context, _executemany):
         if (context.isinsert or context.isupdate or context.isdelete
                 or re.match(r"\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|TRUNCATE)\b", statement, re.I)):
+            # Permit only the cache reservation and publication for this order.
+            sql = " ".join(statement.split())
+            if not _executemany and context.compiled_parameters:
+                slot = context.compiled_parameters[0].get("slot")
+                if slot in expected_slots:
+                    if sql == "UPDATE computation_cache SET version=version WHERE slot=?":
+                        return
+                    if sql.startswith("INSERT INTO computation_cache(slot,version,body,checksum) VALUES "):
+                        published.add(slot)
+                        return
             writes.append(statement)
 
     before = snapshot()
@@ -266,6 +278,7 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
             outputs.update(output_builder.build_output_preview(registered["id"], kind))
         assert snapshot() == before
         assert writes == []
+        assert published == expected_slots
     finally:
         event.remove(isolated_formal_schema, "before_cursor_execute", observe)
 
