@@ -1,8 +1,8 @@
 import Link from "next/link";
 import TopNav from "../components/TopNav";
 
-const version = "v2026.05.27-current-stg";
-const updatedAt = "2026-05-27 16:10 JST";
+const version = "v2026.12.17-current-stg";
+const updatedAt = "2026-12-17";
 const groups = [
   {
     "key": "order_processing",
@@ -127,7 +127,16 @@ const groups = [
         "href": "/manuals/current-stg-20260519/shipping_quick_current_stg_20260519_0805.pdf"
       }
     ]
-  }
+  },
+  {
+    "key": "school_lunch",
+    "title": "学校給食",
+    "description": "学校・日付の選択から、担当者の登録、工程表・動線図、納品書の確認、実施価格表の印刷までを説明します。",
+    "manuals": [
+      { "kind": "detail", "label": "詳細版", "href": "/manuals/current-stg-20260519/school_lunch_complete_20261217.pdf" },
+      { "kind": "quick", "label": "簡易版", "href": "/manuals/current-stg-20260519/school_lunch_guide_20261217.pdf" }
+    ]
+  },
 ] as const;
 
 export default function ManualsPage() {
@@ -137,7 +146,7 @@ export default function ManualsPage() {
         <div>
           <p className="eyebrow">Manual Library</p>
           <h1>マニュアル集</h1>
-          <p className="subtle">現行stg liveで撮影した操作マニュアルを、詳細版と簡易版に分けて管理します。</p>
+          <p className="subtle">学校給食と病院給食の操作手順を、詳細版と簡易版から選べます。</p>
         </div>
         <TopNav />
       </section>

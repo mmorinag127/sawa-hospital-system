@@ -7,11 +7,11 @@ import { STG_OUTPUT_SOURCE_ORIGIN as origin } from '../../scripts/output-source-
 import { manualCatalog, manualPath, originalManual, manualReceipt, clickManual } from '../../scripts/manual-library-readonly.mjs';
 const href = manualCatalog().links[0].href;
 
-test('all seven source categories and fifteen linked originals are safe and complete', () => {
+test('all eight source categories and seventeen linked originals are safe and complete', () => {
   const { groups, links } = manualCatalog();
-  assert.equal(groups.length, 7);
-  assert.equal(links.length, 15);
-  assert.equal(links.filter(link => link.href.endsWith('.pdf')).length, 14);
+  assert.equal(groups.length, 8);
+  assert.equal(links.length, 17);
+  assert.equal(links.filter(link => link.href.endsWith('.pdf')).length, 16);
   assert.equal(links.filter(link => link.href.endsWith('.md')).length, 1);
   for (const link of links) {
     const bytes = originalManual(origin, link.href);

@@ -39,12 +39,12 @@ export function manualCatalog(source = readFileSync(new URL('../src/pages/manual
     return result;
   }
   const groups = literal(declarations[0].initializer);
-  assert.equal(groups.length, 7);
+  assert.equal(groups.length, 8);
   const links = groups.flatMap(group => group.manuals.map(manual => ({ ...manual, title: group.title })));
-  assert.equal(links.length, 15);
-  assert.equal(links.filter(link => link.href.endsWith('.pdf')).length, 14);
+  assert.equal(links.length, 17);
+  assert.equal(links.filter(link => link.href.endsWith('.pdf')).length, 16);
   assert.equal(links.filter(link => link.href.endsWith('.md')).length, 1);
-  assert.equal(new Set(links.map(link => link.href)).size, 15);
+  assert.equal(new Set(links.map(link => link.href)).size, 17);
   return { groups, links };
 }
 
@@ -134,8 +134,8 @@ export async function verifyManualLibrary({ page, expect, origin, output, result
   const { groups, links } = manualCatalog();
   mark('manual-heading');
   await expect(page.getByRole('heading', { name: 'マニュアル集', exact: true })).toBeVisible();
-  await expect(page.locator('article.manual-row')).toHaveCount(7);
-  await expect(page.locator('article.manual-row a')).toHaveCount(15);
+  await expect(page.locator('article.manual-row')).toHaveCount(groups.length);
+  await expect(page.locator('article.manual-row a')).toHaveCount(links.length);
   result.manualFiles = [];
   for (const group of groups) await expect(page.getByRole('heading', { name: group.title, exact: true })).toBeVisible();
   for (const manual of links) {
