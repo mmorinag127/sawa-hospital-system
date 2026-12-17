@@ -846,6 +846,30 @@ test('known creation rejection is displayed and does not enter unknown-outcome p
 });
 
 
+test('FAX blank confirmation is an explicit correction, not approval or zero',async()=>{
+ const sheet={header:['日付','食事','献立','変更①'],fields:['date_mmdd','daypart','menu','qty.change_1_x'],rows:[['01/08','昼','白菜','']],
+   quantity_ocr_review:[{row_index:0,col_index:3,raw_text:'-',confirmed_blank:false}]};
+ const fax={fax_id:'fax1',state:'awaiting_approval',snapshot:{name:'FAX',facility:'施設',week:'週'},
+   review:{id:'review',summary:'照合',sheet,original:{id:'artifact',name:'FAX.pdf'}}};
+ const initial={...makeRun('running'),task_id:'hospital_pending_faxes',domains:['hospital'],task_inputs:{},pending_question:null,fax_items:[fax]};
+ const h=await mount({initial,beforePost:async url=>{
+  if(url.endsWith('/decision')){
+   const confirmed={...sheet,quantity_ocr_review:[{...sheet.quantity_ocr_review[0],confirmed_blank:true}]};
+   h.setRun({...initial,fax_items:[{...fax,review:{...fax.review,id:'checked',sheet:confirmed}}]});
+   return {data:{ok:true}};
+  }
+ }});
+ try{
+  assert.ok(h.button('この内容で確定へ進む').disabled);
+  await h.click(h.document.querySelector('[name="blank-0-3"]'));
+  await h.click(h.button('確認案に訂正を反映'));
+  assert.deepEqual(h.calls.filter(c=>c.url.endsWith('/decision')).map(c=>c.body),[
+   {review_id:'review',approve:false,cell_edits:[{date_mmdd:'01/08',daypart:'昼',menu:'白菜',field:'qty.change_1_x',value:'',confirm_blank:'true'}]}]);
+  assert.match(h.document.body.textContent,/空欄確認済み/);
+  assert.equal(h.button('この内容で確定へ進む').disabled,false);
+ }finally{await h.close();}
+});
+
 for(const paused of [false,true])test('operator edits a FAX cell without requesting AI or approving the order; paused='+paused,async()=>{
  const sheet={header:['日付','食事','献立','常食'],fields:['date_mmdd','daypart','menu','qty.regular'],rows:[['01/08','昼','白菜','20']]};
  const fax={fax_id:'fax1',state:paused?'needs_correction':'awaiting_approval',snapshot:{name:'FAX',facility:'施設',week:'週'},

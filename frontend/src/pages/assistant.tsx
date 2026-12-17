@@ -27,7 +27,7 @@ const assistantApi = {
 };
 
 type Task = { requires_agent?:boolean; id: string; domain: string; label: string; description: string; steps: string[]; target_kind?: string; month?: boolean; date?:boolean; default_month?: string };
-type Fax = { fax_id: string; state: string; snapshot: { name: string; facility: string; week: string }; decision?: { message: string }; review?: { id: string; summary: string; selected_ocr_result_id?: string; sheet: { header?: any[]; fields?: any[]; rows?: any[][]; selected_ocr_result_id?: string; base_evidence_run_id?: string }; original: { id: string; name: string }; quantity_review?: {cell_issues:{row_index:number;column_index:number}[]} } };
+type Fax = { fax_id: string; state: string; snapshot: { name: string; facility: string; week: string }; decision?: { message: string }; review?: { id: string; summary: string; selected_ocr_result_id?: string; sheet: { quantity_ocr_review?: {row_index:number;col_index:number;raw_text:string;confirmed_blank?:boolean}[]; header?: any[]; fields?: any[]; rows?: any[][]; selected_ocr_result_id?: string; base_evidence_run_id?: string }; original: { id: string; name: string }; quantity_review?: {cell_issues:{row_index:number;column_index:number}[]} } };
 type Selection = { hospital_source?:HospitalSource; inputs?:Record<string,any>; month_choices?:{month:string;label:string;reason:string}[]; batches?:{label:string;keys:string[];reason:string}[]; absence_days?:{date:string;label:string}[]; selection_id: string; choices: {key:string;label:string;data:Record<string,any>}[]; schools:{id:number;name:string}[]; layouts:{id:number;name:string;version:number}[]; work_days?:{service_date:string;menu_names:string[];menu_count:number;reason:string;missing:string[]}[] };
 type TaskReview = {id:string;state:string;summary:string;evidence:{operation:string;data:any}[];actions:{operation:string;parameters:any}[];decision?:{approve:boolean;message:string}};
 type ChatMessage = {question_map?:QuestionMap;id:string;role:"assistant"|"user";text:string;question_id?:string;options?:string[];process_context?:{answered:number;total:number;kind?:string}};
@@ -464,9 +464,10 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     const {fields = [], rows = []} = fax.review.sheet;
     const edits = rows.flatMap((row, i) => fields.flatMap((field, j) => {
       const value = form.get(`cell-${i}-${j}`);
-      if (typeof value !== "string" || value === String(row[j] ?? "")) return [];
+      const confirm = value === "" && form.has(`blank-${i}-${j}`);
+      if (typeof value !== "string" || (!confirm && value === String(row[j] ?? ""))) return [];
       return [{date_mmdd: row[fields.indexOf("date_mmdd")], daypart: row[fields.indexOf("daypart")],
-        menu: row[fields.indexOf("menu")], field, value}];
+        menu: row[fields.indexOf("menu")], field, value, ...(confirm ? {confirm_blank:"true"} : {})}];
     }));
     if (!edits.length) return;
     const id = selected.id;
@@ -698,6 +699,8 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
             (selected.status==="running" && !budgetPaused || selected.status==="budget_reached" && budgetPaused);
           const editing=editable && !readOnlyFaxes.has(correctionKey);
           const dirty=editing && dirtyFaxes.has(correctionKey);
+          const blankChecks=(fax.review?.sheet.quantity_ocr_review ?? []).filter(item =>
+            !item.confirmed_blank && !String(fax.review?.sheet.rows?.[item.row_index]?.[item.col_index] ?? "").trim());
           const issues=new Set(fax.review?.quantity_review?.cell_issues.map(issue=>`${issue.row_index}-${issue.column_index}`));
           return <article key={correctionKey} className="fax-item">
             <h4>{fax.snapshot.name}</h4>
@@ -728,22 +731,29 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
                 hasEvidence={Boolean(fax.review.selected_ocr_result_id || fax.review.sheet.selected_ocr_result_id || fax.review.sheet.base_evidence_run_id)} />}
               <form id={formId} onSubmit={event=>void editFax(event,fax)} onChange={event=>{
                 const changed=[...event.currentTarget.querySelectorAll<HTMLInputElement>('input[name^="cell-"]')]
-                  .some(input=>input.value!==input.defaultValue);
+                  .some(input=>input.value!==input.defaultValue) ||
+                  Boolean(event.currentTarget.querySelector('input[name^="blank-"]:checked'));
                 setDirtyFaxes(keys=>toggleFaxFlag(keys,correctionKey,changed));
               }}>
                 <h4>読み取った数量</h4>
+                {blankChecks.length>0 && editable && <p>原本と照合し、数量を入力するか「空欄を確認」にチェックして「確認案に訂正を反映」を押してください。</p>}
                 <div className="sheet"><table><thead><tr>{(fax.review.sheet.header || fax.review.sheet.fields || []).map((cell,i)=><th key={i}>{String(cell ?? "")}</th>)}</tr></thead>
                 <tbody>{fax.review.sheet.rows?.map((row,i)=><tr key={i}>{row.map((cell,j)=>{
                   const field=fax.review!.sheet.fields?.[j];
+                  const review=fax.review!.sheet.quantity_ocr_review?.find(item=>item.row_index===i && item.col_index===j);
                   return <td key={j}>{editing && (String(field ?? "").startsWith("qty.") || field==="remarks")
                     ? <input name={`cell-${i}-${j}`} aria-label={`${i+1}行目 ${fax.review!.sheet.header?.[j] ?? field}`} defaultValue={String(cell ?? "")} disabled={busy}/>
-                    : String(cell ?? "")}{issues.has(`${i}-${j}`) && <small> 要確認</small>}</td>;
+                    : String(cell ?? "")}{issues.has(`${i}-${j}`) && <small> 要確認</small>}
+                    {review && !String(cell ?? "").trim() && (review.confirmed_blank ? <small>空欄確認済み</small> :
+                      editing && <label><input type="checkbox" name={`blank-${i}-${j}`}
+                        aria-label={`${i+1}行目 ${fax.review!.sheet.header?.[j] ?? field} 空欄を確認`}
+                        disabled={busy}/>空欄を確認（読取：{review.raw_text}）</label>)}</td>;
                 })}</tr>)}</tbody></table></div>
               </form>
               </div>
               {editable && <button disabled={busy || decisionPending || dirty} onClick={()=>restoreFaxSource(fax)}>確認案を元のシートに戻す</button>}
               {fax.state==="awaiting_approval" && editable && <>
-                <button className="primary" disabled={busy || decisionPending || dirty} onClick={()=>decide(fax,true)}>この内容で確定へ進む</button>
+                <button className="primary" disabled={busy || decisionPending || dirty || blankChecks.length>0} onClick={()=>decide(fax,true)}>この内容で確定へ進む</button>
                 {!budgetPaused && !faxReviewOnly && <section className="correction-panel"><h4>訂正してほしい箇所がある</h4>
                   <label>訂正内容<textarea value={correction} disabled={busy || decisionPending} onChange={e=>setCorrections(c=>({...c,[correctionKey]:e.target.value}))}/></label>
                   <button disabled={busy || decisionPending || dirty || !correction.trim()} onClick={()=>decide(fax,false)}>訂正を依頼する</button>

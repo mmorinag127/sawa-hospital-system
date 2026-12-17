@@ -12,7 +12,13 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
-def validate_review_sheet(canonical, proposed):
+def validate_review_sheet(canonical, proposed, *, operator_flags=False):
+    if operator_flags and isinstance(proposed, dict) and canonical.get("quantity_ocr_review"):
+        canonical = deepcopy(canonical)
+        for source, changed in zip(canonical["quantity_ocr_review"], proposed.get("quantity_ocr_review") or []):
+            flag = changed.get("confirmed_blank")
+            if type(flag) is bool and flag != source.get("confirmed_blank", False):
+                source["confirmed_blank"] = flag
     if not isinstance(proposed, dict) or {k: v for k, v in proposed.items() if k != "rows"} != {k: v for k, v in canonical.items() if k != "rows"}:
         raise Conflict("確認案で施設・期間・列・セル対応などの正本情報を変更できません")
     fields = canonical["fields"]
@@ -27,13 +33,16 @@ def validate_review_sheet(canonical, proposed):
                 raise Conflict("確認案で日付・食事・献立の対応を変更できません")
 
 
-def apply_cell_edits(sheet, edits):
+def apply_cell_edits(sheet, edits, *, operator=False):
     if not isinstance(edits, list) or not edits:
         raise ValueError("訂正セルの一覧が必要です")
     proposed = deepcopy(sheet)
     fields = sheet["fields"]
     seen = set()
     for edit in edits:
+        confirm = operator and isinstance(edit, dict) and edit.get("confirm_blank") == "true"
+        if confirm:
+            edit = {k: v for k, v in edit.items() if k != "confirm_blank"}
         if not isinstance(edit, dict) or set(edit) != {"date_mmdd", "daypart", "menu", "field", "value"}:
             raise ValueError("訂正は日付・食事・献立・列・値を指定してください")
         field = edit["field"]
@@ -46,8 +55,14 @@ def apply_cell_edits(sheet, edits):
         if cell in seen:
             raise ValueError("同じセルの訂正が重複しています")
         seen.add(cell)
+        review = next((entry for entry in proposed.get("quantity_ocr_review", [])
+                       if (entry["row_index"], entry["col_index"]) == cell and entry["field"] == field), None)
+        if confirm and (not review or edit["value"] != "" or not field.startswith("qty.")):
+            raise Conflict("原本確認が必要な空欄だけを指定してください")
+        if review and (confirm or review.get("confirmed_blank")):
+            review["confirmed_blank"] = bool(confirm)
         proposed["rows"][cell[0]][cell[1]] = edit["value"]
-    validate_review_sheet(sheet, proposed)
+    validate_review_sheet(sheet, proposed, operator_flags=True)
     return proposed
 
 
@@ -251,9 +266,9 @@ class FaxWorkflow:
         return result
 
     @staticmethod
-    def with_proposal(basis, proposed):
+    def with_proposal(basis, proposed, *, operator_flags=False):
         # Both digests must describe the same read, including the same OCR and document.
-        validate_review_sheet(basis["sheet"], proposed)
+        validate_review_sheet(basis["sheet"], proposed, operator_flags=operator_flags)
         return {**basis, "sheet": proposed, "signature": digest({**basis["_identity"], "sheet": proposed})}
 
     async def refresh(self, run, *, observed_workflows=None):
@@ -320,11 +335,12 @@ class FaxWorkflow:
                             or native.get("legacy_quantity_signature") != old["native_signature"]):
                         raise Conflict("訂正準備中に正本が変わりました。再確認してください")
                 if not restore_source:
-                    sheet = apply_cell_edits(old["sheet"], cell_edits)
+                    sheet = apply_cell_edits(old["sheet"], cell_edits, operator=operator_review_id is not None)
             else:
                 sheet = apply_cell_edits(native["sheet"], cell_edits)
         basis = native or await self.capture(run, item, references_only=True)
-        captured = basis if sheet is None or restore_source else self.with_proposal(basis, sheet)
+        captured = basis if sheet is None or restore_source else self.with_proposal(
+            basis, sheet, operator_flags=operator_review_id is not None or bool(old and sheet is old["sheet"]))
         quantity_review = await self.quantity_review(run, item, captured)
         # An unchanged repeated request keeps the exact human review identity.
         unchanged = (old and old["signature"] == captured["signature"] and old["revision"] == captured["revision"]
@@ -436,7 +452,11 @@ class FaxWorkflow:
         if item["state"] != "awaiting_approval":
             raise Conflict("この確認には既に回答済みです")
         basis = await self.capture(run, item, references_only=True)
-        current = self.with_proposal(basis, item["review"]["sheet"])
+        current = self.with_proposal(basis, item["review"]["sheet"], operator_flags=True)
+        if approve and any(not entry.get("confirmed_blank") and not str(
+                current["sheet"]["rows"][entry["row_index"]][entry["col_index"]] or "").strip()
+                for entry in current["sheet"].get("quantity_ocr_review", [])):
+            raise Conflict("原本と照合して数量を入力するか空欄を確認し、確認案に訂正を反映してから確定してください")
         latest = await run_blocking(self.store.get, run["id"])
         if latest["generation"] != run["generation"] or latest["status"] != run["status"]:
             raise Conflict("依頼は停止されました")
@@ -498,7 +518,7 @@ class FaxWorkflow:
                 raise Conflict("承認された注文IDが必要です")
             current = basis
             if not wf.get("saved_sheet_id") or name in ("hospital_review_sheet", "hospital_save_sheet"):
-                current = self.with_proposal(basis, item["review"]["sheet"])
+                current = self.with_proposal(basis, item["review"]["sheet"], operator_flags=True)
             if current["signature"] != item["review"]["signature"]:
                 await run_blocking(self.set, run["id"], item["fax_id"], state="ready", review=None, decision=None)
                 raise Conflict("承認後に原本・採用OCR・数量が変わりました。再承認が必要です")
@@ -517,7 +537,7 @@ class FaxWorkflow:
             return
         from .catalog import OPERATIONS
         basis = await self.capture(run, item, references_only=True)
-        current = basis if name in ("hospital_save_sheet", "hospital_bag_order", "hospital_confirm_order") else self.with_proposal(basis, item["review"]["sheet"])
+        current = basis if name in ("hospital_save_sheet", "hospital_bag_order", "hospital_confirm_order") else self.with_proposal(basis, item["review"]["sheet"], operator_flags=True)
         if OPERATIONS[name].versioned:
             owned = receipt.get("workflow", receipt)
             expected = owned.get("revision") if isinstance(owned, dict) else None

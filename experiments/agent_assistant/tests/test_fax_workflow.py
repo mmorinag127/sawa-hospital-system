@@ -307,6 +307,30 @@ def test_sparse_correction_is_grounded_preserved_and_requires_new_approval(setup
     asyncio.run(scenario())
 
 
+def test_blank_confirmation_is_operator_only_and_preserves_evidence(setup):
+    async def scenario():
+        _, native, tools, run = setup
+        native.sources['A']['status'] = 'completed'
+        entry = dict(row_index=0, col_index=3, field='qty.regular_x', raw_text='-', confirmed_blank=False)
+        native.sheets['OA'] = {'fields': ['date_mmdd', 'daypart', 'menu', 'qty.regular_x'],
+                               'rows': [['01/08', '昼', '白菜', '']], 'quantity_ocr_review': [entry]}
+        await tools.faxes.refresh(run)
+        first = (await tools.faxes.submit(run, 'A', '照合'))['review']
+        edit = dict(date_mmdd='01/08', daypart='昼', menu='白菜', field='qty.regular_x', value='', confirm_blank='true')
+        with pytest.raises(Conflict, match='空欄'):
+            await tools.faxes.decide(run, 'A', first['id'], True, '')
+        with pytest.raises(ValueError):
+            await tools.faxes.submit(run, 'A', '自動', cell_edits=[edit])
+        with pytest.raises(Conflict, match='空欄'):
+            await tools.faxes.submit(run, 'A', '不一致', cell_edits=[{**edit,'value':'0'}], operator_review_id=first['id'])
+        updated = (await tools.faxes.submit(run, 'A', '原本確認', cell_edits=[edit], operator_review_id=first['id']))['review']
+        assert updated['sheet']['quantity_ocr_review'] == [{**entry, 'confirmed_blank': True}]
+        assert updated['sheet']['rows'][0][3] == '' and not entry['confirmed_blank']
+        assert updated['id'] != first['id']
+        await tools.faxes.decide(run, 'A', updated['id'], True, '')
+    asyncio.run(scenario())
+
+
 def test_operator_correction_updates_review_only_and_cannot_be_overwritten(setup):
     async def scenario():
         _, native, tools, run = setup
