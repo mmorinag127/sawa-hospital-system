@@ -1746,6 +1746,16 @@ def test_unselected_diagnostic_draft_does_not_override_owned_cells_or_add_stale_
     expected["order_sheet_drafts"] = sorted(
         [*expected["order_sheet_drafts"], tuple(actual)], key=repr,
     )
+    # Migration 0041 creates one transaction-bound version for the inserted draft.
+    versions = Table("projection_input_versions", MetaData(), autoload_with=engine)
+    with engine.connect() as connection:
+        token = connection.execute(select(versions.c.token).where(
+            versions.c.source == "order_sheet_drafts", versions.c.row_id == saved["id"],
+        )).scalar_one()
+    assert len(token) == 32 and all(c in "0123456789abcdef" for c in token)
+    expected["projection_input_versions"] = sorted(
+        [*expected["projection_input_versions"], ("order_sheet_drafts", saved["id"], token)], key=repr,
+    )
     workflow_table = Table("order_workflow_states", MetaData(), autoload_with=engine)
     with engine.connect() as connection:
         refreshed = connection.execute(select(workflow_table).where(workflow_table.c.order_id == case.id)).one()
