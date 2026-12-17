@@ -15,6 +15,7 @@ import weakref
 import zlib
 from contextvars import ContextVar
 
+from .ledger_namespace import SCHEMA
 from .store import Store, Conflict, now
 from . import postgres_ledger
 
@@ -99,15 +100,15 @@ class PostgresStore(Store):
         self.path = self.root / 'ledger.sqlite3'
         with closing(connect()) as pg, pg:
             with pg.cursor() as c:
-                c.execute('CREATE SCHEMA IF NOT EXISTS sawa_agent_trial')
-                c.execute('SET LOCAL search_path TO sawa_agent_trial,pg_catalog')
-                c.execute('''CREATE TABLE IF NOT EXISTS sawa_agent_trial.ledger (
+                c.execute(f'CREATE SCHEMA IF NOT EXISTS {SCHEMA}')
+                c.execute(f'SET LOCAL search_path TO {SCHEMA},pg_catalog')
+                c.execute(f'''CREATE TABLE IF NOT EXISTS {SCHEMA}.ledger (
                     id integer PRIMARY KEY CHECK(id=1), epoch bigint NOT NULL,
                     payload bytea)''')
-                c.execute('''CREATE TABLE IF NOT EXISTS sawa_agent_trial.files (
+                c.execute(f'''CREATE TABLE IF NOT EXISTS {SCHEMA}.files (
                     path text PRIMARY KEY, digest text NOT NULL, payload bytea NOT NULL)''')
-                c.execute('INSERT INTO sawa_agent_trial.ledger(id,epoch,payload) VALUES (1,0,NULL) ON CONFLICT DO NOTHING')
-                c.execute('UPDATE sawa_agent_trial.ledger SET epoch=epoch+1 WHERE id=1 RETURNING epoch,payload IS NULL')
+                c.execute(f'INSERT INTO {SCHEMA}.ledger(id,epoch,payload) VALUES (1,0,NULL) ON CONFLICT DO NOTHING')
+                c.execute(f'UPDATE {SCHEMA}.ledger SET epoch=epoch+1 WHERE id=1 RETURNING epoch,payload IS NULL')
                 self.epoch,self.new_ledger = c.fetchone()
                 self.columns, self.new_ledger = postgres_ledger.initialize(c, decode_ledger=decode_ledger)
         self.working_ready = True
@@ -187,10 +188,10 @@ class PostgresStore(Store):
         with transaction_lock, closing(self.connect()) as pg, pg:
             pg.set_session(readonly=readonly, isolation_level='REPEATABLE READ' if readonly else 'SERIALIZABLE')
             with pg.cursor() as c:
-                c.execute('SET LOCAL search_path TO sawa_agent_trial,pg_catalog')
+                c.execute(f'SET LOCAL search_path TO {SCHEMA},pg_catalog')
                 # Shared epoch locks fence replacement instances without making
                 # unrelated run updates queue behind an exclusive ledger lock.
-                c.execute('SELECT epoch,storage_format FROM sawa_agent_trial.ledger WHERE id=1'
+                c.execute(f'SELECT epoch,storage_format FROM {SCHEMA}.ledger WHERE id=1'
                           + ('' if readonly else ' FOR SHARE'))
                 epoch, storage = c.fetchone()
                 if epoch != self.epoch or storage != postgres_ledger.FORMAT:
@@ -216,7 +217,7 @@ class PostgresStore(Store):
                         known_files = {}
                         for folder in ('before', 'sources', 'question-drawings', 'artifacts'):
                             prefix = 'runs/' + ident + '/' + folder + '/'
-                            c.execute('SELECT path,digest FROM sawa_agent_trial.files '
+                            c.execute(f'SELECT path,digest FROM {SCHEMA}.files '
                                       'WHERE path COLLATE "C">=%s AND path COLLATE "C"<%s',
                                       (prefix, prefix[:-1] + '0'))
                             known_files.update(c.fetchall())
@@ -233,7 +234,7 @@ class PostgresStore(Store):
                                          for digest in current_manifest.values()
                                          if isinstance(digest, str)})
                             for offset in range(0, len(keys), 200):
-                                c.execute('SELECT path,digest FROM sawa_agent_trial.files WHERE path=ANY(%s)',
+                                c.execute(f'SELECT path,digest FROM {SCHEMA}.files WHERE path=ANY(%s)',
                                           (keys[offset:offset + 200],))
                                 known_files.update(c.fetchall())
                         if self.working_ready and ident in self._hydrated and ident not in self._preparing:
@@ -263,7 +264,7 @@ class PostgresStore(Store):
     def _file(self, cursor, path, expected=None, *, known=None):
         path, relative = self._relative(path)
         if known is None:
-            cursor.execute('SELECT digest FROM sawa_agent_trial.files WHERE path=%s', (relative,))
+            cursor.execute(f'SELECT digest FROM {SCHEMA}.files WHERE path=%s', (relative,))
             old = cursor.fetchone()
         else:
             old = (known[relative],) if relative in known else None
@@ -279,9 +280,9 @@ class PostgresStore(Store):
             if old[0] != digest:
                 raise Conflict('保存済み原本・帳票の上書きは禁止されています')
             return
-        cursor.execute('INSERT INTO sawa_agent_trial.files VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
+        cursor.execute(f'INSERT INTO {SCHEMA}.files VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
                        (relative,digest,encode_blob(content)))
-        cursor.execute('SELECT digest FROM sawa_agent_trial.files WHERE path=%s', (relative,))
+        cursor.execute(f'SELECT digest FROM {SCHEMA}.files WHERE path=%s', (relative,))
         saved = cursor.fetchone()
         if saved is None or saved[0] != digest:
             raise Conflict('保存済み原本・帳票の上書きは禁止されています')
@@ -296,7 +297,7 @@ class PostgresStore(Store):
         lock = self._write_lock if expected_generation is None else nullcontext()
         with lock, closing(self.connect()) as pg, pg:
             with pg.cursor() as c:
-                c.execute('SELECT epoch FROM sawa_agent_trial.ledger WHERE id=1 FOR SHARE')
+                c.execute(f'SELECT epoch FROM {SCHEMA}.ledger WHERE id=1 FOR SHARE')
                 if c.fetchone()[0] != self.epoch:
                     raise Conflict('実行環境が交代したため保存を停止しました')
                 paths = []
@@ -308,20 +309,20 @@ class PostgresStore(Store):
                 relatives = [self._relative(path)[1] for path in paths]
                 known_files = {}
                 for offset in range(0, len(relatives), 500):
-                    c.execute('SELECT path,digest FROM sawa_agent_trial.files WHERE path=ANY(%s)',
+                    c.execute(f'SELECT path,digest FROM {SCHEMA}.files WHERE path=ANY(%s)',
                               (relatives[offset:offset + 500],))
                     known_files.update(c.fetchall())
                 for path in paths:
                     self._file(c, path, known=known_files)
                 manifest = checkpoint(self.root, ident, c, encode_blob, known=known_files)
                 if expected_generation is not None:
-                    c.execute('SELECT generation,status FROM sawa_agent_trial.runs WHERE id=%s FOR UPDATE', (ident,))
+                    c.execute(f'SELECT generation,status FROM {SCHEMA}.runs WHERE id=%s FOR UPDATE', (ident,))
                     if c.fetchone() != (expected_generation, 'preparing'):
                         raise Conflict('依頼の準備中に状態が変わりました。作業コピーを公開しません')
                     if manifest is None:
                         raise Conflict('学校給食の作業コピーを確認できません')
                 if manifest is not None:
-                    c.execute('INSERT INTO sawa_agent_trial.working_copies(run_id,manifest) VALUES(%s,%s) '
+                    c.execute(f'INSERT INTO {SCHEMA}.working_copies(run_id,manifest) VALUES(%s,%s) '
                               'ON CONFLICT(run_id) DO UPDATE SET manifest=excluded.manifest', (ident, manifest))
         self._preparing.discard(ident)
 
@@ -344,7 +345,7 @@ class PostgresStore(Store):
                 raise Conflict('結果未確定の処理がある依頼はコピーできません')
             manifest = json.loads(row['manifest'])
             digest = manifest.get('hospital/trial-manifest.json')
-            marker = db.execute('SELECT payload FROM sawa_agent_trial.files WHERE path=? AND digest=?',
+            marker = db.execute(f'SELECT payload FROM {SCHEMA}.files WHERE path=? AND digest=?',
                                 ('runs/'+ident+'/checkpoints/'+str(digest),digest)).fetchone() if digest else None
             if marker is None or json.loads(decode_blob(marker['payload'],expected=digest)).get('request_relative_storage') is not True:
                 raise Conflict('過去の依頼はファイル参照を独立コピーできません。新しい依頼で処理してください')
@@ -376,7 +377,7 @@ class PostgresStore(Store):
                 batch = digests[offset:offset+20]
                 keys = ['runs/'+ident+'/checkpoints/'+digest for digest in batch]
                 found = set()
-                for item in db.execute('SELECT path,digest,payload FROM sawa_agent_trial.files WHERE path IN ('
+                for item in db.execute(f'SELECT path,digest,payload FROM {SCHEMA}.files WHERE path IN ('
                                        + ','.join('?' for _ in keys)+')',keys):
                     digest = item['digest']
                     if digest not in batch or item['path']!='runs/'+ident+'/checkpoints/'+digest:
@@ -408,7 +409,7 @@ class PostgresStore(Store):
             if path.is_file():
                 return
             with self.read() as db:
-                row = db.execute('SELECT digest,payload FROM sawa_agent_trial.files WHERE path=?', (relative,)).fetchone()
+                row = db.execute(f'SELECT digest,payload FROM {SCHEMA}.files WHERE path=?', (relative,)).fetchone()
                 if row is None or row['digest'] != expected:
                     raise Conflict('保存済み原本・帳票の参照を照合できません')
                 content = decode_blob(row['payload'], expected=expected)
@@ -438,7 +439,7 @@ class PostgresStore(Store):
             keys = ['runs/' + ident + '/checkpoints/' + digest for digest in set(selected.values())]
             for offset in range(0, len(keys), 200):
                 batch = keys[offset:offset + 200]
-                for item in db.execute('SELECT path,digest,payload FROM sawa_agent_trial.files WHERE path IN ('
+                for item in db.execute(f'SELECT path,digest,payload FROM {SCHEMA}.files WHERE path IN ('
                                        + ','.join('?' for _ in batch) + ')', batch):
                     if item['path'] != 'runs/' + ident + '/checkpoints/' + item['digest']:
                         raise Conflict('保存済み進捗の原本参照が一致しません')
@@ -456,10 +457,10 @@ class PostgresStore(Store):
             with closing(self.connect()) as pg, pg:
                 pg.set_session(isolation_level='REPEATABLE READ')
                 with pg.cursor() as query:
-                    query.execute('SELECT epoch FROM sawa_agent_trial.ledger WHERE id=1 FOR SHARE')
+                    query.execute(f'SELECT epoch FROM {SCHEMA}.ledger WHERE id=1 FOR SHARE')
                     if query.fetchone()[0] != self.epoch:
                         raise Conflict('実行環境が交代したため作業コピーを復元しません')
-                    query.execute('SELECT manifest FROM sawa_agent_trial.working_copies WHERE run_id=%s', (ident,))
+                    query.execute(f'SELECT manifest FROM {SCHEMA}.working_copies WHERE run_id=%s', (ident,))
                     row = query.fetchone()
                     manifest = row[0] if row else None
                 keys = []
@@ -491,13 +492,13 @@ class PostgresStore(Store):
                     parameters.extend((prefix, prefix[:-1] + '0'))
                 with pg.cursor(name='agent_files_' + uuid4().hex) as files:
                     files.itersize = 20
-                    files.execute('SELECT path,digest,payload FROM sawa_agent_trial.files WHERE '
+                    files.execute(f'SELECT path,digest,payload FROM {SCHEMA}.files WHERE '
                                   + ' OR '.join(ranges) + ' ORDER BY path', parameters)
                     receive(files)
                 for offset in range(0, len(keys), 200):
                     with pg.cursor(name='agent_checkpoint_' + uuid4().hex) as files:
                         files.itersize = 20
-                        files.execute('SELECT path,digest,payload FROM sawa_agent_trial.files WHERE path=ANY(%s)',
+                        files.execute(f'SELECT path,digest,payload FROM {SCHEMA}.files WHERE path=ANY(%s)',
                                       (keys[offset:offset + 200],))
                         receive(files)
                 if manifest is not None:
@@ -568,8 +569,11 @@ class _ConnectionLease:
                 self.owner.slots.release()
 
 
-def cloud_store(root):
+def cloud_store(root, *, direct=False):
     import os
+    from .ledger_namespace import DIRECT_CLOUD
+    if direct != DIRECT_CLOUD or (direct and os.environ.get('DB_HOST') != '/cloudsql/sawahospitalsystem:asia-northeast2:orders-stg'):
+        raise RuntimeError('実行モードと履歴の保存先が一致しません')
     required = ('DB_HOST','DB_NAME','DB_USER','DB_PASSWORD')
     if any(not os.environ.get(name) for name in required):
         raise RuntimeError('stg実行履歴のCloud SQL設定が不足しています')

@@ -4,6 +4,7 @@ import json
 import math
 import sqlite3
 
+from .ledger_namespace import SCHEMA
 from .store import Conflict, billing_month
 
 
@@ -48,30 +49,30 @@ def synchronize(cursor, before, after):
     old_rows, new_rows = before[1], after[1]
     removed = [(table, rowid) for table, rowid in old_rows.keys() - new_rows.keys()]
     if removed:
-        execute_values(cursor, '''DELETE FROM sawa_agent_trial.read_rows AS r
+        execute_values(cursor, f'''DELETE FROM {SCHEMA}.read_rows AS r
             USING (VALUES %s) AS obsolete(table_name,row_number)
             WHERE r.table_name=obsolete.table_name AND r.row_number=obsolete.row_number''', removed)
     changed = [(table, rowid, Json(json.loads(value[0])), *value[1:])
                for (table, rowid), value in new_rows.items() if old_rows.get((table, rowid)) != value]
     if changed:
-        execute_values(cursor, '''INSERT INTO sawa_agent_trial.read_rows
+        execute_values(cursor, f'''INSERT INTO {SCHEMA}.read_rows
             (table_name,row_number,payload,owner,run_id,entity_id) VALUES %s
             ON CONFLICT(table_name,row_number) DO UPDATE SET payload=excluded.payload,
             owner=excluded.owner,run_id=excluded.run_id,entity_id=excluded.entity_id''', changed)
 
 
 def initialize(cursor):
-    cursor.execute('ALTER TABLE sawa_agent_trial.ledger ADD COLUMN IF NOT EXISTS read_schema jsonb')
-    cursor.execute('ALTER TABLE sawa_agent_trial.ledger ADD COLUMN IF NOT EXISTS read_digest text')
-    cursor.execute('''CREATE TABLE IF NOT EXISTS sawa_agent_trial.read_rows (
+    cursor.execute(f'ALTER TABLE {SCHEMA}.ledger ADD COLUMN IF NOT EXISTS read_schema jsonb')
+    cursor.execute(f'ALTER TABLE {SCHEMA}.ledger ADD COLUMN IF NOT EXISTS read_digest text')
+    cursor.execute(f'''CREATE TABLE IF NOT EXISTS {SCHEMA}.read_rows (
         table_name text NOT NULL,row_number bigint NOT NULL,payload jsonb NOT NULL,
         owner text,run_id text,entity_id text,PRIMARY KEY(table_name,row_number))''')
-    cursor.execute('''CREATE INDEX IF NOT EXISTS read_rows_owner
-        ON sawa_agent_trial.read_rows(table_name,owner)''')
-    cursor.execute('''CREATE INDEX IF NOT EXISTS read_rows_parent
-        ON sawa_agent_trial.read_rows(table_name,run_id)''')
-    cursor.execute('''CREATE INDEX IF NOT EXISTS read_rows_entity
-        ON sawa_agent_trial.read_rows(table_name,entity_id)''')
+    cursor.execute(f'''CREATE INDEX IF NOT EXISTS read_rows_owner
+        ON {SCHEMA}.read_rows(table_name,owner)''')
+    cursor.execute(f'''CREATE INDEX IF NOT EXISTS read_rows_parent
+        ON {SCHEMA}.read_rows(table_name,run_id)''')
+    cursor.execute(f'''CREATE INDEX IF NOT EXISTS read_rows_entity
+        ON {SCHEMA}.read_rows(table_name,entity_id)''')
 
 
 @contextmanager
@@ -93,7 +94,7 @@ def materialize(cursor, schema, *, view, owner=None, identities=None):
             if page:
                 ordering = ' ORDER BY (payload->>%s) COLLATE "C" DESC,row_number LIMIT 100'
                 parameters = (*parameters, columns.index('created'))
-            cursor.execute('SELECT row_number,payload FROM sawa_agent_trial.read_rows '
+            cursor.execute(f'SELECT row_number,payload FROM {SCHEMA}.read_rows '
                            'WHERE table_name=%s' + condition + ordering, (table, *parameters))
             values = [(rowid, *[decode(value) for value in payload]) for rowid, payload in cursor.fetchall()]
             if values:

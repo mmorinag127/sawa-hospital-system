@@ -25,6 +25,9 @@ def verify_source(root, manifest):
 
 
 def configuration(root):
+    from .ledger_namespace import DIRECT_CLOUD
+    if os.environ.get('SAWA_ASSISTANT_LEDGER') and not DIRECT_CLOUD:
+        raise RuntimeError('直接接続の台帳と実行環境が一致しません')
     root = Path(root)
     required = ('SAWA_TRIAL_WEB_TOKEN','SAWA_TRIAL_OPERATOR_ACCOUNT','PORTAL_AUTH_ME_URL')
     if any(not os.environ.get(key) for key in required):
@@ -34,7 +37,13 @@ def configuration(root):
     if os.environ.get('SAWA_ASSISTANT_MODE') == 'direct':
         endpoints = {key: os.environ['SAWA_ASSISTANT_' + key.upper().replace('-', '_') + '_URL']
                      for key in ('hospital', 'shift', 'school-lunch')}
+        if DIRECT_CLOUD:
+            expected = {domain: f'https://{service}-stg-avlnzjjrca-dt.a.run.app'
+                        for domain, service in [('hospital','worker'), ('shift','shift-api'), ('school-lunch','price-api')]}
+            if endpoints != expected or os.environ.get('PORTAL_AUTH_ME_URL') != expected['hospital'] + '/portal/auth/me':
+                raise RuntimeError('stg通常業務の接続先が一致しません')
         return {'initial_provider': 'gemini', 'run_cap_cents': 300, 'direct_api': endpoints,
+                'durability': 'cloud-sql-direct' if DIRECT_CLOUD else 'local',
                 'portal_auth_url': os.environ['PORTAL_AUTH_ME_URL']}
     bundle = json.loads((root / 'release.json').read_text())
     if set(bundle['domains']) != {'hospital','shift','school-lunch'}:
@@ -75,7 +84,7 @@ def main():
         from .app import create_app
         config = configuration('/opt/sawa-agent')
         root = Path('/var/lib/sawa-agent')
-        if 'direct_api' in config:
+        if 'direct_api' in config and config.get('durability') != 'cloud-sql-direct':
             root = Path(os.environ['SAWA_ASSISTANT_STATE_DIR'])
             if not root.is_absolute() or not root.is_dir():
                 raise RuntimeError('通常業務の履歴を保持する専用の永続ディレクトリが必要です')

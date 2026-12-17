@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from decimal import Decimal
 
+from .ledger_namespace import SCHEMA
 from .store import Store, Conflict
 
 
@@ -129,8 +130,8 @@ def initialize(cursor, *, decode_ledger):
     from psycopg2 import sql
     from psycopg2.extras import execute_values
 
-    cursor.execute('ALTER TABLE sawa_agent_trial.ledger ADD COLUMN IF NOT EXISTS storage_format text')
-    cursor.execute('SELECT storage_format,payload FROM sawa_agent_trial.ledger WHERE id=1 FOR UPDATE')
+    cursor.execute(f'ALTER TABLE {SCHEMA}.ledger ADD COLUMN IF NOT EXISTS storage_format text')
+    cursor.execute(f'SELECT storage_format,payload FROM {SCHEMA}.ledger WHERE id=1 FOR UPDATE')
     storage, payload = cursor.fetchone()
     if storage not in (None, FORMAT):
         raise Conflict('実行履歴の保存形式が未対応です。旧形式へ戻しません')
@@ -145,7 +146,7 @@ def initialize(cursor, *, decode_ledger):
         cursor.execute(sql.SQL('ALTER TABLE {} ADD COLUMN IF NOT EXISTS rowid BIGSERIAL UNIQUE NOT NULL')
                        .format(sql.Identifier(name)))
         cursor.execute('SELECT column_name FROM information_schema.columns '
-                       'WHERE table_schema=%s AND table_name=%s', ('sawa_agent_trial', name))
+                       'WHERE table_schema=%s AND table_name=%s', (SCHEMA, name))
         if {row[0] for row in cursor.fetchall()} != set(columns[name]) | {'rowid'}:
             raise Conflict('実行履歴のschema移行が必要です。旧列・未知列を推測して使いません')
     cursor.execute('CREATE TABLE IF NOT EXISTS working_copies(run_id TEXT PRIMARY KEY,manifest TEXT NOT NULL)')
@@ -203,8 +204,8 @@ def initialize(cursor, *, decode_ledger):
     cursor.execute('CREATE INDEX IF NOT EXISTS ledger_faxes_cursor ON fax_items(run_id,rowid)')
     cursor.execute('CREATE INDEX IF NOT EXISTS ledger_faxes_state ON fax_items(run_id,state)')
     cursor.execute("CREATE INDEX IF NOT EXISTS ledger_faxes_order ON fax_items(run_id,(snapshot::jsonb->>'order_id'),rowid)")
-    cursor.execute('CREATE INDEX IF NOT EXISTS ledger_files_prefix ON sawa_agent_trial.files(path COLLATE "C")')
-    cursor.execute('''CREATE OR REPLACE FUNCTION sawa_agent_trial.track_run_change() RETURNS trigger
+    cursor.execute(f'CREATE INDEX IF NOT EXISTS ledger_files_prefix ON {SCHEMA}.files(path COLLATE "C")')
+    cursor.execute(f'''CREATE OR REPLACE FUNCTION {SCHEMA}.track_run_change() RETURNS trigger
         LANGUAGE plpgsql AS $$ DECLARE changed text; BEGIN
           IF TG_TABLE_NAME='runs' THEN
             changed := CASE WHEN TG_OP='DELETE' THEN OLD.id ELSE NEW.id END;
@@ -219,18 +220,18 @@ def initialize(cursor, *, decode_ledger):
             continue
         cursor.execute(sql.SQL('DROP TRIGGER IF EXISTS ledger_changed ON {}').format(sql.Identifier(table)))
         cursor.execute(sql.SQL('CREATE TRIGGER ledger_changed AFTER INSERT OR UPDATE OR DELETE ON {} '
-                               'FOR EACH ROW EXECUTE FUNCTION sawa_agent_trial.track_run_change()')
+                               f'FOR EACH ROW EXECUTE FUNCTION {SCHEMA}.track_run_change()')
                        .format(sql.Identifier(table)))
     # Old application versions must not overwrite the archived SQLite snapshot.
-    cursor.execute('''CREATE OR REPLACE FUNCTION sawa_agent_trial.protect_legacy_ledger() RETURNS trigger
+    cursor.execute(f'''CREATE OR REPLACE FUNCTION {SCHEMA}.protect_legacy_ledger() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN
           IF OLD.storage_format='postgres-rows-v1' THEN
             RAISE EXCEPTION 'Legacy ledger writes disabled after native migration';
           END IF;
           RETURN NEW;
         END $$''')
-    cursor.execute('DROP TRIGGER IF EXISTS protect_legacy_ledger ON sawa_agent_trial.ledger')
-    cursor.execute('''CREATE TRIGGER protect_legacy_ledger BEFORE UPDATE OF payload ON sawa_agent_trial.ledger
-        FOR EACH ROW EXECUTE FUNCTION sawa_agent_trial.protect_legacy_ledger()''')
-    cursor.execute('UPDATE sawa_agent_trial.ledger SET storage_format=%s WHERE id=1', (FORMAT,))
+    cursor.execute(f'DROP TRIGGER IF EXISTS protect_legacy_ledger ON {SCHEMA}.ledger')
+    cursor.execute(f'''CREATE TRIGGER protect_legacy_ledger BEFORE UPDATE OF payload ON {SCHEMA}.ledger
+        FOR EACH ROW EXECUTE FUNCTION {SCHEMA}.protect_legacy_ledger()''')
+    cursor.execute(f'UPDATE {SCHEMA}.ledger SET storage_format=%s WHERE id=1', (FORMAT,))
     return columns, storage is None and payload is None

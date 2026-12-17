@@ -33,6 +33,22 @@ def database():
         pg.close()
 
 
+def test_direct_ledger_is_separate_and_survives_restart(tmp_path, database, monkeypatch):
+    from experiments.agent_assistant import durable, postgres_ledger, ledger_reads, working_copy
+    trial = PostgresStore(tmp_path / 'trial', database)
+    trial.set_budget(123)
+    for module in (durable, postgres_ledger, ledger_reads, working_copy):
+        monkeypatch.setattr(module, 'SCHEMA', 'sawa_agent_direct')
+    with database() as pg, pg.cursor() as cursor:
+        cursor.execute('DROP SCHEMA IF EXISTS sawa_agent_direct CASCADE')
+    direct = PostgresStore(tmp_path / 'direct', database)
+    assert direct.budget()['monthly_cents'] == 0
+    direct.set_budget(456)
+    assert PostgresStore(tmp_path / 'restart', database).budget()['monthly_cents'] == 456
+    monkeypatch.undo()
+    assert trial.budget()['monthly_cents'] == 123
+
+
 def seed_legacy(database, payload):
     with database() as pg, pg.cursor() as cursor:
         cursor.execute('CREATE SCHEMA sawa_agent_trial')

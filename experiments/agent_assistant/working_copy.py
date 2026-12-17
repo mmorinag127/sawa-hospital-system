@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 from uuid import uuid4
 
+from .ledger_namespace import SCHEMA
 from .store import Conflict
 
 
@@ -40,7 +41,7 @@ def checkpoint(root, ident, cursor, encode_blob, *, known=None):
         digest = hashlib.sha256(content).hexdigest()
         key = f'runs/{ident}/checkpoints/{digest}'
         if known is None or key not in known:
-            cursor.execute('INSERT INTO sawa_agent_trial.files VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
+            cursor.execute(f'INSERT INTO {SCHEMA}.files VALUES (%s,%s,%s) ON CONFLICT DO NOTHING',
                            (key, digest, encode_blob(content)))
             if known is not None:
                 known[key] = digest

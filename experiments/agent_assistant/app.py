@@ -145,10 +145,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         if config.get('durability') == 'cloud-sql':
             raise ValueError('試用台帳は通常業務と共有できません')
         root = Path(root) / 'direct'
-        first_start = not (root / 'ledger.sqlite3').exists()
-        store = Store(root)
-        if first_start:
-            store.provider(config.get('initial_provider', 'gemini'))
+        if config.get('durability') == 'cloud-sql-direct':
+            from .durable import cloud_store
+            store = cloud_store(root, direct=True)
+        else:
+            first_start = not (root / 'ledger.sqlite3').exists()
+            store = Store(root)
+            if first_start:
+                store.provider(config.get('initial_provider', 'gemini'))
         sandbox = DirectAPI(root, config['direct_api'], store)
     elif config.get("durability") == "cloud-sql":
         from .durable import cloud_store
