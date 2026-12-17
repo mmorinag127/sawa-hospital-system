@@ -32,13 +32,15 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
     copy_worker_step = next(step for step in copy_job_workflow["jobs"]["deploy-backend"]["steps"]
                             if step.get("name") == "Deploy worker-stg")
     assert copy_worker_step["run"].count("AUTH_PROVIDER=local,") == 1
+    # b8e4f58c extended the staging refresh job only; retain the exact step comparison.
+    assert copy_worker_step["run"].count("--task-timeout=7200s") == 1
     phase4_worker_step = {
         **copy_worker_step,
         "run": copy_worker_step["run"].replace(
             "AUTH_PROVIDER=local,",
             "AUTH_PROVIDER=portal,PORTAL_AUTH_ME_URL=${PORTAL_AUTH_URL}/portal/auth/me,",
             1,
-        ),
+        ).replace("--task-timeout=7200s", "--task-timeout=14400s", 1),
     }
     current = before_ca_upgrade(workflow())
     assert set(current[True]) == {'workflow_dispatch'}
