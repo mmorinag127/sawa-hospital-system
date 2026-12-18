@@ -775,8 +775,24 @@ def _collect_unresolved_garnish_targets(
 ) -> list[dict]:
     sorted_items = sorted(items, key=lambda row: ((row.facility_override or ""), (row.name or ""), (row.id or "")))
     sorted_entries = sorted(entries, key=_menu_entry_sort_key)
+    dates_by_parent: dict[tuple[str, str, str | None, str | None], list[str]] = {}
+    for entry in sorted_entries:
+        if entry.menu_date:
+            e_daypart = _coerce_master_field_value("daypart", getattr(entry, "daypart", None))
+            e_daypart_val = None if e_daypart is _INVALID_PATCH_VALUE else e_daypart
+            e_diet_val = normalize_diet_type(getattr(entry, "diet_type", None))
+            key = (
+                _normalize_menu_name(entry.name),
+                (entry.facility_override or "").strip(),
+                e_daypart_val,
+                e_diet_val,
+            )
+            date_iso = entry.menu_date.isoformat()
+            dates_list = dates_by_parent.setdefault(key, [])
+            if date_iso not in dates_list:
+                dates_list.append(date_iso)
     candidates: list[tuple[str, object]] = []
-    seen_keys: set[tuple[str, str]] = set()
+    seen_keys: set[tuple[str, str, str, str, str]] = set()
     for source in [*sorted_items, *sorted_entries]:
         _base, garnish = split_garnish_menu_name(getattr(source, "name", None))
         if not garnish or not getattr(source, "id", None):
@@ -785,7 +801,11 @@ def _collect_unresolved_garnish_targets(
         if not norm_garnish:
             continue
         scope_key = (getattr(source, "facility_override", None) or "").strip()
-        dedupe_key = (norm_garnish, scope_key)
+        s_daypart = _coerce_master_field_value("daypart", getattr(source, "daypart", None))
+        s_daypart_val = None if s_daypart is _INVALID_PATCH_VALUE else s_daypart
+        s_diet_val = normalize_diet_type(getattr(source, "diet_type", None))
+        norm_parent = _normalize_menu_name(getattr(source, "name", None))
+        dedupe_key = (norm_garnish, scope_key, s_daypart_val or "", s_diet_val or "", norm_parent)
         if dedupe_key in seen_keys:
             continue
         seen_keys.add(dedupe_key)
@@ -824,6 +844,7 @@ def _collect_unresolved_garnish_targets(
     defaults_by_scope: dict[str, dict[str, dict]] = {}
 
     unresolved: list[dict] = []
+    reported: set[tuple[str, str, str, str, str]] = set()
     for garnish, source in candidates:
         scope_raw = getattr(source, "facility_override", None)
         scope_key = (scope_raw or "").strip()
@@ -852,8 +873,12 @@ def _collect_unresolved_garnish_targets(
             )
         except ValueError:
             resolved = None
-        if resolved is not None:
+        daypart_out = None if daypart is _INVALID_PATCH_VALUE else daypart
+        norm_parent = _normalize_menu_name(getattr(source, "name", None))
+        key = (_normalize_menu_name(garnish), scope_key, daypart_out or "", diet_type or "", norm_parent)
+        if resolved is not None or key in reported:
             continue
+        reported.add(key)
         exact_master = None
         for lookup_name in garnish_master_lookup_names(garnish):
             exact_master = master_by_name.get(_normalize_menu_name(lookup_name))
@@ -863,7 +888,9 @@ def _collect_unresolved_garnish_targets(
             {
                 "item_id": f"{_DERIVED_GARNISH_ITEM_ID_PREFIX}{source.id}",
                 "garnish_name": garnish,
-                "daypart": daypart if daypart is not _INVALID_PATCH_VALUE else None,
+                "parent_menu_name": source.name,
+                "dates": dates_by_parent.get((norm_parent, scope_key, daypart_out, diet_type), []),
+                "daypart": daypart_out,
                 "diet_type": diet_type,
                 "facility_override": scope_raw,
                 "exact_master": exact_master,
@@ -903,7 +930,7 @@ def _build_menu_master_checks(session, items: list[MonthlyMenuItem], entries: li
         exact_master = target["exact_master"]
         seed_patch = {
             "name": exact_master.name if exact_master is not None else garnish_name,
-            "unit_type": (exact_master.unit_type if exact_master is not None and exact_master.unit_type else "g"),
+            "unit_type": (exact_master.unit_type if exact_master is not None and exact_master.unit_type else None),
             "qty_per_serving": exact_master.qty_per_serving if exact_master is not None else None,
             "temp_type": (exact_master.temp_type if exact_master is not None and exact_master.temp_type else _infer_temp_type(garnish_name)),
             "daypart": target["daypart"],
@@ -912,14 +939,22 @@ def _build_menu_master_checks(session, items: list[MonthlyMenuItem], entries: li
             "bag_max_unit": exact_master.bag_max_unit if exact_master is not None else None,
             "condiments": list(exact_master.condiments or []) if exact_master is not None and isinstance(exact_master.condiments, list) else [],
         }
+        garnish_info = {
+            "is_garnish": True,
+            "parent_menu_name": target["parent_menu_name"],
+            "dates": target["dates"],
+            "daypart": target["daypart"],
+            "diet_type": target["diet_type"],
+        }
         if exact_master is not None:
             missing_diffs: list[dict] = []
             if _normalize_menu_unit_type(exact_master.unit_type) not in {"g", "cut", "count"}:
-                missing_diffs.append({"field": "unit_type", "label": "単位", "monthly_value": "g", "master_value": exact_master.unit_type})
+                missing_diffs.append({"field": "unit_type", "label": "単位", "monthly_value": None, "master_value": exact_master.unit_type})
             if not is_resolved_quantity(exact_master.qty_per_serving):
                 missing_diffs.append({"field": "qty_per_serving", "label": "量", "monthly_value": None, "master_value": exact_master.qty_per_serving})
             issues.append(
                 {
+                    **garnish_info,
                     "item_id": target["item_id"],
                     "source_name": garnish_name,
                     "normalized_name": _normalize_menu_name(garnish_name),
@@ -935,6 +970,7 @@ def _build_menu_master_checks(session, items: list[MonthlyMenuItem], entries: li
             candidates = _find_menu_master_candidates(session, garnish_name, masters=masters)
             issues.append(
                 {
+                    **garnish_info,
                     "item_id": target["item_id"],
                     "source_name": garnish_name,
                     "normalized_name": _normalize_menu_name(garnish_name),

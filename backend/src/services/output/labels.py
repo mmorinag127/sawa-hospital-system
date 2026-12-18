@@ -631,6 +631,8 @@ def _line_to_label_bag(order_id: str, facility_code: str | None, line: dict) -> 
         "daypart": line.get("daypart"),
         "menu_name": line.get("menu_name"),
         "menu_category": line.get("menu_category"),
+        **({"parent_menu_category": line.get("parent_menu_category")}
+           if line.get("_derived_accessory_kind") == "separate_sauce" else {}),
         "diet_type": line.get("diet_type"),
         "source_diet_type": line.get("source_diet_type"),
         "area_id": line.get("area_id"),

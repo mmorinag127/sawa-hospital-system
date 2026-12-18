@@ -95,6 +95,8 @@ export type OrderDetail = {
       date?: string | null;
       daypart?: string | null;
       menu_name: string;
+      parent_menu_name?: string | null;
+      is_garnish?: boolean;
       diet_type?: string | null;
       area_id?: string | null;
       unresolved_fields: string[];

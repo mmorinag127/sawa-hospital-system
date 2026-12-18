@@ -210,6 +210,7 @@ def valid_partial_history(state, selection, source):
 
 
 def run_pytest(argv, env):
+    env = {**env, "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
     previous = {kind: signal.getsignal(kind) for kind in (signal.SIGINT, signal.SIGTERM)}
     try:
         for kind in previous:

@@ -292,8 +292,9 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
             return None, materialization_error
         if not materialization_candidate.get("lines"):
             return None, "draft_lines_empty"
-        if candidate_menu_amount_resolution(order, materialization_candidate)["status"] == "unresolved":
-            return None, MENU_AMOUNT_UNRESOLVED
+        resolution = candidate_menu_amount_resolution(order, materialization_candidate)
+        if resolution["status"] == "unresolved":
+            return resolution, MENU_AMOUNT_UNRESOLVED
         bagging_start_input = materialization_candidate.pop("synchronous_write_input")
         try:
             bagging_result = _build_bagging_result_payload(

@@ -100,6 +100,10 @@ type MenuMasterSuggestedPatch = {
 };
 
 type MenuMasterReviewIssue = {
+  is_garnish?: boolean;
+  dates?: string[];
+  daypart?: string | null;
+  parent_menu_name?: string;
   item_id?: string | null;
   issue_key?: string | null;
   resolution_key?: string | null;
@@ -1622,9 +1626,9 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   ];
   const masterCheckColumns: readonly TableColumn<MenuMasterReviewIssue>[] = [
     { id: "name", label: "献立名", render: (issue) => getReviewSourceName(issue) },
-    { id: "kind", label: "種別", render: (issue) => issue.issue_type === "diff" ? "差分あり" : "新規登録候補" },
+    { id: "kind", label: "種別", render: (issue) => issue.is_garnish ? "付け合わせ" : issue.issue_type === "diff" ? "差分あり" : "新規登録候補" },
     { id: "scope", label: "適用先", render: (issue) => getMasterCheckScopeLabel(issue) },
-    { id: "detail", label: "差分", render: (issue) => `${(issue.field_diffs || []).length + (issue.condiment_issues || []).length}件` },
+    { id: "detail", label: "差分", render: (issue) => issue.is_garnish ? "1人前数量・単位を確認" : `${(issue.field_diffs || []).length + (issue.condiment_issues || []).length}件` },
     { id: "edit", label: "", render: (issue) => <Button className="btn compact" type="button" onClick={() => { owner.changed(); setSelectedMasterCheckKey(getReviewIssueKey(issue, masterCheckState.issues.indexOf(issue))); }}>設定</Button> },
   ];
   if (!authenticated) return <main className="page">ログインを確認しています。</main>;
@@ -2076,6 +2080,16 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
           </header>
           {masterCheckNotice && <p className="message">{masterCheckNotice}</p>}
           <p className="subtle">検出件数: {masterCheckState.issues.length}</p>
+          {masterCheckState.issues.some(issue => issue.is_garnish) && (
+            <div className="notice error">
+              付け合わせの一人量を特定できないため、注文の出力確認を作成できません。
+              <ul>{masterCheckState.issues.filter(issue => issue.is_garnish).map(issue => (
+                <li key={issue.item_id}>{[issue.dates?.join("、"), issue.daypart, issue.parent_menu_name].filter(Boolean).join(" / ")}（付け合わせ：{getReviewSourceName(issue)}）</li>
+              ))}</ul>
+              一覧の「設定」で付け合わせの「1人前数量」と「単位」を確認して保存してください。
+              保存後、注文を開き直し「出力確認を作成」を押してください。
+            </div>
+          )}
           {masterCheckState.issues.length === 0 ? (
             <p className="subtle">差分はありません。</p>
           ) : (

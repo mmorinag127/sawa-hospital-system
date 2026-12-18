@@ -1,7 +1,17 @@
+import math
 from typing import Any
 import re
 
 from src.services.template_field_schema_service import derive_row_fields_from_columns
+
+_SEPARATE_SAUCE_FACILITIES = frozenset({"FAC00004", "FAC00014"})
+_SEPARATE_SAUCE_SPECS = {
+    "豆腐ハンバーグ和風あん": ("豆腐ハンバーグ", "count", 2.0, "和風あん", "g", 40.0),
+    "オムレツミートソース": ("オムレツ", "count", 1.0, "ミートソース", "g", 40.0),
+    "オムレツの野菜あん": ("オムレツ", "count", 1.0, "野菜あん", "g", 40.0),
+    "オムレツのカニ玉風": ("オムレツ", "count", 1.0, "カニ玉あん", "g", 40.0),
+    "煮込みハンバーグ": ("ハンバーグ", "count", 1.0, "煮込みソース", "g", 40.0),
+}
 
 
 def _ensure_list(value: Any, path: str, errors: list[str]) -> list:
@@ -494,6 +504,80 @@ def _validate_daily_label_comparable_diet_types(config: dict, path: str, errors:
         errors.append(f"{path}.{exc}")
 
 
+def _validate_bagging_exceptions(
+    config: dict, path: str, errors: list[str], *, facility_id: Any = None
+) -> None:
+    def text(value: Any) -> bool:
+        return isinstance(value, str) and bool(value.strip())
+
+    if "later_broth_menus" in config:
+        names = config["later_broth_menus"]
+        fid = facility_id if facility_id is not None else config.get("facility_id")
+        if (fid not in _SEPARATE_SAUCE_FACILITIES or config.get("facility_id", fid) != fid
+                or not isinstance(names, list) or not all(text(name) for name in names)):
+            errors.append(f"{path}.later_broth_menus requires exact menu names for FAC00004 or FAC00014")
+    path += ".bagging_exceptions"
+    for index, rule in enumerate(_ensure_list(config.get("bagging_exceptions"), path, errors)):
+        prefix = f"{path}[{index}]"
+        if not isinstance(rule, dict):
+            errors.append(f"{prefix} must be an object")
+            continue
+        if rule.get("type") != "separate_sauce_components":
+            continue
+        if facility_id is not None:
+            if facility_id not in _SEPARATE_SAUCE_FACILITIES or (
+                "facility_id" in config
+                and config["facility_id"] != facility_id
+            ):
+                errors.append(
+                    f"{prefix} is only allowed for FAC00004 or FAC00014 without conflicting facility_id"
+                )
+        elif config.get("facility_id") not in _SEPARATE_SAUCE_FACILITIES:
+            errors.append(f"{prefix} is only allowed for FAC00004 or FAC00014")
+        for key in ("menu_pattern", "daypart", "category", "diet_type"):
+            if (key == "menu_pattern" or key in rule) and not text(rule.get(key)):
+                errors.append(f"{prefix}.{key} must be a non-empty string")
+        diets = rule.get("diet_types")
+        if "diet_types" in rule and (not isinstance(diets, list) or not diets or not all(map(text, diets))):
+            errors.append(f"{prefix}.diet_types must be a non-empty list of strings")
+        if rule.get("match_type") != "exact":
+            errors.append(f"{prefix}.match_type must be exact")
+        spec = None
+        if text(rule.get("menu_pattern")):
+            spec = _SEPARATE_SAUCE_SPECS.get(rule["menu_pattern"])
+            if spec is None:
+                errors.append(f"{prefix}.menu_pattern is not an approved separate-sauce menu")
+        expected_parts = (
+            {"main": spec[:3], "sauce": spec[3:]} if spec is not None else {}
+        )
+        for kind in ("main", "sauce"):
+            part = rule.get(kind)
+            if not isinstance(part, dict):
+                errors.append(f"{prefix}.{kind} must be an object")
+                continue
+            for key in ("menu_name", "temp_type", "category"):
+                if (key == "menu_name" or key in part) and not text(part.get(key)):
+                    errors.append(f"{prefix}.{kind}.{key} must be a non-empty string")
+            for key in ("unit_type", "bag_max_unit"):
+                if (key == "unit_type" or key in part) and part.get(key) not in ("g", "cut", "count"):
+                    errors.append(f"{prefix}.{kind}.{key} invalid")
+            for key in ("qty_per_serving", "bag_max_qty"):
+                if key == "bag_max_qty" and key not in part:
+                    continue
+                value = part.get(key)
+                if type(value) not in (int, float) or not 0 < value < math.inf:
+                    errors.append(f"{prefix}.{kind}.{key} must be finite and positive")
+            if kind in expected_parts:
+                exp_name, exp_unit, exp_qty = expected_parts[kind]
+                if text(part.get("menu_name")) and part.get("menu_name") != exp_name:
+                    errors.append(f"{prefix}.{kind}.menu_name must be {exp_name}")
+                if part.get("unit_type") != exp_unit:
+                    errors.append(f"{prefix}.{kind}.unit_type must be {exp_unit}")
+                qty_val = part.get("qty_per_serving")
+                if type(qty_val) not in (int, float) or float(qty_val) != exp_qty:
+                    errors.append(f"{prefix}.{kind}.qty_per_serving must be {exp_qty}")
+
+
 def validate_facility_config(config: Any) -> dict:
     errors: list[str] = []
     warnings: list[str] = []
@@ -537,6 +621,17 @@ def validate_facility_config(config: Any) -> dict:
     _validate_packaging_policy(config_dict.get("packaging_policy_override"), errors)
     _validate_label_profile(config_dict.get("label_profile_override"), errors)
     _validate_invoice_template(config_dict.get("invoice_template"), errors, warnings)
+    _validate_bagging_exceptions(config_dict, "config", errors)
+    for version_index, version in enumerate(
+        config_dict.get("versions", []) if isinstance(config_dict.get("versions"), list) else []
+    ):
+        if isinstance(version, dict) and isinstance(version.get("facility"), dict):
+            _validate_bagging_exceptions(
+                version["facility"],
+                f"config.versions[{version_index}].facility",
+                errors,
+                facility_id=config_dict.get("facility_id"),
+            )
     _validate_bag_types(config_dict.get("bag_types"), errors, warnings)
     return {"errors": errors, "warnings": warnings}
 
@@ -572,6 +667,12 @@ def validate_facility_master(master: Any) -> dict:
             if isinstance(version, dict) and isinstance(version.get("facility"), dict):
                 _validate_daily_label_comparable_diet_types(
                     version["facility"], f"facilities[{idx}].versions[{version_index}].facility", errors,
+                )
+                _validate_bagging_exceptions(
+                    version["facility"],
+                    f"facilities[{idx}].versions[{version_index}].facility",
+                    errors,
+                    facility_id=fac.get("facility_id"),
                 )
         _validate_ocr_provider_config(fac, f"facilities[{idx}]", errors)
         _validate_order_form_source_config(fac, f"facilities[{idx}]", errors)
@@ -642,5 +743,6 @@ def validate_facility_master(master: Any) -> dict:
         _validate_packaging_policy(fac.get("packaging_policy_override"), errors)
         _validate_label_profile(fac.get("label_profile_override"), errors)
         _validate_invoice_template(fac.get("invoice_template"), errors, warnings)
+        _validate_bagging_exceptions(fac, f"facilities[{idx}]", errors)
         _validate_bag_types(fac.get("bag_types"), errors, warnings)
     return {"errors": errors, "warnings": warnings}
