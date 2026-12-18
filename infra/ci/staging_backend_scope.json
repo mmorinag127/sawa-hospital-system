@@ -18,6 +18,16 @@
     ]
   },
   "sources": {
+    "backend/src/data/facility_master.template.json": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/config_validator.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/menu/master_resolution.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/menu/parsing.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/menu/piece_bagging_policy.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/menu/reads.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/orders/daily_outputs.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/output/bagging.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/output/menu_projection.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
+    "backend/src/services/output/weekly_weight.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
     "backend/migrations/0041_projection_input_versions.py": ["*"],
     "backend/migrations/0042_computation_cache.py": ["*"],
     "backend/src/api/outputs.py": ["revision-history-and-output-isolation", "generated-display-storage-and-deferred-workbooks"],
@@ -158,6 +168,17 @@
     "backend/src/services/template_field_schema_service.py": ["ocr-original-targets-artifacts-and-operator-values"]
   },
   "groups": {
+    "menu-amounts-and-facility-bagging": [
+      "backend/tests/integration/test_piece_bagging_policy.py",
+      "backend/tests/unit/test_separate_sauce_components.py",
+      "backend/tests/integration/test_config_validator.py",
+      "backend/tests/integration/test_bagging_delivery_slots.py",
+      "backend/tests/integration/test_daily_output_bundle.py",
+      "backend/tests/unit/test_weekly_weight_period.py",
+      "backend/tests/unit/test_menu_normalization_import.py",
+      "backend/tests/unit/test_monthly_menu_read_batch.py",
+      "backend/tests/unit/test_monthly_menu_master_source.py"
+    ],
     "onnx-recognition-and-deployment": [
       "backend/tests/unit/test_hakodate_empty_sequence_model.py",
       "backend/tests/unit/test_hakodate_text_recognizer_preprocess.py",

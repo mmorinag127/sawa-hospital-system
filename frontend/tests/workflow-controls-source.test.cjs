@@ -16,8 +16,14 @@ test('unmodified mutation and owner declarations remain exact', () => {
   const declarations = require('./helpers/owned-declarations.cjs');
   // The revised save and rejected-output command paths are exercised through the real DOM/browser.
   const names = ['workflowMutationConfig', 'adoptOwnWorkflowCommandResponse',
-    'createActionBoundary', 'finalConfirm', 'runOcr', 'selectOcr', 'deleteOcr',
-    'saveFacilityTemplateColumns', 'runBagging'];
+    'createActionBoundary', 'runOcr', 'selectOcr', 'deleteOcr',
+    'saveFacilityTemplateColumns'];
+  const outputNames = ['runBagging', 'finalConfirm'];
+  const outputBaseline = cp.execFileSync('git', ['show',
+    '42db1beac7b1cce50a4b585f2e7e0f8080f69bdd:frontend/src/features/order-workflow/hooks/useWorkflowOutput.ts'],
+    { cwd: root, encoding: 'utf8' });
+  assert.deepEqual(declarations(require('./helpers/order-workflow-source.cjs')(), outputNames),
+    declarations(outputBaseline, outputNames));
   assert.deepEqual(declarations(require('./helpers/order-workflow-source.cjs')(), names),
     declarations(cp.execFileSync('git', ['show', '9e3b6793:' + filename], {cwd: root, encoding: 'utf8'}), names));
   const lineage = [base, migration, '4c33813', 'ded7f15', 'bdbc6de', '91d293c', '3c5a9ca', 'd26febd', 'd4b7d36', '227cae9', '2a180d57', 'HEAD'];
