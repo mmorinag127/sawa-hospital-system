@@ -100,6 +100,14 @@ def test_missing_accessory_amount_stops_owned_bagging_before_receipt(isolated_fo
         draft = session.get(OrderSheetDraft, saved["saved_sheet"]["saved_sheet_id"])
         candidate = workflow._build_materialization_candidate_for_saved_sheet(session=session, order=order, saved_sheet=draft)
         resolution = workflow.candidate_menu_amount_resolution(order, candidate)
+        mixed = workflow.candidate_menu_amount_resolution(order, {
+            "lines": [*candidate["lines"],
+                      dict(candidate["lines"][0], menu_name="別の主菜 添)未設定ソース"),
+                      dict(candidate["lines"][0], menu_name="最後の副菜")],
+        })
+        assert [row["parent_menu_name"] for row in mixed["affected_lines"] if row.get("is_garnish")] == [
+            "親　添)未設定ソース", "別の主菜 添)未設定ソース",
+        ]
     assert resolution["status"] == "unresolved"
     assert resolution["blocker"] == "menu_amount_unresolved"
     assert [row["menu_name"] for row in resolution["affected_lines"]] == ["未設定ソース"]
