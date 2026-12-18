@@ -253,10 +253,14 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
                 for table in db.Base.metadata.sorted_tables}
 
     writes = []
+    cache_writes = []
     def observe(_conn, _cursor, statement, _parameters, context, _executemany):
         if (context.isinsert or context.isupdate or context.isdelete
                 or re.match(r"\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|TRUNCATE)\b", statement, re.I)):
-            writes.append(statement)
+            if re.match(r"^(UPDATE computation_cache SET version=version WHERE slot=|INSERT INTO computation_cache\(slot,version,body,checksum\))", statement):
+                cache_writes.append(_parameters[0])
+            else:
+                writes.append(statement)
 
     before = snapshot()
     event.listen(isolated_formal_schema, "before_cursor_execute", observe)
@@ -264,6 +268,17 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
         outputs = {}
         for kind in ("labels", "delivery", "aggregate"):
             outputs.update(output_builder.build_output_preview(registered["id"], kind))
+        assert snapshot() == before
+        # The first render locks and publishes only the two derived file slots.
+        assert sorted(cache_writes) == sorted(
+            [f"{kind}/v1/{registered['id']}" for kind in ("delivery", "aggregate")] * 2
+        )
+        cache_writes.clear()
+        for kind in ("delivery", "aggregate"):
+            repeated = output_builder.build_output_preview(registered["id"], kind)
+            for key, path in repeated.items():
+                assert pathlib.Path(path).read_bytes() == pathlib.Path(outputs[key]).read_bytes()
+        assert cache_writes == []
         assert snapshot() == before
         assert writes == []
     finally:
