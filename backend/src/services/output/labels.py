@@ -504,6 +504,8 @@ def _build_label_rows(
     bags: list[dict],
     label_profile: dict,
     facility_name: str | None,
+    *,
+    separate_regular_staff: bool = False,
 ) -> tuple[list[dict], list[str], str]:
     label_fields, label_format = _resolve_label_fields(label_profile)
     if label_format == "legacy":
@@ -514,6 +516,12 @@ def _build_label_rows(
         ]
         return labels, label_fields, label_format
     labels = [_label_payload_jp(bag, label_profile) for bag in bags if not _is_daily_label_excluded_bag(bag)]
+    if separate_regular_staff:
+        # 同じ印字内容の袋をまとめる前に、食種を印字項目に反映する。
+        for label in labels:
+            suffix = {"regular": "常食", "staff": "職員"}.get(label["_sort_diet"])
+            if suffix:
+                label["メニュー"] = _append_daily_label_category_suffix(label["メニュー"], suffix) or suffix
     merged = _merge_label_rows(labels, label_fields)
     return merged, label_fields, label_format
 
@@ -758,6 +766,7 @@ def _create_daily_label_csv_bytes(
         group["bags"],
         group["label_profile"],
         group["facility_config"].get("facility_name"),
+        separate_regular_staff=group.get("facility_code") == "FAC00014",
     )
     if not labels:
         raise ValueError("label rows not found for target date")

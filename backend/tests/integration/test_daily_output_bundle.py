@@ -2755,3 +2755,26 @@ def test_list_orders_by_line_date_returns_latest_upload_first(owned_registration
     rows = order_service.list_orders_by_line_date(target)
 
     assert [row["id"] for row in rows[:2]] == [newer["id"], older["id"]]
+
+
+def test_sakura_csv_separates_staff_before_counting_identical_labels():
+    from io import StringIO
+    from src.services.output.labels import _build_label_rows, _create_daily_label_csv_bytes
+
+    bag = dict(date=TARGET_DATE, daypart="昼", menu_category="主菜", menu_name="焼魚",
+               diet_type="regular", quantity=2, menu_unit_type="g", menu_qty_per_serving=80)
+    bags = [bag, bag.copy(), dict(bag, source_diet_type="staff")]
+    group = dict(bags=bags, label_profile={}, facility_config={})
+
+    def rows(code):
+        data, _ = _create_daily_label_csv_bytes(target_date=TARGET_DATE, group=dict(group, facility_code=code))
+        return list(csv.DictReader(StringIO(data.decode("cp932"))))
+
+    sakura = rows("FAC00014")
+    assert sorted((r["メニュー"], r["発行枚数"]) for r in sakura) == [
+        ("主菜（常食）", "2"), ("主菜（職員）", "1")
+    ]
+    other = rows("FAC00003")
+    assert [(r["メニュー"], r["発行枚数"]) for r in other] == [("主菜", "3")]
+    excel_rows, _, _ = _build_label_rows(bags, {}, "湘南さくら病院")
+    assert [(r["メニュー"], r["発行枚数"]) for r in excel_rows] == [("主菜", 3)]
