@@ -14,9 +14,12 @@ def _create_replay_engine(uri, engine_kwargs):
     options = dict(engine_kwargs)
     if not uri.startswith("sqlite"):
         # Replay targets must not each retain the control database's larger
-        # worker pool. The default covers the two concurrent HTTP requests.
+        # worker pool. Each of two concurrent OCR deliveries holds a delivery
+        # mutex and a slot lock while opening a separate progress transaction.
+        # Only transient connections cover the extra two checkouts per request.
+        worker = os.getenv("K_SERVICE") == "worker-stg" and staging_data.staging_runtime()
         size = int(os.getenv("DB_REPLAY_POOL_SIZE", "2"))
-        overflow = int(os.getenv("DB_REPLAY_MAX_OVERFLOW", "0"))
+        overflow = int(os.getenv("DB_REPLAY_MAX_OVERFLOW", "4" if worker else "0"))
         if size < 1 or overflow < 0:
             raise ValueError("DB_REPLAY_POOL_SIZE must be positive and DB_REPLAY_MAX_OVERFLOW nonnegative")
         options.update(pool_size=size, max_overflow=overflow)

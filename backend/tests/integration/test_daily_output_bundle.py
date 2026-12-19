@@ -402,7 +402,7 @@ def test_build_daily_output_bundle_label_csv_groups_orders_per_facility(tmp_path
     monkeypatch.setattr(
         output_builder,
         "_build_label_rows",
-        lambda bags, label_profile, facility_name: (
+        lambda bags, label_profile, facility_name, *, separate_regular_staff: (
             [{"メニュー": bag.get("menu_name") or ""} for bag in bags],
             ["メニュー"],
             "jp",
@@ -2762,7 +2762,8 @@ def test_sakura_csv_separates_staff_before_counting_identical_labels():
     from src.services.output.labels import _build_label_rows, _create_daily_label_csv_bytes
 
     bag = dict(date=TARGET_DATE, daypart="昼", menu_category="主菜", menu_name="焼魚",
-               diet_type="regular", quantity=2, menu_unit_type="g", menu_qty_per_serving=80)
+               diet_type="regular", quantity=2, menu_unit_type="g", menu_qty_per_serving=80,
+               daily_label_comparable_diet_types=[])
     bags = [bag, bag.copy(), dict(bag, source_diet_type="staff")]
     group = dict(bags=bags, label_profile={}, facility_config={})
 
