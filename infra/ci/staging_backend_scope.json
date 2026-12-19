@@ -87,6 +87,7 @@
     "backend/uv.lock": ["*"],
     "backend/alembic/catalog_contracts.json": ["*"],
     "backend/migrations/0038_scaling_read_indexes.py": ["*"],
+    "backend/src/database/replay.py": ["staging-replay-ocr", "scaling-storage-and-history"],
     "backend/src/db.py": ["*"],
     "backend/src/maintenance/formal_migration_schema.py": ["*"],
     "backend/src/models/__init__.py": ["*"],
@@ -168,6 +169,11 @@
     "backend/src/services/template_field_schema_service.py": ["ocr-original-targets-artifacts-and-operator-values"]
   },
   "groups": {
+    "staging-replay-ocr": [
+      "backend/tests/unit/test_staging_database_sessions.py",
+      "backend/tests/unit/test_staging_dataset_boundary.py",
+      "backend/tests/unit/test_workflow_ocr_delivery_runner_contract.py"
+    ],
     "menu-amounts-and-facility-bagging": [
       "backend/tests/integration/test_piece_bagging_policy.py",
       "backend/tests/unit/test_separate_sauce_components.py",
