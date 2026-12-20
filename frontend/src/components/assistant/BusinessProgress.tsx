@@ -4,6 +4,7 @@ export type BusinessProgress = {
   message:string;
   next_action:string;
   deliverables?:string[];
+  issues?:Array<{kind:"menu"|"garnish"|"quantity"|"validation";target:string;reason:string}>;
 };
 
 export const businessLabels:Record<BusinessProgress["state"],string> = {

@@ -288,7 +288,16 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
       setError(`月次予算の空きが足りないため、依頼を開始していません。依頼上限 ${dollars(budget.requested_cents)}、利用可能 ${dollars(budget.available_cents)}（月次上限 ${dollars(budget.monthly_cents)}、使用済み ${dollars(budget.spent_cents)}、予約中 ${dollars(budget.reserved_cents)}）。`);
       return;
     }
+    if(e.response?.status===403 && /病院注文の利用権限|試用担当者だけ/.test(data?.detail || "")){
+      setError("このアカウントでは依頼を開けません。システム選択で「病院注文」が表示されるか確認し、表示されない場合は管理者に利用権限の確認を依頼してください。");return;
+    }
     const detail = data?.detail;
+    if(detail?.error==="sheet_quantity_review_required" || detail==="sheet_quantity_review_required"){
+      setError("未確定の数量があります。FAXの確認案で原本と照合し、数字を訂正するか、注文がないセルだけ「空欄を確認」を選び、「確認案に訂正を反映」を押してください。");return;
+    }
+    if(e.response?.status===403 && typeof detail==="string" && detail.includes("認証リクエスト")){
+      setError("ログイン状態を確認できません。再ログイン後に作業一覧から元の依頼を開き、処理状況を確認してください。");return;
+    }
     const text = typeof detail === "string" ? detail : Array.isArray(detail) ? detail.map(item=>item.msg || item.message).filter(Boolean).join("。") : detail?.message || e?.message || "処理を進められませんでした。入力内容を確認してください。";
     setError(!adminView && /(?:API|revision|draft_id|If-Match|接続先|token|timeout)/i.test(text)
       ? "処理結果を確認できませんでした。同じ操作を繰り返さず、作業一覧で依頼の状態を確認してください。" : text);
@@ -522,7 +531,9 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
   const attentionReason=attention ? [...(selected?.conversation || [])].reverse().find(message=>message.role==="assistant")?.text : "";
   const latestAgentText=[...(selected?.conversation || [])].reverse().find(message=>message.role==="assistant")?.text;
   const technicalTitle=selected ? selected.status==="completed" ? "作業が完了しました" : selected.status==="rolled_back" ? "開始前の状態に戻しました" : selected.status==="stopped" ? "作業を停止しました" : selected.status==="stopping" ? "作業の停止を確認しています" : awaitingSource ? "原本ファイルを添付してください" : awaitingReview || hasFaxReview ? "内容を確認してください" : needsAnswer ? "この質問にお答えください" : attention ? "処理状況の確認が必要です" : selected.task_review?.state==="approved" ? "承認した内容で作業を進めています" : selected.task_review?.state==="needs_correction" ? "訂正内容を反映しています" : "エージェントが作業を進めています" : choosingTask ? "どの作業を行いますか？" : "こちらの作業はいかがですか？";
-  const nextTitle=!adminView && view ? view.title : technicalTitle;
+  const issues=view?.issues || [];
+  const menuIssue=issues.some(i=>i.kind==="menu" || i.kind==="garnish");
+  const nextTitle=(!adminView || issues.length>0) && view ? view.title : technicalTitle;
   const messages=adminView ? selected?.conversation : selected?.business_messages;
   function selectTask(id:string) {const value=tasks.find(t=>t.id===id)!;setDomain(value.domain);setTaskId(id);setTargetMonth("");setServiceDate("");setSchoolId("");setSourceRunId("");setAbsenceDate("");resetTargets();setChoosingTask(false);setError("");}
   type RemovalTarget = Pick<AssistantRunSummary, "id" | "status" | "instruction">;
@@ -682,7 +693,18 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     </section>}
     {selected && <section className="assistant-panel active-work" aria-label="進行中の作業"><div className="panel-heading history-entry"><div><p className="eyebrow">{selected.domains.map(id=>labels[id]).join(" ／ ")}</p><h2>{selected.instruction}</h2></div><span className={selected.status==="completed" ? "status-tag complete" : terminal ? "status-tag neutral" : "status-tag"}>{adminView ? awaitingReview || hasFaxReview ? "内容の確認待ち" : states[selected.status] || selected.status : businessLabels[view!.state]}</span>{removeButton(selected)}</div>
       {!!selected.task_inputs?.targets?.length && <p className="context-strip">対象：{selected.task_inputs.targets.map(x=>x.label).join(" ／ ")}</p>}
-      <div className={terminal ? "next-action finished" : "next-action"} role="status"><span className="next-action-marker" aria-hidden="true">{selected.status==="completed" ? "✓" : needsAnswer || awaitingReview || awaitingSource || hasFaxReview ? "?" : "…"}</span><div><h3>{nextTitle}</h3><p>{!adminView ? view!.message : selected.status==="completed" ? selected.artifacts?.length ? "保存・出力が終わりました。下の完成ファイルを確認できます。" : "確認が完了しました。内容は下の確認結果と履歴で見ることができます。" : selected.status==="rolled_back" ? "この依頼で行った変更は戻しました。実行履歴は残っています。" : selected.status==="stopped" ? "これ以上の処理は行いません。変更も戻したい場合は「開始前に戻す」を選んでください。" : selected.status==="stopping" ? "追加の業務書込みを停止しました。接続先の停止と利用料金を確認しています。" : awaitingSource ? "選択した学校・対象月の原本を添付してください。" : awaitingReview || hasFaxReview ? "結果を確認し、そのまま進めるか、訂正したい箇所を教えてください。" : needsAnswer ? "回答すると、続きの作業を自動で進めます。" : selected.status==="budget_reached" ? "作業は未完了です。管理画面で利用上限を確認してください。" : ["stop_pending","rollback_stop_pending"].includes(selected.status) ? "業務の書込みは停止済みです。「停止を再確認する」で、接続先の停止を確認できます。" : attention ? "処理は完了していません。下の理由を確認してください。" : "この画面でお待ちください。確認が必要になったら質問が表示されます。"}</p>{adminView && attentionReason && <p className="attention-reason">{attentionReason}</p>}</div></div>
+      <div className={terminal ? "next-action finished" : "next-action"} role="status"><span className="next-action-marker" aria-hidden="true">{selected.status==="completed" ? "✓" : needsAnswer || awaitingReview || awaitingSource || hasFaxReview ? "?" : "…"}</span><div><h3>{nextTitle}</h3><p>{(!adminView || issues.length>0) ? view!.message : selected.status==="completed" ? selected.artifacts?.length ? "保存・出力が終わりました。下の完成ファイルを確認できます。" : "確認が完了しました。内容は下の確認結果と履歴で見ることができます。" : selected.status==="rolled_back" ? "この依頼で行った変更は戻しました。実行履歴は残っています。" : selected.status==="stopped" ? "これ以上の処理は行いません。変更も戻したい場合は「開始前に戻す」を選んでください。" : selected.status==="stopping" ? "追加の業務書込みを停止しました。接続先の停止と利用料金を確認しています。" : awaitingSource ? "選択した学校・対象月の原本を添付してください。" : awaitingReview || hasFaxReview ? "結果を確認し、そのまま進めるか、訂正したい箇所を教えてください。" : needsAnswer ? "回答すると、続きの作業を自動で進めます。" : selected.status==="budget_reached" ? "作業は未完了です。管理画面で利用上限を確認してください。" : ["stop_pending","rollback_stop_pending"].includes(selected.status) ? "業務の書込みは停止済みです。「停止を再確認する」で、接続先の停止を確認できます。" : attention ? "処理は完了していません。下の理由を確認してください。" : "この画面でお待ちください。確認が必要になったら質問が表示されます。"}</p>{adminView && attentionReason && <p className="attention-reason">{attentionReason}</p>}</div></div>
+      {issues.length>0 && <section className="assistant-notice" aria-label="修正が必要な注文">
+        <h3>修正が必要な注文</h3>
+        <ul>{issues.map((issue,index)=><li key={index}>{issue.target} — {issue.reason}</li>)}</ul>
+        {menuIssue && (config?.direct ? <>
+          <p><Link href="/menus">月次メニュー</Link>で対象日の献立を開き、不足項目を修正して保存してください。献立の対応が違う場合は<Link href="/menu-rules">メニュールール</Link>を確認してください。</p>
+          <p>未登録の付け合わせは<Link href="/menu-masters">メニューマスター</Link>の「新規追加」で添え名・1人前数量・単位を登録してください。数量は献立表や担当者に確認してください。</p>
+        </> : config && <p>試用コピーの献立情報が不足しています。通常のメニューは変更せず、品名・1人前数量・単位を献立表や担当者に確認してください。{adminView ? "一人量の不足は下の「試用コピー専用の仮一人量」で登録し、「仮登録して再開」を押してください。" : "この依頼の担当者に、試用コピーの献立設定の確認を依頼してください。"}</p>)}
+        {issues.some(i=>i.kind==="quantity") && <p>FAX原本と対象行の数量を照合してください。編集用シートで数字を訂正し、注文がないと確認できたセルだけ「空欄を確認」を選び、「確認案に訂正を反映」を押してください。訂正できない場合は管理者に確認案の再表示を依頼してください。</p>}
+        {issues.some(i=>i.kind==="validation") && <p>対象注文の原本と保存内容を照合し、エラーが出た工程を管理者に伝えてください。</p>}
+        {(!menuIssue || config?.direct || !adminView || issues.some(i=>i.kind==="quantity" || i.kind==="validation")) && <p>修正後は{adminView ? "「業務結果を再照合する」を押してください。" : "依頼番号と修正内容を管理者に伝え、再開方法を確認してください。"} 依頼番号 {selected.id}</p>}
+      </section>}
       {terminal && renderArtifacts()}
       {adminView && <p>使用額 {dollars(selected.spent)}</p>}
       {needsAnswer && <section className="answer-panel" aria-label="エージェントからの質問"><p className="process-question-progress" hidden={!question?.process_context}>{question?.process_context?.kind?.startsWith("execution.") ? "時刻・担当者・作業区分の確認" : "調理方法・作業場所の確認"}：{question?.process_context?.answered} / {question?.process_context?.total}{question?.process_context?.kind?.startsWith("execution.") ? "項目" : "工程"}</p><h3>{question?.text || latestAgentText || "確認事項への回答をお願いします"}</h3>{question?.question_map ? <DrawingQuestion key={selected.id+question.question_id} runId={selected.id} questionId={question.question_id!} map={question.question_map} busy={busy || replyPending} onAnswer={option=>act(async()=>{await submitReply({message:option,question_id:question.question_id,option});await refreshAfterCommand(selected.id);})}/> : <><div className="answer-options">{question?.options?.map(option=><button disabled={busy || replyPending} key={option} onClick={()=>act(async()=>{await submitReply({message:option,question_id:question.question_id,option});await refreshAfterCommand(selected.id);})}>{option}</button>)}</div>{question?.process_context?.kind!=="grouping" && <form onSubmit={e=>{e.preventDefault();act(async()=>{const accepted=await submitReply({message:reply,question_id:question?.question_id});if(accepted)setReply("");await refreshAfterCommand(selected.id);});}}><label>{question?.options?.length ? "文章でも回答できます" : "回答"}<textarea value={reply} disabled={busy || replyPending} onChange={e=>setReply(e.target.value)} placeholder="ここに回答を入力してください" required/></label><button className="primary" disabled={busy || replyPending || !reply.trim()}>回答して続ける</button></form>}</>}</section>}

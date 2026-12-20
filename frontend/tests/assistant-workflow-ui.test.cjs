@@ -965,7 +965,9 @@ test('initial transient read failure recovers without any business replay or man
 test('known initial access rejection is shown without retrying authorization failures',async()=>{
  const h=await mount({beforeGet:async url=>{if(url===base+'/config')throw {response:{status:403,data:{detail:'試用担当者だけが利用できます'}}};}});
  try{
-  assert.match(h.document.querySelector('.assistant-error').textContent,/試用担当者だけ/);
+  assert.match(h.document.querySelector('.assistant-error').textContent,/病院注文.*管理者に利用権限/);
+  assert.doesNotMatch(h.document.body.textContent,/作業項目を読み込んでいます/);
+  assert.ok(h.button('作業一覧を再読み込み'));
   assert.doesNotMatch(h.document.body.textContent,/作業一覧を再確認しています/);
   assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{await h.close();}
@@ -1147,5 +1149,20 @@ test('a rejected request does not promise that input was saved',async()=>{
   const notice=h.document.querySelector('.assistant-error').textContent;
   assert.match(notice,/作業一覧で依頼の状態を確認/);
   assert.doesNotMatch(notice,/保存|保持|revision/);
+ }finally{await h.close();}
+});
+
+for (const direct of [false,true]) test('FAX corrections point to the right data source direct='+direct,async()=>{
+ const initial={...makeRun('running'),task_id:'hospital_pending_faxes',pending_question:null,
+  business:{state:'checking',title:'注文の確定前に修正が必要です',message:'不足項目を確認してください。',next_action:'none',
+   issues:[{kind:'garnish',target:'11/29 夕 小松菜',reason:'1人前数量・単位'},{kind:'quantity',target:'1行目 変更①',reason:'数量が未確定です'}]}};
+ const h=await mount({initial,beforeGet:async url=>url===base+'/config'?{data:{...config,direct}}:undefined});
+ try{
+  const panel=h.document.querySelector('[aria-label="修正が必要な注文"]');
+  assert.match(panel.textContent,/11\/29 夕 小松菜.*1人前数量・単位/);
+  assert.match(panel.textContent,/1行目 変更①.*空欄を確認/);
+  assert.match(panel.textContent,direct?/月次メニュー.*メニューマスター.*新規追加/:/通常のメニューは変更せず/);
+  if(!direct)assert.equal(panel.querySelectorAll('a').length,0);
+  assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{await h.close();}
 });

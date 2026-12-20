@@ -725,6 +725,25 @@ class BusinessWorkflow:
                 self.store.last_operator_input(run['id']))
             if receipt:
                 message = f'{receipt}を保存しました。' + message
+        issues = []
+        if (detail and phase == 'support' and status == 'checking'
+                and run['task_id'] in ('hospital_pending_faxes', 'hospital_review_faxes')):
+            support = self.store.latest_event(run['id'], 'business_support')
+            failure = support['payload'] if support else {}
+            if failure.get('class') == 'BusinessInputRequired':
+                blocked = self.store.latest_event(run['id'], 'fax_completion_blocked')
+                if blocked and blocked['id'] < support['id']:
+                    from .fax_guidance import fax_guidance
+                    issues = fax_guidance(blocked['payload']['items'])
+                    if issues:
+                        title = '注文の確定前に修正が必要です'
+                        message = '下の対象と不足項目を確認してください。同じ依頼を新規に送る必要はありません。'
+            elif '対象業務を操作できるSAWAアカウントではありません' in failure.get('message', ''):
+                title = '病院注文の利用権限を確認できません'
+                message = '依頼を作成したアカウントでログインし直してください。病院注文が表示されない場合は管理者に利用権限の確認を依頼してください。'
+            elif '承認後にFAXの正本または版が変わりました' in failure.get('message', ''):
+                title = '承認後に注文が更新されています'
+                message = '最新の注文とFAX原本を照合してください。古い確認案は再送せず、管理者にこの依頼の再照合を依頼してください。'
         guidance = REVIEW_ONLY.get(run['task_id'])
         if guidance:
             if status == 'review':
@@ -733,4 +752,4 @@ class BusinessWorkflow:
                 title = guidance[1]
             elif status == 'completed':
                 message = guidance[2]
-        return {'state': status, 'title': title, 'message': message, 'next_action': action, 'deliverables': list(CONTRACTS[run['task_id']].deliverables)}
+        return {**({'issues': issues} if issues else {}), 'state': status, 'title': title, 'message': message, 'next_action': action, 'deliverables': list(CONTRACTS[run['task_id']].deliverables)}

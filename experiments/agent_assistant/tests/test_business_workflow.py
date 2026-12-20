@@ -920,3 +920,28 @@ def test_reply_after_missing_input_detection_wins_over_support(tmp_path):
         assert engine.state(ident)['phase'] == 'shift_adjustment'
         assert not store.events(ident, kinds=('business_support',))
     asyncio.run(scenario())
+
+
+def test_fax_support_shows_only_current_operator_details(tmp_path):
+    store, native, tools, run = shift(tmp_path)
+    engine, run = attach(store, native, tools, run)
+    run.update(task_id='hospital_pending_faxes', domains=['hospital'])
+    run['task_inputs']['business_workflow'].update(phase='support', attempts=4, retryable=False)
+    line = dict(date='2026-11-29', daypart='夕', menu_name='小松菜', is_garnish=True,
+                unresolved_fields=['qty_per_serving', 'unit_type'])
+    store.event(run['id'], 'fax_completion_blocked', {'items': [
+        {'order_id':'A', 'menu_amount_resolution':{'affected_lines':[line, line]}},
+        {'order_id':'B', 'quantity_review':{'cell_issues':[{'row_index':0,'label':'変更①'}]}},
+        {'order_id':'C', 'operation':'hospital_bag_order','validation':{'detail':'internal failure'}}]})
+    store.event(run['id'], 'business_support', {'class':'BusinessInputRequired'})
+    result = engine.projection(run, detail=True)
+    assert result['issues'] == [
+        {'kind':'garnish','target':'A / 2026-11-29 / 夕 / 小松菜','reason':'1人前数量・単位'},
+        {'kind':'quantity','target':'B / 1行目 / 変更①','reason':'数量が未確定です'},
+        {'kind':'validation','target':'C','reason':'袋詰めで入力内容を確認できませんでした'}]
+    assert 'issues' not in engine.projection(run)
+    store.event(run['id'], 'business_support', {'class':'Conflict','message':'承認後にFAXの正本または版が変わりました'})
+    projected = engine.projection(run, detail=True)
+    assert 'issues' not in projected and '最新の注文' in projected['message']
+    run['status']='completed'
+    assert 'issues' not in engine.projection(run, detail=True)
