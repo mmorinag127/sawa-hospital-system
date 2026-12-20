@@ -30,45 +30,6 @@ from .normalization import (
     _normalize_unit_type,
 )
 
-_SEPARATE_SAUCE_FACILITIES = frozenset({"FAC00004", "FAC00014"})
-_SEPARATE_SAUCE_SPECS = {
-    "豆腐ハンバーグ和風あん": ("豆腐ハンバーグ", "count", 2.0, "和風あん", "g", 40.0),
-    "オムレツミートソース": ("オムレツ", "count", 1.0, "ミートソース", "g", 40.0),
-    "オムレツの野菜あん": ("オムレツ", "count", 1.0, "野菜あん", "g", 40.0),
-    "オムレツのカニ玉風": ("オムレツ", "count", 1.0, "カニ玉あん", "g", 40.0),
-    "煮込みハンバーグ": ("ハンバーグ", "count", 1.0, "煮込みソース", "g", 40.0),
-}
-
-
-def _is_valid_separate_sauce_spec(rule: dict) -> bool:
-    if rule.get("match_type") != "exact":
-        return False
-    spec = _SEPARATE_SAUCE_SPECS.get(rule.get("menu_pattern"))
-    if spec is None:
-        return False
-    main = rule.get("main")
-    sauce = rule.get("sauce")
-    if not isinstance(main, dict) or not isinstance(sauce, dict):
-        return False
-    for part, (exp_name, exp_unit, exp_qty) in ((main, spec[:3]), (sauce, spec[3:])):
-        if part.get("menu_name") != exp_name:
-            return False
-        if part.get("unit_type") != exp_unit:
-            return False
-        qty = part.get("qty_per_serving")
-        if type(qty) not in (int, float) or float(qty) != exp_qty:
-            return False
-    return True
-
-
-def _is_allowed_separate_sauce_rule(rule: dict, facility_config: dict | None) -> bool:
-    if (
-        not isinstance(facility_config, dict)
-        or facility_config.get("facility_id") not in _SEPARATE_SAUCE_FACILITIES
-    ):
-        return False
-    return _is_valid_separate_sauce_spec(rule)
-
 
 def _normalize_daily_label_category_text(category: str) -> str:
     text = str(category or "").strip()
@@ -272,9 +233,8 @@ def _apply_menu_overrides(lines: list[dict], menu_items: list[dict], *, apply_ca
             updated["_monthly_menu_item_override_applied"] = True
         if item.get("bag_max_qty") is not None:
             updated["menu_bag_max_qty"] = item.get("bag_max_qty")
-            updated["menu_bag_max_unit"] = item.get("bag_max_unit") or item.get("unit_type") or updated.get("menu_unit_type")
-        elif item.get("bag_max_unit"):
-            updated["menu_bag_max_unit"] = item["bag_max_unit"]
+        if item.get("bag_max_unit"):
+            updated["menu_bag_max_unit"] = item.get("bag_max_unit")
         if item.get("temp_type"):
             updated["menu_temp_type"] = item.get("temp_type")
         if item.get("condiments") is not None:
@@ -415,10 +375,7 @@ def _monthly_entry_line_diet(line: dict) -> str:
 def _derived_accessory(line: dict) -> bool:
     if not line.get("parent_menu_name") and not line.get("_derived_accessory_kind"):
         return False
-    if (not str(line.get("parent_menu_name") or "").strip()
-            or not str(line.get("menu_name") or "").strip()
-            or (line.get("_derived_accessory_kind") != "separate_sauce"
-                and not _is_daily_label_garnish_category(line.get("menu_category")))):
+    if not str(line.get("parent_menu_name") or "").strip() or not _is_daily_label_garnish_category(line.get("menu_category")) or not str(line.get("menu_name") or "").strip():
         raise ValueError("derived_accessory_identity_unresolved")
     return True
 
@@ -703,7 +660,7 @@ def _apply_label_meal_slot_categories(lines: list[dict]) -> list[dict]:
         if line.get("_exclude_from_outputs"):
             continue
         category = _normalize_delivery_category_label(line.get("menu_category"))
-        if line.get("_derived_accessory_kind") == "separate_sauce" or _is_daily_label_garnish_category(category):
+        if _is_daily_label_garnish_category(category):
             continue
         if line.get("_monthly_entry_override_applied"):
             raw = line.get("_monthly_entry_raw_category")
@@ -770,7 +727,7 @@ def _apply_menu_master_defaults(
                 (item for item in candidates if item.get("qty_per_serving") is not None and item.get("unit_type")),
                 next((item for item in candidates if item), {}),
             )
-        if not payload or line.get("_separate_sauce_source"):
+        if not payload:
             enriched.append(line)
             continue
         updated = dict(line)
@@ -778,13 +735,6 @@ def _apply_menu_master_defaults(
             updated["menu_unit_type"] = payload.get("unit_type")
         if updated.get("menu_qty_per_serving") is None and payload.get("qty_per_serving") is not None:
             updated["menu_qty_per_serving"] = payload.get("qty_per_serving")
-        copy_limit = updated.get("menu_bag_max_qty") is None and payload.get("bag_max_qty") is not None
-        if copy_limit:
-            updated["menu_bag_max_qty"] = payload["bag_max_qty"]
-        if not updated.get("menu_bag_max_unit"):
-            limit_unit = payload.get("bag_max_unit") or (payload.get("unit_type") if copy_limit else None)
-            if limit_unit:
-                updated["menu_bag_max_unit"] = limit_unit
         if not updated.get("menu_temp_type") and payload.get("temp_type"):
             updated["menu_temp_type"] = payload.get("temp_type")
         if payload.get("condiments") is not None:
@@ -907,88 +857,7 @@ def _apply_bag_size_defaults(lines: list[dict], bag_types: list[dict]) -> list[d
 
 
 
-def _limit_later_broth_bags(lines: list[dict], config: dict, facility_id: str) -> None:
-    names = config.get("later_broth_menus") if isinstance(config, dict) else None
-    if (not names or not isinstance(names, list) or facility_id not in _SEPARATE_SAUCE_FACILITIES
-            or config.get("facility_id", facility_id) != facility_id
-            or not all(isinstance(name, str) and name.strip() for name in names)):
-        return
-    targets = {name.strip() for name in names}
-    for line in lines:
-        if (str(line.get("menu_name") or "").strip() not in targets
-                or any(line.get(key) not in (None, facility_id) for key in ("facility_id", "facility"))
-                or line.get("bag_type") == "condiment" or _derived_accessory(line)
-                or line.get("_separate_sauce_source")
-                or _normalize_unit_type(line.get("menu_unit_type")) != "g"
-                or _normalize_unit_type(line.get("menu_bag_max_unit") or "g") != "g"):
-            continue
-        current = line.get("menu_bag_max_qty")
-        try:
-            if current is not None and not float(current) > 1000:
-                continue
-        except (ValueError, TypeError):
-            continue
-        line.update(menu_bag_max_qty=1000, menu_bag_max_unit="g")
-
-
-def _separate_components(line: dict, rule: dict) -> tuple[dict, dict]:
-    main, sauce = dict(line), dict(line)
-    for item, spec in ((main, rule["main"]), (sauce, rule["sauce"])):
-        unit = spec["unit_type"]
-        if item is sauce or _normalize_unit_type(unit) != _normalize_unit_type(line.get("menu_unit_type")):
-            item.pop("menu_bag_max_qty", None)
-            item.pop("menu_bag_max_unit", None)
-        for field in ("actual_amount", "actual_unit_type", "actual_amount_label", "weekly_weight_amount_label"):
-            item.pop(field, None)
-        item.update(
-            _separate_sauce_source=line["menu_name"],
-            menu_name=spec["menu_name"],
-            menu_unit_type=unit,
-            menu_qty_per_serving=float(spec["qty_per_serving"]),
-        )
-        if item is sauce or spec.get("temp_type"):
-            item["menu_temp_type"] = spec.get("temp_type") or line.get("menu_temp_type") or "hot"
-        if "bag_max_qty" in spec:
-            item["menu_bag_max_qty"] = float(spec["bag_max_qty"])
-            item["menu_bag_max_unit"] = spec.get("bag_max_unit", unit)
-        elif "bag_max_unit" in spec:
-            item["menu_bag_max_unit"] = spec["bag_max_unit"]
-    if main.get("condiments"):
-        main["condiments"] = [
-            name for name in _normalize_condiments(main["condiments"])
-            if _normalize_rule_text(name) != _normalize_rule_text(sauce["menu_name"])
-        ]
-    sauce.update(
-        menu_category=rule["sauce"].get("category") or "添え",
-        _derived_accessory_kind="separate_sauce",
-        parent_menu_name=main["menu_name"],
-        parent_menu_category=line.get("menu_category"),
-        bag_type="standard",
-        condiments=[],
-    )
-    return main, sauce
-
-
-def _exception_applies(
-    rule: dict, line: dict, facility_config: dict | None = None
-) -> bool:
-    if rule.get("type") == "separate_sauce_components":
-        vals: list[Any] = [
-            line[k] for k in ("facility_id", "facility") if k in line and line[k] is not None
-        ]
-        if isinstance(facility_config, dict) and "facility_id" in facility_config:
-            vals.append(facility_config["facility_id"])
-        if not vals or any(
-            not isinstance(v, str) or v not in _SEPARATE_SAUCE_FACILITIES
-            for v in vals
-        ):
-            return False
-        if len(set(vals)) != 1:
-            return False
-        if not _is_valid_separate_sauce_spec(rule):
-            return False
-        if rule.get("diet_types") and line.get("diet_type") not in rule["diet_types"]:
-            return False
+def _exception_applies(rule: dict, line: dict) -> bool:
     menu_pattern = rule.get("menu_pattern")
     if menu_pattern:
         if not _match_menu_pattern(line.get("menu_name") or "", menu_pattern, rule.get("match_type")):
@@ -1014,18 +883,7 @@ def _apply_bagging_exceptions(lines: list[dict], facility_config: dict | None) -
         if not isinstance(rule, dict):
             continue
         rule_type = rule.get("type") or rule.get("id")
-        if rule.get("type") == "separate_sauce_components":
-            if not _is_allowed_separate_sauce_rule(rule, facility_config):
-                continue
-            expanded = []
-            for line in enriched:
-                if (line.get("_exclude_from_outputs") or line.get("_separate_sauce_source")
-                        or _derived_accessory(line) or not _exception_applies(rule, line, facility_config)):
-                    expanded.append(line)
-                else:
-                    expanded.extend(_separate_components(line, rule))
-            enriched = expanded
-        elif rule_type == "quantity_multiplier":
+        if rule_type == "quantity_multiplier":
             multiplier = rule.get("multiplier")
             try:
                 multiplier = float(multiplier)
@@ -1034,7 +892,7 @@ def _apply_bagging_exceptions(lines: list[dict], facility_config: dict | None) -
             if multiplier <= 0:
                 continue
             for line in enriched:
-                if not _exception_applies(rule, line, facility_config):
+                if not _exception_applies(rule, line):
                     continue
                 if line.get("quantity_original") is not None:
                     line["quantity_original"] = float(line["quantity_original"]) * multiplier
@@ -1150,7 +1008,6 @@ def build_order_lines_for_outputs(
     order_lines = _apply_label_meal_slot_categories(order_lines)
     bag_types = _resolve_bag_types(facility_config)
     order_lines = _apply_bag_size_defaults(order_lines, bag_types)
-    _limit_later_broth_bags(order_lines, facility_config, facility_id)
     if timings is not None:
         timings["build_order_lines_apply_overrides_ms"] = round(
             (time.perf_counter() - overrides_started) * 1000,

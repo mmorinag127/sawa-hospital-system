@@ -206,8 +206,6 @@ _DAILY_BAG_UNIT_RULES = [
 
 
 def _daily_bag_rule_amounts(line: dict[str, Any], quantity: float) -> dict[str, float] | None:
-    if line.get("_separate_sauce_source") or line.get("_derived_accessory_kind") == "separate_sauce":
-        return None
     menu_name = str(line.get("menu_name") or "").strip()
     diet = bucket_diet_type_for_aggregation(line.get("diet_type")) or ""
     for rule in _DAILY_BAG_UNIT_RULES:

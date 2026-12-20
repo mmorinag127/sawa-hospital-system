@@ -508,8 +508,7 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
     if source["instance"].split(":")[0] != destination["instance"].split(":")[0]:
         raise RefreshError("refresh_database_project_mismatch")
     original_heads = sorted(expected_heads if source_heads is None else source_heads)
-    projection_restore = original_heads in (["0039"], ["0042"])
-    if exclude_may_cohort and (not projection_restore
+    if exclude_may_cohort and (original_heads != ["0039"]
             or source["instance"] != "sawahospitalsystem:asia-northeast2:orders-prod"
             or destination["instance"] != "sawahospitalsystem:asia-northeast2:orders-stg"):
         raise RefreshError("refresh_may_cohort_copy_scope_invalid")
@@ -556,7 +555,7 @@ def clone_database(source, destination, target, directory, expected_heads, *, so
         finally:
             admin.close()
         restore = [restore_tool, "--dbname=" + target, "--no-owner", "--no-privileges", "--exit-on-error"]
-        if projection_restore:
+        if "0039" in original_heads:
             _run([*restore, "--single-transaction", "--section=pre-data", str(dump)],
                  config=destination, port=destination_port, stage="restore_schema")
             # pg_restore clears search_path before COPY evaluates the generated column.

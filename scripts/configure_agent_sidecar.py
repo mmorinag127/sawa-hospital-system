@@ -96,14 +96,13 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
         'GEMINI_AGENT_INPUT_USD_PER_MILLION':config['input_usd_per_million'],
         'GEMINI_AGENT_OUTPUT_USD_PER_MILLION':config['output_usd_per_million'],
         'GEMINI_AGENT_MAX_OUTPUT_TOKENS':config['max_output_tokens']}.items())
-    if environment == 'stg':
-        env.extend(value(k,v) for k,v in {
-            'SAWA_ASSISTANT_MODE':'direct',
-            'SAWA_ASSISTANT_LEDGER':'cloud-sql-direct',
-            'SAWA_ASSISTANT_HOSPITAL_URL':'https://worker-stg-avlnzjjrca-dt.a.run.app',
-            'SAWA_ASSISTANT_SHIFT_URL':'https://shift-api-stg-avlnzjjrca-dt.a.run.app',
-            'SAWA_ASSISTANT_SCHOOL_LUNCH_URL':'https://price-api-stg-avlnzjjrca-dt.a.run.app',
-        }.items())
+    env.extend(value(k,v) for k,v in {
+        'SAWA_ASSISTANT_MODE':'direct',
+        'SAWA_ASSISTANT_LEDGER':'cloud-sql-direct',
+        'SAWA_ASSISTANT_HOSPITAL_URL':f'https://worker-{environment}-avlnzjjrca-dt.a.run.app',
+        'SAWA_ASSISTANT_SHIFT_URL':f'https://shift-api-{environment}-avlnzjjrca-dt.a.run.app',
+        'SAWA_ASSISTANT_SCHOOL_LUNCH_URL':f'https://price-api-{environment}-avlnzjjrca-dt.a.run.app',
+    }.items())
     # No additional identity, IAM grant, public endpoint, or business DB migration.
     agent={'name':'agent-runtime','image':agent_image,'env':env,
         'resources':{'limits':{'cpu':'4','memory':'8Gi'}},

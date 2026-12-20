@@ -205,9 +205,8 @@ def test_step4_uses_adopted_candidate_not_old_order_lines(readonly_database, mon
     bundle["materialization_digest"] = order_workflow_v2_service._canonical_payload_digest(adopted)
     monkeypatch.setattr(order_workflow_v2_service, "_workflow_meta_with_step4_artifacts", lambda *args: {"bagging_result": bagging, "output_bundle": bundle})
     if candidate_name == "Unknown":
-        failed, error = order_workflow_v2_service.final_confirm("operator-order", expected_revision=_stored_workflow_revision("operator-order"))
+        _, error = order_workflow_v2_service.final_confirm("operator-order", expected_revision=_stored_workflow_revision("operator-order"))
         assert error == "menu_amount_unresolved"
-        assert failed["affected_lines"][0]["menu_name"] == "Unknown"
         assert snapshot(readonly_database) == before
 
 

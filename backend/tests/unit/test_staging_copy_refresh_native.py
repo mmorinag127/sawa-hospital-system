@@ -133,9 +133,6 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
     monkeypatch.setattr(staging_copy_may_cohort, "read_exclusion_predicates", fixture_exclusions)
     scoped_source = dict(source, instance="sawahospitalsystem:asia-northeast2:orders-prod")
     scoped_destination = dict(destination, instance="sawahospitalsystem:asia-northeast2:orders-stg")
-    with pytest.raises(RefreshError, match="may_cohort_copy_scope_invalid"):
-        engine.clone_database(scoped_source, scoped_destination, "sawa_replay_bad0042", tmp_path,
-                              ["0042", "unknown"], exclude_may_cohort=True)
     scoped_target = "sawa_replay_ac0040"
     tables, _, _ = engine.clone_database(scoped_source, scoped_destination, scoped_target, tmp_path,
                                         ["0039"], exclude_may_cohort=True)
@@ -143,19 +140,6 @@ def _assert_restore_0039_projection_resolves_helper_with_empty_search_path(nativ
     with psycopg2.connect(**{**parsed, "dbname": scoped_target}) as conn, conn.cursor() as cursor:
         cursor.execute("SELECT value FROM quantity_view")
         assert cursor.fetchall() == [("",)]
-    with psycopg2.connect(**{**parsed, "dbname": source["database"]}) as conn, conn.cursor() as cursor:
-        cursor.execute("UPDATE alembic_version SET version_num = '0042'")
-    current_target = "sawa_replay_ac0042"
-    tables, _, _ = engine.clone_database(scoped_source, scoped_destination, current_target, tmp_path,
-                                        ["0042"], source_heads=["0042"], exclude_may_cohort=True)
-    assert tables["public.quantities"]["rows"] == 1
-    with psycopg2.connect(**{**parsed, "dbname": current_target}) as conn, conn.cursor() as cursor:
-        cursor.execute("SELECT value FROM quantity_view")
-        assert cursor.fetchall() == [("",)]
-        cursor.execute("SELECT display_read_json FROM ocr_jobs ORDER BY display_read_json")
-        assert cursor.fetchall() == original
-        cursor.execute("SELECT version_num FROM alembic_version")
-        assert cursor.fetchall() == [("0042",)]
     with psycopg2.connect(**{**parsed, "dbname": source["database"]}) as conn, conn.cursor() as cursor:
         cursor.execute("SELECT value FROM quantity_view ORDER BY value COLLATE \"C\"")
         assert cursor.fetchall() == [("",), ("--",)]

@@ -1211,7 +1211,7 @@ def _build_delivery_rows(
         if _is_delivery_accessory_child_line(line):
             continue
         line_date = _ensure_date(line.get("date"))
-        raw_menu_name = line.get("_separate_sauce_source") or line.get("menu_name")
+        raw_menu_name = line.get("menu_name")
         daypart_value = line.get("daypart") or line.get("menu_category")
         daypart_key = _normalize_delivery_daypart(daypart_value) or daypart_value
         if _normalize_menu_key(raw_menu_name) in accessory_names_by_slot.get((line_date, daypart_key), set()):

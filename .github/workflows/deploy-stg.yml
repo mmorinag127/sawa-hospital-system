@@ -580,6 +580,7 @@ jobs:
           base_image="${{ steps.base.outputs.image }}"
           tag="stg-backend-${GITHUB_SHA::12}-$(date -u +%Y%m%d-%H%M%S)"
           image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/backend:${tag}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build \
             --build-arg "BASE_IMAGE=${base_image}" \
             --label "sawa.backend_base_image=${base_image}" \
@@ -596,6 +597,7 @@ jobs:
         run: |
           set -euo pipefail
           image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/ocr-pipeline:stg-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build --label "sawa.git_sha=${GITHUB_SHA}" --label "sawa.release_branch=develop" \
             -t "$image" -f ocr_pipeline/Dockerfile ocr_pipeline
           docker push "$image"

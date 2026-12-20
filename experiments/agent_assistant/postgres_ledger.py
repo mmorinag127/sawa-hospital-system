@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from decimal import Decimal
 
-from .ledger_namespace import SCHEMA
+from .ledger_namespace import SCHEMA, INITIAL_MONTHLY_CENTS
 from .store import Store, Conflict
 
 
@@ -190,7 +190,8 @@ def initialize(cursor, *, decode_ledger):
                     cursor.execute("SELECT setval(pg_get_serial_sequence('events','id'), "
                                    "GREATEST(COALESCE(MAX(id),1),%s),MAX(id) IS NOT NULL OR %s>0) FROM events",
                                    (high_water, high_water))
-    cursor.execute('INSERT INTO settings(id) VALUES(1) ON CONFLICT DO NOTHING')
+    cursor.execute('INSERT INTO settings(id,monthly_cents) VALUES(1,%s) ON CONFLICT DO NOTHING',
+                   (INITIAL_MONTHLY_CENTS,))
     cursor.execute('CREATE INDEX IF NOT EXISTS ledger_runs_owner_cursor ON runs(owner,created DESC,id DESC)')
     cursor.execute('CREATE INDEX IF NOT EXISTS ledger_runs_month ON runs(month) INCLUDE(spent,reserved)')
     cursor.execute("CREATE INDEX IF NOT EXISTS ledger_active_runs ON runs(id) WHERE status NOT IN "

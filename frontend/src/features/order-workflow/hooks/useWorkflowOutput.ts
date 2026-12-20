@@ -8,41 +8,6 @@ import type { WorkflowRuntime } from "../runtime";
 
 export function useWorkflowOutput(runtime: WorkflowRuntime) {
 
-  const [amountFailure, setAmountFailure] = useState<{
-    orderId: string;
-    revision: WorkflowV2["revision"];
-    sheetId: WorkflowV2["saved_sheet_id"];
-    workflowRef: WorkflowV2 | null;
-    displayEpoch: number;
-    resolution: OrderDetail["menu_amount_resolution"];
-  } | null>(null);
-
-  const recordAmountFailure = (err: any) => {
-    const detail = err?.response?.data?.detail;
-    const resolution = detail?.menu_amount_resolution;
-    if (detail?.error === "menu_amount_unresolved" && Array.isArray(resolution?.affected_lines)) {
-      setAmountFailure({
-        orderId: runtime.orderId,
-        revision: runtime.workflow?.revision,
-        sheetId: runtime.workflow?.saved_sheet_id,
-        workflowRef: runtime.workflow ?? null,
-        displayEpoch: runtime.displayEpoch,
-        resolution,
-      });
-    }
-  };
-
-  useEffect(() => {
-    setAmountFailure((prev) =>
-      prev
-      && prev.orderId === runtime.orderId
-      && prev.workflowRef === (runtime.workflow ?? null)
-      && prev.displayEpoch === runtime.displayEpoch
-        ? prev
-        : null,
-    );
-  });
-
   const [downloadMessage, setDownloadMessage] = useState<string>("");
   const [outputPreview, setOutputPreview] = useState<OutputPreview | null>(null);
   const [outputPreviewMessage, setOutputPreviewMessage] = useState<string>("");
@@ -134,13 +99,7 @@ export function useWorkflowOutput(runtime: WorkflowRuntime) {
     runAction("Step4 bagging", async ({ adopt }) => {
       if (menuAmountUnresolved) throw new Error(describeWorkflowBlocker(menuAmountBlocker));
       if (pendingQuantities(sheetPayloadRef.current).length) throw new Error(describeWorkflowBlocker("sheet_quantity_review_required"));
-      try {
-        await executeWorkflowMutation("bagging", (config) => apiClient.post(`/orders/${orderId}/workflow-v2/bagging`, undefined, config), adopt);
-        adopt(() => setAmountFailure(null));
-      } catch (err) {
-        adopt(() => recordAmountFailure(err));
-        throw err;
-      }
+      await executeWorkflowMutation("bagging", (config) => apiClient.post(`/orders/${orderId}/workflow-v2/bagging`, undefined, config), adopt);
     }, {
       successMessage: "出力確認を作成しました",
     });
@@ -167,7 +126,6 @@ export function useWorkflowOutput(runtime: WorkflowRuntime) {
             confirmed_by: "operator",
           }, config), adopt);
           confirmed = true;
-          adopt(() => setAmountFailure(null));
           assertCurrent();
           if ((await router.push("/orders")) === false) {
             leavingAfterConfirmRef.current = false;
@@ -175,7 +133,6 @@ export function useWorkflowOutput(runtime: WorkflowRuntime) {
           }
         } catch (error) {
           leavingAfterConfirmRef.current = false;
-          if (!confirmed) adopt(() => recordAmountFailure(error));
           if (confirmed) adopt(() => setDisplayEpoch(epoch => epoch + 1));
           throw error;
         } finally {
@@ -378,7 +335,7 @@ export function useWorkflowOutput(runtime: WorkflowRuntime) {
     return loadOutputPreview(...args as Parameters<typeof loadOutputPreview>);
   }) as WorkflowRuntime["loadOutputPreview"];
 
-  return { amountFailure, downloadMessage, setDownloadMessage, outputPreview, setOutputPreview, outputPreviewMessage, setOutputPreviewMessage, outputPreviewLoading, setOutputPreviewLoading, outputEditorSignature: invokeOutputEditorSignature, captureOutputInput: invokeCaptureOutputInput, ownsOutputInput: invokeOwnsOutputInput, retireOutput: invokeRetireOutput, beginOutput: invokeBeginOutput, ownsOutputPopup: invokeOwnsOutputPopup, captureOutputPopup: invokeCaptureOutputPopup, runBagging: invokeRunBagging, finalConfirm: invokeFinalConfirm, extractFilename: invokeExtractFilename, openOutput: invokeOpenOutput, openHtmlOutput: invokeOpenHtmlOutput, loadOutputPreview: invokeLoadOutputPreview };
+  return { downloadMessage, setDownloadMessage, outputPreview, setOutputPreview, outputPreviewMessage, setOutputPreviewMessage, outputPreviewLoading, setOutputPreviewLoading, outputEditorSignature: invokeOutputEditorSignature, captureOutputInput: invokeCaptureOutputInput, ownsOutputInput: invokeOwnsOutputInput, retireOutput: invokeRetireOutput, beginOutput: invokeBeginOutput, ownsOutputPopup: invokeOwnsOutputPopup, captureOutputPopup: invokeCaptureOutputPopup, runBagging: invokeRunBagging, finalConfirm: invokeFinalConfirm, extractFilename: invokeExtractFilename, openOutput: invokeOpenOutput, openHtmlOutput: invokeOpenHtmlOutput, loadOutputPreview: invokeLoadOutputPreview };
 }
 
 export function useWorkflowOutputSource7(runtime: WorkflowRuntime) {

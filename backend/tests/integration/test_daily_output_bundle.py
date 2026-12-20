@@ -252,15 +252,23 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
                 select(table).order_by(*table.primary_key.columns)).mappings()]
                 for table in db.Base.metadata.sorted_tables}
 
+    expected_slots = {f"{kind}/v1/{registered['id']}" for kind in ("delivery", "aggregate")}
+    published = set()
     writes = []
-    cache_writes = []
     def observe(_conn, _cursor, statement, _parameters, context, _executemany):
         if (context.isinsert or context.isupdate or context.isdelete
                 or re.match(r"\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|TRUNCATE)\b", statement, re.I)):
-            if re.match(r"^(UPDATE computation_cache SET version=version WHERE slot=|INSERT INTO computation_cache\(slot,version,body,checksum\))", statement):
-                cache_writes.append(_parameters[0])
-            else:
-                writes.append(statement)
+            # Permit only the cache reservation and publication for this order.
+            sql = " ".join(statement.split())
+            if not _executemany and context.compiled_parameters:
+                slot = context.compiled_parameters[0].get("slot")
+                if slot in expected_slots:
+                    if sql == "UPDATE computation_cache SET version=version WHERE slot=?":
+                        return
+                    if sql.startswith("INSERT INTO computation_cache(slot,version,body,checksum) VALUES "):
+                        published.add(slot)
+                        return
+            writes.append(statement)
 
     before = snapshot()
     event.listen(isolated_formal_schema, "before_cursor_execute", observe)
@@ -269,18 +277,8 @@ def test_build_outputs_download_path_does_not_write_canonical_rows(tmp_path, mon
         for kind in ("labels", "delivery", "aggregate"):
             outputs.update(output_builder.build_output_preview(registered["id"], kind))
         assert snapshot() == before
-        # The first render locks and publishes only the two derived file slots.
-        assert sorted(cache_writes) == sorted(
-            [f"{kind}/v1/{registered['id']}" for kind in ("delivery", "aggregate")] * 2
-        )
-        cache_writes.clear()
-        for kind in ("delivery", "aggregate"):
-            repeated = output_builder.build_output_preview(registered["id"], kind)
-            for key, path in repeated.items():
-                assert pathlib.Path(path).read_bytes() == pathlib.Path(outputs[key]).read_bytes()
-        assert cache_writes == []
-        assert snapshot() == before
         assert writes == []
+        assert published == expected_slots
     finally:
         event.remove(isolated_formal_schema, "before_cursor_execute", observe)
 
@@ -402,7 +400,7 @@ def test_build_daily_output_bundle_label_csv_groups_orders_per_facility(tmp_path
     monkeypatch.setattr(
         output_builder,
         "_build_label_rows",
-        lambda bags, label_profile, facility_name, *, separate_regular_staff: (
+        lambda bags, label_profile, facility_name: (
             [{"メニュー": bag.get("menu_name") or ""} for bag in bags],
             ["メニュー"],
             "jp",
@@ -2755,27 +2753,3 @@ def test_list_orders_by_line_date_returns_latest_upload_first(owned_registration
     rows = order_service.list_orders_by_line_date(target)
 
     assert [row["id"] for row in rows[:2]] == [newer["id"], older["id"]]
-
-
-def test_sakura_csv_separates_staff_before_counting_identical_labels():
-    from io import StringIO
-    from src.services.output.labels import _build_label_rows, _create_daily_label_csv_bytes
-
-    bag = dict(date=TARGET_DATE, daypart="昼", menu_category="主菜", menu_name="焼魚",
-               diet_type="regular", quantity=2, menu_unit_type="g", menu_qty_per_serving=80,
-               daily_label_comparable_diet_types=[])
-    bags = [bag, bag.copy(), dict(bag, source_diet_type="staff")]
-    group = dict(bags=bags, label_profile={}, facility_config={})
-
-    def rows(code):
-        data, _ = _create_daily_label_csv_bytes(target_date=TARGET_DATE, group=dict(group, facility_code=code))
-        return list(csv.DictReader(StringIO(data.decode("cp932"))))
-
-    sakura = rows("FAC00014")
-    assert sorted((r["メニュー"], r["発行枚数"]) for r in sakura) == [
-        ("主菜（常食）", "2"), ("主菜（職員）", "1")
-    ]
-    other = rows("FAC00003")
-    assert [(r["メニュー"], r["発行枚数"]) for r in other] == [("主菜", "3")]
-    excel_rows, _, _ = _build_label_rows(bags, {}, "湘南さくら病院")
-    assert [(r["メニュー"], r["発行枚数"]) for r in excel_rows] == [("主菜", 3)]

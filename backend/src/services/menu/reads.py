@@ -195,10 +195,9 @@ def _readonly_monthly_items(session, month_id, items, entries, facility_id=None)
                 else:
                     override = candidates[0] if candidates else None
                     for field in ("qty_per_serving", "unit_type", "temp_type", "bag_max_qty", "bag_max_unit", "condiments"):
-                        value = getattr(override, field, None)
-                        inherited = facility_id and _is_blank_value(payload.get("facility_override"))
-                        if not _is_blank_value(payload.get(field)) and not (inherited and not _is_blank_value(value)):
+                        if not _is_blank_value(payload.get(field)):
                             continue
+                        value = getattr(override, field, None) if override is not None else None
                         if _is_blank_value(value):
                             value = getattr(master, field, None)
                         if not _is_blank_value(value):

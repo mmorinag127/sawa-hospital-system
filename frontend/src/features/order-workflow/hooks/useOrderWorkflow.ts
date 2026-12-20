@@ -382,11 +382,6 @@ const { orderId } = runtime;
         await loadFacilityTemplateStatus(contextForm.facility_id,current).catch(() => undefined);
       }
       if (!current()) return;
-      // Step 4 owns this structured failure and retires it on a fresh display read.
-      if ((label === "Step4 bagging" || label === "Step4 final confirm")
-          && detail?.error === "menu_amount_unresolved"
-          && detail.menu_amount_resolution?.status === "unresolved"
-          && Array.isArray(detail.menu_amount_resolution.affected_lines)) return;
       setError(formatApiError(err, `${label} に失敗しました`));
     } finally {
       if (operation===pageOperationGenerationRef.current && busyOwner===busyGenerationRef.current && quadAliveRef.current) setBusy("");

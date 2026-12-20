@@ -15,7 +15,7 @@ Cloud SQL設定を添える場合のみ、実際の対象を `--project` と `--
 --reserved-connections` をすべて実値で指定する。未指定を0や正常と解釈しない。
 最大接続数は instance × process × engine × (pool + overflow) + reserved で計算する。
 replay engineも含める。追加instanceが同じ接続枠を共有することに注意する。
-病院のreplay専用poolは常設2接続。worker-stg は同時2件のOCRがそれぞれ配信ロック、実行枠、進捗更新を使うため、一時接続を最大4本許可する。他は一時接続0本。必要なら専用環境変数
+病院のreplay専用poolは既定size2/overflow0。必要なら専用環境変数
 `DB_REPLAY_POOL_SIZE` / `DB_REPLAY_MAX_OVERFLOW` で設定する。
 control DBの既存pool設定をreplay先4個すべてへ複製しない。
 

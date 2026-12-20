@@ -100,34 +100,14 @@ def test_missing_accessory_amount_stops_owned_bagging_before_receipt(isolated_fo
         draft = session.get(OrderSheetDraft, saved["saved_sheet"]["saved_sheet_id"])
         candidate = workflow._build_materialization_candidate_for_saved_sheet(session=session, order=order, saved_sheet=draft)
         resolution = workflow.candidate_menu_amount_resolution(order, candidate)
-        mixed = workflow.candidate_menu_amount_resolution(order, {
-            "lines": [*candidate["lines"],
-                      dict(candidate["lines"][0], menu_name="別の主菜 添)未設定ソース"),
-                      dict(candidate["lines"][0], menu_name="最後の副菜")],
-        })
-        assert [row["parent_menu_name"] for row in mixed["affected_lines"] if row.get("is_garnish")] == [
-            "親　添)未設定ソース", "別の主菜 添)未設定ソース",
-        ]
     assert resolution["status"] == "unresolved"
     assert resolution["blocker"] == "menu_amount_unresolved"
     assert [row["menu_name"] for row in resolution["affected_lines"]] == ["未設定ソース"]
     assert resolution["affected_lines"][0]["unresolved_fields"] == ["qty_per_serving", "unit_type"]
 
     result, error = workflow.run_bagging(registered["id"], expected_revision=saved["workflow"]["revision"])
-    assert result == resolution
+    assert result is None
     assert error == "menu_amount_unresolved"
-    assert result["affected_lines"][0]["parent_menu_name"] == "親　添)未設定ソース"
-    assert result["affected_lines"][0]["is_garnish"] is True
-
-    from fastapi import HTTPException
-    from src.api.orders import _workflow_v2_or_404
-
-    with pytest.raises(HTTPException) as caught:
-        _workflow_v2_or_404((result, error))
-    assert caught.value.status_code == 400
-    assert caught.value.detail == {
-        "error": error, "message": resolution["message"], "menu_amount_resolution": resolution,
-    }
     with session_scope() as session:
         assert session.execute(select(OrderBaggingResult)).scalars().all() == []
         parent_item = session.execute(
@@ -396,11 +376,6 @@ def test_december_style_uploaded_garnishes_expose_only_unregistered_sauces_and_r
     assert [row["menu_name"] for row in unresolved["affected_lines"]] == ["おろしｿｰｽ", "ﾄﾏﾄｿｰｽ"]
 
     oroshi_issue = next(issue for issue in snapshot["master_checks"]["issues"] if issue["source_name"] == "おろしｿｰｽ")
-    assert oroshi_issue["is_garnish"] is True
-    assert oroshi_issue["parent_menu_name"] == order_probe.lines[0].menu_name
-    assert oroshi_issue["dates"] == ["2026-12-15"]
-    assert oroshi_issue["suggested_patch"]["unit_type"] is None
-    assert oroshi_issue["suggested_patch"]["qty_per_serving"] is None
     res1 = menu_service.monthly_editor_command(
         month_id,
         oroshi_issue["item_id"],
@@ -523,62 +498,4 @@ def test_menu_rule_halfwidth_katakana_garnish_matches_fullwidth_pattern_end_to_e
         candidate = deepcopy(receipt.payload_json["materialization_candidate"])
     child = next(line for line in candidate["output_lines"] if line["menu_name"] == "おろしｿｰｽ")
     assert (child["menu_category"], child["menu_qty_per_serving"], child["menu_unit_type"], child["quantity_original"]) == ("添え", 20.0, "g", 4)
-
-
-def test_same_unresolved_garnish_across_multiple_dayparts_diets_and_parents_keeps_all_guidance(
-    isolated_formal_schema,
-):
-    from src.models.menu import MonthlyMenu, MonthlyMenuEntry
-    from src.services import menu_service
-
-    month_id = "2026-12"
-    with session_scope() as session:
-        session.add(MonthlyMenu(id=month_id, month_start=date(2026, 12, 1)))
-        session.add_all(
-            [
-                MonthlyMenuEntry(
-                    id="MME_KAREI",
-                    monthly_menu_id=month_id,
-                    menu_date=date(2026, 12, 15),
-                    daypart="昼食",
-                    slot_index=0,
-                    name="カレイの味噌焼き 添）小松菜",
-                    category="主菜",
-                    diet_type="regular",
-                ),
-                MonthlyMenuEntry(
-                    id="MME_SABA",
-                    monthly_menu_id=month_id,
-                    menu_date=date(2026, 12, 31),
-                    daypart="夕食",
-                    slot_index=0,
-                    name="サバの照焼き 添)小松菜",
-                    category="主菜",
-                    diet_type="soft",
-                ),
-            ]
-        )
-        menu_service._register_month_revision(session, month_id)
-
-    snapshot = menu_service.get_monthly_editor_snapshot(month_id)
-    issues = snapshot["master_checks"]["issues"]
-    assert len(issues) == 2
-    observed = [
-        (issue["parent_menu_name"], issue["dates"], issue["daypart"], issue["diet_type"])
-        for issue in issues
-    ]
-    assert ("カレイの味噌焼き 添）小松菜", ["2026-12-15"], "昼食", "regular") in observed
-    assert ("サバの照焼き 添)小松菜", ["2026-12-31"], "夕食", "soft") in observed
-    assert len({issue["item_id"] for issue in issues}) == 2
-    item_ids = {item["id"] for item in snapshot["items"]}
-    assert all(issue["item_id"] in item_ids for issue in issues)
-
-    res = menu_service.monthly_editor_command(
-        month_id,
-        issues[0]["item_id"],
-        {"action": "create", "name": "小松菜", "unit_type": "g", "qty_per_serving": 30, "category": "添え"},
-        snapshot["revision"],
-        action="master",
-    )
-    assert res["snapshot"]["master_checks"]["issues"] == []
 

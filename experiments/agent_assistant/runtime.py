@@ -35,13 +35,16 @@ def configuration(root):
     if len(os.environ['SAWA_TRIAL_WEB_TOKEN']) < 32:
         raise RuntimeError('試用接続トークンが短すぎます')
     if os.environ.get('SAWA_ASSISTANT_MODE') == 'direct':
+        environment = os.environ.get('SAWA_AGENT_ENVIRONMENT')
+        if environment in ('stg', 'prod') and not DIRECT_CLOUD:
+            raise RuntimeError('通常業務には専用の永続台帳が必要です')
         endpoints = {key: os.environ['SAWA_ASSISTANT_' + key.upper().replace('-', '_') + '_URL']
                      for key in ('hospital', 'shift', 'school-lunch')}
         if DIRECT_CLOUD:
-            expected = {domain: f'https://{service}-stg-avlnzjjrca-dt.a.run.app'
+            expected = {domain: f'https://{service}-{environment}-avlnzjjrca-dt.a.run.app'
                         for domain, service in [('hospital','worker'), ('shift','shift-api'), ('school-lunch','price-api')]}
             if endpoints != expected or os.environ.get('PORTAL_AUTH_ME_URL') != expected['hospital'] + '/portal/auth/me':
-                raise RuntimeError('stg通常業務の接続先が一致しません')
+                raise RuntimeError('通常業務の接続先が一致しません')
         return {'initial_provider': 'gemini', 'run_cap_cents': 300, 'direct_api': endpoints,
                 'durability': 'cloud-sql-direct' if DIRECT_CLOUD else 'local',
                 'portal_auth_url': os.environ['PORTAL_AUTH_ME_URL']}

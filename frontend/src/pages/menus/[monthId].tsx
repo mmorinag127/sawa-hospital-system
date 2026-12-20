@@ -100,10 +100,6 @@ type MenuMasterSuggestedPatch = {
 };
 
 type MenuMasterReviewIssue = {
-  is_garnish?: boolean;
-  dates?: string[];
-  daypart?: string | null;
-  parent_menu_name?: string;
   item_id?: string | null;
   issue_key?: string | null;
   resolution_key?: string | null;
@@ -704,8 +700,6 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   const masterRevisions = useRef<Record<string, string | null>>({});
   const masterItems = useRef<Record<string, MenuItem | null>>({});
   const [itemEditGeneration, setItemEditGeneration] = useState(0);
-  const focusGarnishNotice = useRef(false);
-  const focusMasterEditor = useRef(false);
   const [selectedMasterCheckKey, setSelectedMasterCheckKey] = useState<string | null>(null);
   const [masterCheckPage, setMasterCheckPage] = useState(0);
   const [masterCheckRowsPerPage, setMasterCheckRowsPerPage] = useState(25);
@@ -764,20 +758,11 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
     return facility ? `施設:${facility.name}` : `施設:${value}`;
   };
 
-  const findMasterCheckSource = (itemId: string) => {
-    const direct = items.find(row => row.id === itemId);
-    // Derived garnish IDs reference either a monthly item or a sheet entry.
-    const prefix = "MMI_GARNISH_";
-    if (direct || !itemId.startsWith(prefix)) return direct;
-    const sourceId = itemId.slice(prefix.length);
-    return items.find(row => row.id === sourceId) ?? entries.find(row => row.id === sourceId);
-  };
-
   const getMasterCheckScopeLabel = (issue?: MenuMasterReviewIssue | null) => {
     const itemId = normalizeValue(issue?.item_id);
     if (!itemId) return "共通(base)";
     const item = masterRevisions.current[itemId] !== undefined
-      ? masterItems.current[itemId] : findMasterCheckSource(itemId);
+      ? masterItems.current[itemId] : items.find((row) => normalizeValue(row.id) === itemId);
     if (!item) return "適用先を確認できません";
     return formatScopeLabel(item?.facility_override);
   };
@@ -1173,7 +1158,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
     owner.changed();
     if (masterRevisions.current[issueKey] === undefined) {
       masterRevisions.current[issueKey] = revision;
-      const item = findMasterCheckSource(issueKey);
+      const item = items.find((row) => row.id === issueKey);
       masterItems.current[issueKey] = item ? { ...item } : null;
     }
     setMasterCheckState((current) => {
@@ -1263,7 +1248,6 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         if (!current()) return;
         validateImportReceipt(res.data?.receipt, receipt.id, "applied");
         validateSnapshot(res.data?.snapshot, receipt.month_id);
-        focusGarnishNotice.current = res.data.snapshot.master_checks.issues.some((issue: MenuMasterReviewIssue) => issue.is_garnish);
         adoptSnapshot(res.data.snapshot);
         setFile(null);
         setPendingReview(null);
@@ -1378,8 +1362,24 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
             : issue.issue_type === "diff"
               ? `メニューマスターを更新しました: ${sourceName}`
               : `メニューマスターへ登録しました: ${sourceName}`;
-      const remainingCount = res.data.snapshot.master_checks.issues.length;
-      setMasterCheckNotice(`${successMessage}（${previousCount}件 → ${remainingCount}件）`);
+      const resolvedIssueKey = getReviewIssueKey(issue, index);
+      setMasterCheckState((current) => {
+        const nextIssues = current.issues.filter((currentIssue, currentIndex) => {
+          return getReviewIssueKey(currentIssue, currentIndex) !== resolvedIssueKey;
+        });
+        const nextResolutions = Object.fromEntries(
+          nextIssues.map((currentIssue, nextIndex) => {
+            const currentIssueKey = getReviewIssueKey(currentIssue, nextIndex);
+            const existing = current.resolutions[currentIssueKey];
+            return [currentIssueKey, existing || buildInitialReviewResolution(currentIssue, nextIndex)];
+          }),
+        );
+        return {
+          issues: nextIssues,
+          resolutions: nextResolutions,
+        };
+      });
+      setMasterCheckNotice(`${successMessage}（${previousCount}件 → ${Math.max(previousCount - 1, 0)}件）`);
       setMessage(successMessage);
     } catch (err: any) {
       if (!current()) return;
@@ -1622,30 +1622,11 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   ];
   const masterCheckColumns: readonly TableColumn<MenuMasterReviewIssue>[] = [
     { id: "name", label: "献立名", render: (issue) => getReviewSourceName(issue) },
-    { id: "kind", label: "種別", render: (issue) => issue.is_garnish ? "付け合わせ" : issue.issue_type === "diff" ? "差分あり" : "新規登録候補" },
+    { id: "kind", label: "種別", render: (issue) => issue.issue_type === "diff" ? "差分あり" : "新規登録候補" },
     { id: "scope", label: "適用先", render: (issue) => getMasterCheckScopeLabel(issue) },
-    { id: "detail", label: "差分", render: (issue) => issue.is_garnish ? "1人前数量・単位を確認" : `${(issue.field_diffs || []).length + (issue.condiment_issues || []).length}件` },
+    { id: "detail", label: "差分", render: (issue) => `${(issue.field_diffs || []).length + (issue.condiment_issues || []).length}件` },
     { id: "edit", label: "", render: (issue) => <Button className="btn compact" type="button" onClick={() => { owner.changed(); setSelectedMasterCheckKey(getReviewIssueKey(issue, masterCheckState.issues.indexOf(issue))); }}>設定</Button> },
   ];
-  const garnishIssues = masterCheckState.issues.filter(issue => issue.is_garnish);
-  const masterEditor = useRef<HTMLElement>(null);
-  const openGarnishEditor = (issue: MenuMasterReviewIssue) => {
-    const index = masterCheckState.issues.indexOf(issue);
-    const key = getReviewIssueKey(issue, index);
-    owner.changed();
-    setMasterCheckPage(Math.floor(index / masterCheckRowsPerPage));
-    if (selectedMasterCheckKey === key) masterEditor.current?.focus();
-    else {
-      focusMasterEditor.current = true;
-      setSelectedMasterCheckKey(key);
-    }
-  };
-  useEffect(() => {
-    if (focusMasterEditor.current) {
-      focusMasterEditor.current = false;
-      masterEditor.current?.focus();
-    }
-  }, [selectedMasterCheckKey]);
   if (!authenticated) return <main className="page">ログインを確認しています。</main>;
 
   return (
@@ -1657,33 +1638,6 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         </div>
         <TopNav />
       </header>
-
-      {!pendingReview && garnishIssues.length > 0 && (
-        <section className="panel notice error" aria-label="付け合わせの登録" tabIndex={-1}
-          ref={(node) => {
-            if (node && focusGarnishNotice.current) {
-              focusGarnishNotice.current = false;
-              node.focus();
-            }
-          }}>
-          <h2>付け合わせの登録が必要です（{garnishIssues.length}件）</h2>
-          <p>1人分の量または単位が未登録のため、注文の出力確認を作成できません。</p>
-          <ul>{garnishIssues.map(issue => {
-            const fields = issue.field_diffs?.map(diff => diff.field) || [];
-            const missing = [(!fields.length || fields.includes("qty_per_serving")) && "1人前数量",
-              (!fields.length || fields.includes("unit_type")) && "単位"].filter(Boolean).join("・");
-            return (
-              <li key={issue.item_id}>
-                {[issue.dates?.join("、"), issue.daypart, issue.parent_menu_name, getMasterCheckScopeLabel(issue)].filter(Boolean).join(" / ")}
-                <Button type="button" className="btn compact" onClick={() => openGarnishEditor(issue)}>
-                  {getReviewSourceName(issue)}の{missing}を登録
-                </Button>
-              </li>
-            );
-          })}</ul>
-          <p>各項目を保存後、注文を開き直し「出力確認を作成」を押してください。</p>
-        </section>
-      )}
 
       <section className="panel">
         <header className="panel-header">
@@ -2147,7 +2101,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
               const isDiff = issue.issue_type === "diff";
               const currentMaster = issue.current_master || null;
               return (
-                <article ref={masterEditor} tabIndex={-1} key={`master-check-${issueKey}`} className="review-card" data-testid={`menu-master-check-card-${index}`}>
+                <article key={`master-check-${issueKey}`} className="review-card" data-testid={`menu-master-check-card-${index}`}>
                   <div className="review-card-head">
                     <div>
                       <p className="review-card-title">{getReviewSourceName(issue)}</p>
@@ -2722,7 +2676,11 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                           <Button
                             className="btn compact"
                             type="button"
-                            onClick={() => openGarnishEditor(selectedGarnishIssue)}
+                            onClick={() => {
+                              owner.changed();
+                              setMasterCheckPage(Math.floor(selectedGarnishIssueIndex / masterCheckRowsPerPage));
+                              setSelectedMasterCheckKey(selectedGarnishIssueKey);
+                            }}
                           >
                             添えの量・単位を登録する
                           </Button>

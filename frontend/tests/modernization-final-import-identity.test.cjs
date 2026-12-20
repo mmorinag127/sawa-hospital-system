@@ -89,7 +89,6 @@ function handlers(reply) {
   };
   const bindings = {
     monthId: 'synthetic-month', pendingReview: originalPending, owner,
-    focusGarnishNotice: { current: false },
     hasUnsavedChanges: true, window: { confirm: () => true }, itemFormEpoch: { current: 0 },
     validateImportReceipt: validate, validateSnapshot: snapshot,
     buildPendingReviewIssueStates: extract(file, 'buildPendingReviewIssueStates'),

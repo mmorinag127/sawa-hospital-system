@@ -163,9 +163,8 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
         return None, materialization_error
     if not materialization_candidate.get("lines"):
         return None, "draft_lines_empty"
-    resolution = candidate_menu_amount_resolution(order, materialization_candidate)
-    if resolution["status"] == "unresolved":
-        return resolution, MENU_AMOUNT_UNRESOLVED
+    if candidate_menu_amount_resolution(order, materialization_candidate)["status"] == "unresolved":
+        return None, MENU_AMOUNT_UNRESOLVED
     order_service_module = _get_order_service_module()
     proof = meta.get("bagging_input_proof")
     captured = _restore_bagging_write_input(proof, _workflow_revision(workflow))

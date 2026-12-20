@@ -126,10 +126,11 @@ def test_direct_review_to_completion(tmp_path, task):
 
 
 @pytest.mark.parametrize('path', ['/solve-runs', '/planning/constraint-date-counts'])
-def test_shift_staging_uses_authenticated_proxy_for_lookup(tmp_path, path):
-    endpoints = dict(URLS, shift='https://shift-api-stg-avlnzjjrca-dt.a.run.app')
+@pytest.mark.parametrize('environment', ['stg', 'prod'])
+def test_shift_uses_authenticated_proxy_for_lookup(tmp_path, path, environment):
+    endpoints = dict(URLS, shift=f'https://shift-api-{environment}-avlnzjjrca-dt.a.run.app')
     def proxy(request):
-        assert str(request.url) == 'https://shift-web-stg-avlnzjjrca-dt.a.run.app/api/backend' + path + '?limit=1'
+        assert str(request.url) == f'https://shift-web-{environment}-avlnzjjrca-dt.a.run.app/api/backend' + path + '?limit=1'
         assert request.headers['authorization'] == 'Bearer operator'
         assert 'x-sawa-service-token' not in request.headers
         return httpx.Response(200)

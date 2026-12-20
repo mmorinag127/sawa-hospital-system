@@ -41,8 +41,10 @@ class DirectAPI(Sandbox):
         # Bind saved requests to their business services. The shift web proxy
         # checks the user's Portal role and supplies the API's service token.
         self.request_urls = {domain: cfg['url'] for domain, cfg in self.configs.items()}
-        if self.request_urls['shift'] == 'https://shift-api-stg-avlnzjjrca-dt.a.run.app':
-            self.request_urls['shift'] = 'https://shift-web-stg-avlnzjjrca-dt.a.run.app/api/backend'
+        for environment in ('stg', 'prod'):
+            if self.request_urls['shift'] == f'https://shift-api-{environment}-avlnzjjrca-dt.a.run.app':
+                self.request_urls['shift'] = f'https://shift-web-{environment}-avlnzjjrca-dt.a.run.app/api/backend'
+                break
         self.transport = transport
         self.authorizations = {}
 
