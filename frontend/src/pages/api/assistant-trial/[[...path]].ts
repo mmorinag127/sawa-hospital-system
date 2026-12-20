@@ -26,9 +26,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const auth = await fetch(`${process.env.API_PROXY_TARGET.replace(/\/$/, "")}/portal/auth/me`, { headers: { Authorization: token, ...(process.env.SAWA_WORKER_IAM === "1" ? await workerIdentity(process.env.API_PROXY_TARGET) : {}) }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
   if (!auth.ok) { res.status(auth.status).json({ detail: "SAWAの利用権限を確認できません" }); return; }
   const identity = await auth.json();
-  // The experimental service is explicitly a single authorized operator workspace.
-  if (!process.env.SAWA_TRIAL_OPERATOR_ACCOUNT || identity.account !== process.env.SAWA_TRIAL_OPERATOR_ACCOUNT) {
-    res.status(403).json({ detail: "試用担当者だけが利用できます" }); return;
+  const operator = process.env.SAWA_TRIAL_OPERATOR_ACCOUNT;
+  const isOperator = !!operator && identity.account === operator;
+  const hospital = !!operator && typeof identity.account === "string" && !!identity.account.trim()
+    && Array.isArray(identity.systems) && identity.systems.includes("hospital");
+  if (req.method === "GET" && req.query.path?.length === 1 && req.query.path[0] === "access") {
+    res.setHeader("Cache-Control", "private, no-store");
+    res.status(200).json({ enabled: isOperator || hospital }); return;
+  }
+  if (!isOperator && !hospital) {
+    res.status(403).json({ detail: "病院注文の利用権限が必要です" }); return;
   }
   const segments = req.query.path || [];
   if (!Array.isArray(segments) || segments.some(p => !/^[a-zA-Z0-9_-]+$/.test(p))) { res.status(400).end(); return; }
@@ -49,7 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       || segments.length === 5 && segments[2] === "faxes" && segments[4] === "decision")
     || req.method === "GET" && segments.length === 4 && segments[2] === "artifacts"
   );
-  const response = await fetch(`${target.replace(/\/$/, "")}/${segments.join("/")}?${query}`, {
+  const response = await fetch(`${target.replace(/\/$/, "")}/${isOperator ? "" : "hospital-user/"}${segments.join("/")}?${query}`, {
     method: req.method, headers: { "X-Trial-Token": process.env.SAWA_TRIAL_WEB_TOKEN, Authorization: token, ...(req.headers["content-type"] ? { "Content-Type": req.headers["content-type"] } : {}) },
     body: chunks.length ? Buffer.concat(chunks) : undefined, signal: AbortSignal.timeout(isBusinessRequest ? 270000 : 60000), redirect: "error",
   });

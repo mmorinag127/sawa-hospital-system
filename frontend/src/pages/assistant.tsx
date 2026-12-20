@@ -177,6 +177,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     catch(error){if(resources.current===revised){resources.current=old;setBack(stack);}throw error;}
   }
 
+  const [loadAttempt, retryLoad] = useState(0);
   async function load(id?: string) {
     const configuration = apiClient.get<Configuration>("/assistant-trial/config").then(response => setConfig(response.data));
     await Promise.all([
@@ -186,6 +187,10 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
       ...(id ? [readRun(id)] : []),
     ]);
   }
+  useEffect(()=>{
+    if (!selected?.id) return;
+    window.history.replaceState(window.history.state, "", "#run="+selected.id);
+  }, [selected?.id]);
   async function reconcileCreate(key:string) {
     if(reconcilingCreate.current)return;
     reconcilingCreate.current=true;
@@ -217,18 +222,21 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
   }
   useEffect(() => {
     let active=true,timer:ReturnType<typeof setTimeout>;
+    const match = /^#run=([a-zA-Z0-9_-]+)$/.exec(window.location.hash);
+    const resumeId = match?.[1];
+    if (resumeId) selectedId.current = resumeId;
     async function initialLoad(){
-      try {await load();if(active)setPollNotice("");}
+      try {await load(resumeId);if(active)setPollNotice("");}
       catch(e:any){
         if(!active)return;
         if(e.response && e.response.status<500){showError(e);return;}
-        setPollNotice("作業一覧を再確認しています。業務操作は再送していません。");
+        setPollNotice("作業一覧を取得できませんでした。作業一覧を再確認しています。業務操作は再送していません。");
         timer=setTimeout(initialLoad,5000);
       }
     }
     void initialLoad();
     return ()=>{active=false;clearTimeout(timer);};
-  }, []);
+  }, [loadAttempt]);
   useEffect(()=>{
     if(adminView || selected || !runs.some(run => !terminalRun(run.status)))return;
     let active=true,polling=false;
@@ -568,7 +576,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     return config?.history_cleanup && <button className="history-delete" disabled={busy}
       aria-label={`${run.instruction}を履歴から削除`} title="履歴から削除" onClick={() => removeHistory([run])}>削除</button>;
   }
-  function newTask(){selectedId.current=undefined;setSelected(null);setChoosingTask(true);resetTargets();setError("");setControlNotice("");}
+  function newTask(){window.history.replaceState(window.history.state,"",window.location.pathname+window.location.search);selectedId.current=undefined;setSelected(null);setChoosingTask(true);resetTargets();setError("");setControlNotice("");}
   async function openRun(id:string){selectedId.current=id;setControlNotice("");await act(()=>load(id));}
   useEffect(()=>{
     if(adminView || selected || choosingTask || !task || !config?.domains[domain]?.baseline_ready)return;
@@ -646,7 +654,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     {!adminView && <ol className="assistant-steps" aria-label="作業の進み具合">{["作業を選ぶ","対象を選ぶ・処理","質問・内容の確認","完了"].map((label,i)=><li key={label} aria-current={stage===i ? "step" : undefined} className={i<stage ? "done" : ""}><span>{i<stage ? "✓" : i+1}</span>{label}</li>)}</ol>}
     {!adminView && !selected && runs.some(run=>["source","question","review","working","checking"].includes(businessProgress(run).state) && !!run.business) && <section className="assistant-panel"><h2>続きがある作業</h2><p className="muted">作業を開くと、現在の進み具合や次に回答する質問を確認できます。</p>{runs.filter(run=>["source","question","review","working","checking"].includes(businessProgress(run).state) && !!run.business).map(run=><div className="history-entry" key={run.id}><button className="history-row" onClick={()=>openRun(run.id)}><strong>{run.instruction}</strong><span className="status-tag">{businessLabels[businessProgress(run).state]} →</span></button>{removeButton(run)}</div>)}</section>}
     {!adminView && !selected && <section className="assistant-panel request-panel"><div className="panel-heading"><div><p className="eyebrow">{choosingTask ? "作業の選択" : labels[domain]}</p><h2>{nextTitle}</h2></div>{!choosingTask && <button className="quiet" onClick={newTask}>作業を選び直す</button>}</div>
-      {choosingTask ? <><div className="task-domain-grid">{Object.entries(labels).map(([id,label])=><section className="task-domain-group" key={id} aria-label={label}><h3>{label}</h3><div className="assistant-task-list">{tasks.filter(t=>t.domain===id).sort((a,b)=>Number(!!b.date)-Number(!!a.date)).map((t,i,list)=><Fragment key={t.id}>{id==="school-lunch" && (i===0 || !!list[i-1].date!==!!t.date) && <h4 className="task-group-label">{t.date ? "日ごとの作業" : "月ごとの作業"}</h4>}<button className="assistant-task" onClick={()=>selectTask(t.id)}><span><strong>{t.label}</strong><small>{t.description}</small></span><span aria-hidden="true">→</span></button></Fragment>)}</div></section>)}</div>{!tasks.length && <p role="status">作業項目を読み込んでいます…</p>}</> : <form onSubmit={send}>
+      {choosingTask ? <><div className="task-domain-grid">{Object.entries(labels).filter(([id])=>tasks.some(t=>t.domain===id)).map(([id,label])=><section className="task-domain-group" key={id} aria-label={label}><h3>{label}</h3><div className="assistant-task-list">{tasks.filter(t=>t.domain===id).sort((a,b)=>Number(!!b.date)-Number(!!a.date)).map((t,i,list)=><Fragment key={t.id}>{id==="school-lunch" && (i===0 || !!list[i-1].date!==!!t.date) && <h4 className="task-group-label">{t.date ? "日ごとの作業" : "月ごとの作業"}</h4>}<button className="assistant-task" onClick={()=>selectTask(t.id)}><span><strong>{t.label}</strong><small>{t.description}</small></span><span aria-hidden="true">→</span></button></Fragment>)}</div></section>)}</div>{!tasks.length && (error || pollNotice ? <button onClick={()=>{setError("");retryLoad(n=>n+1);}}>作業一覧を再読み込み</button> : <p role="status">作業項目を読み込んでいます…</p>)}</> : <form onSubmit={send}>
         <div className="context-strip"><strong>{task?.label}</strong><p>{task?.description}</p></div>
         <div className="assistant-fields">
           {!config?.direct && ["hospital_review_faxes","hospital_outputs"].includes(taskId) && <label>元にする依頼<select value={sourceRunId} onChange={e=>{setSourceRunId(e.target.value);resetTargets();}}><option value="">初期データ</option>{runs.filter(run=>["hospital_pending_faxes","hospital_review_faxes"].includes(run.task_id || "") && (taskId==="hospital_outputs" ? run.status==="completed" : ["running","waiting_input"].includes(run.status))).map(run=><option key={run.id} value={run.id}>{run.instruction}（{run.id.slice(0,8)}）</option>)}</select></label>}

@@ -42,3 +42,20 @@ for (const mode of ['cookie', 'bad-origin', 'missing-csrf', 'wrong-operator', 'r
  if(mode==='cookie')for(const call of seen)assert.equal(call.options.headers.Authorization,'Bearer '+token);
  assert.ok(!JSON.stringify(res).includes(token)); assert.ok(!JSON.stringify(res).includes('server-only'));
 });
+
+test('hospital permission exposes only the scoped service, ignoring caller identity headers',async()=>{
+ const source=fs.readFileSync(require('node:path').resolve(__dirname,'../src/pages/api/assistant-trial/[[...path]].ts'),'utf8');
+ const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ for(const [systems,path,status,enabled] of [[['hospital'],'tasks',200,true],[['shift'],'tasks',403,false],[['shift'],'access',200,false],[['hospital'],'access',200,true]]){
+  const exports={}, seen=[];
+  vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,URL,URLSearchParams,Buffer,AbortSignal,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'test',API_PROXY_TARGET:'http://127.0.0.1:9000',SAWA_TRIAL_OPERATOR_ACCOUNT:'operator'}},fetch:async(url,init)=>{seen.push({url,init});return new Response(JSON.stringify({account:'staff',systems}));}});
+  const res={status(n){this.code=n;return this},setHeader(){},send(){},json(v){this.data=v},end(){}};
+  await exports.default({method:'GET',headers:{authorization:'Bearer staff','x-owner':'operator'},query:{path:[path]},async *[Symbol.asyncIterator](){}},res);
+  assert.equal(res.code,status);
+  if(path==='access') assert.equal(res.data.enabled,enabled);
+  if(enabled && path==='tasks'){
+   assert.equal(new URL(seen[1].url).pathname,'/hospital-user/tasks');
+   assert.equal(seen[1].init.headers['x-owner'],undefined);
+  }else assert.equal(seen.length,1);
+ }
+});

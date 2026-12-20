@@ -178,14 +178,16 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     from .target_lookups import TargetLookups
     lookups = TargetLookups(store, tools)
     secret = os.environ.get("SAWA_TRIAL_WEB_TOKEN") or secrets.token_urlsafe(32)
-    owner = os.environ.get("SAWA_TRIAL_OPERATOR_ACCOUNT") or "local-trial-operator"
+    from contextvars import ContextVar
+    operator = os.environ.get("SAWA_TRIAL_OPERATOR_ACCOUNT") or "local-trial-operator"
+    actor = ContextVar("assistant_actor", default=operator)
     controls = {}
     school_preparations = {}
 
     def control_lock(ident):
         return controls.setdefault(ident, asyncio.Lock())
 
-    async def authorize(authorization, domains):
+    async def portal_identity(authorization):
         if managed_client is not None or gemini_client is not None:
             return  # Dependency injection is available only to in-process tests.
         url = config.get("portal_auth_url", "")
@@ -199,11 +201,17 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             identity = response.json() if response.is_success else {}
         except (httpx.HTTPError, ValueError):
             raise Conflict("SAWAの利用権限を確認できません。再ログイン後に回答してください") from None
-        if identity.get("account") != owner or not set(domains).issubset(set(identity.get("systems") or [])):
+        return identity
+
+    async def authorize(authorization, domains, expected=None):
+        identity = await portal_identity(authorization)
+        if identity is None:
+            return
+        if identity.get("account") != (expected or actor.get()) or not set(domains).issubset(set(identity.get("systems") or [])):
             raise Conflict("対象業務を操作できるSAWAアカウントではありません")
 
     async def authorize_run(run):
-        await authorize(tools.authorizations.get(run["id"], ""), run["domains"])
+        await authorize(tools.authorizations.get(run["id"], ""), run["domains"], run["owner"])
     tools.authorization_validator = authorize_run
 
     @asynccontextmanager
@@ -247,14 +255,31 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             return response
         if not hmac.compare_digest(request.headers.get("x-trial-token", request.cookies.get(trial_cookie_name(request), "")), secret):
             return JSONResponse({"detail": "Trial authentication required"}, status_code=401)
-        if direct and request.url.path.rstrip('/').split('/')[-1] in {
+        # A distinct namespace fails closed when a newer proxy reaches an older worker.
+        if request.url.path.startswith("/hospital-user/"):
+            path = request.url.path[len("/hospital-user"):]
+            if not (path in {"/config", "/tasks", "/runs", "/run-history", "/run-lookup"}
+                    or path.startswith(("/runs/", "/target-lookups/", "/tasks/hospital_pending_faxes/"))):
+                return JSONResponse({"detail": "試用管理者専用の操作です"}, status_code=403)
+            try:
+                identity = await portal_identity(request.headers.get("authorization", ""))
+            except Conflict as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=403)
+            account = (identity or {}).get("account")
+            if (not isinstance(account, str) or not account.strip() or account == operator
+                    or not isinstance(identity.get("systems"), list) or "hospital" not in identity["systems"]):
+                return JSONResponse({"detail": "病院注文の利用権限が必要です"}, status_code=403)
+            actor.set(account)
+            request.scope["path"] = path
+            request.scope["raw_path"] = path.encode()
+        if direct and request.scope["path"].rstrip('/').split('/')[-1] in {
                 'hospital-source', 'rollback', 'trial-area-names', 'trial-menu-amount',
                 'trial-invoice-columns', 'upgrade-native'}:
             return JSONResponse({'detail': '試用コピー専用の操作です'}, status_code=403)
         if request.url.path.startswith("/mcp"):
             ident = request.headers.get("x-run-id", "")
             try:
-                run = await asyncio.to_thread(store.get, ident, owner)
+                run = await asyncio.to_thread(store.get, ident, actor.get())
             except KeyError:
                 return JSONResponse({"detail": "Run required"}, status_code=403)
             request.state.trial_binding = (ident, run["generation"])
@@ -292,8 +317,10 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         with store.snapshot(view='configuration'):
             provider = store.provider()
             budget = budget_details()
-        return {"history_cleanup": history_cleanup, "preparation": PREPARATION if direct else {}, "trial": not direct, "direct": direct, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
-                "hospital_source": store.hospital_source(owner),
+        if actor.get() != operator:
+            domains = {k:v for k,v in domains.items() if k == "hospital"}
+        return {"history_cleanup": history_cleanup and actor.get() == operator, "preparation": PREPARATION if direct else {}, "trial": not direct, "direct": direct, "provider_id": provider, "provider": LABELS[provider], "providers": managed.choices(), "missing": managed.missing(), "domains": domains,
+                "hospital_source": store.hospital_source(actor.get()),
                 "budget": budget, "run_cap_cents": config.get("run_cap_cents",100), "notice": "通常業務のデータに反映されます。" if direct else "専用コピーを使用。既存環境への反映はありません。"}
 
     @app.put('/hospital-source')
@@ -301,7 +328,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         await authorize(request.headers.get('authorization', ''), ['hospital'])
         from .hospital_source import inspect
         source = await run_blocking(inspect, payload.model_dump(), Path(root))
-        return await run_blocking(store.hospital_source, owner, source)
+        return await run_blocking(store.hospital_source, actor.get(), source)
 
     @app.put('/provider')
     def select_provider(payload: ProviderChoice):
@@ -310,14 +337,15 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
 
     @app.get("/tasks")
     def tasks():
-        return public_tasks()
+        return [task for task in public_tasks()
+                if actor.get() == operator or task["id"] == "hospital_pending_faxes"]
 
     @app.post("/tasks/{task_id}/targets")
     async def task_targets(task_id: str, payload: TargetRequest, request: Request):
         if task_id not in TASKS or (direct and task_id not in CONTRACTS):
             raise ValueError("対象選択を行う作業項目を指定してください")
         await authorize(request.headers.get("authorization", ""), [TASKS[task_id]["domain"]])
-        return await tools.flow.options(task_id, payload.inputs, owner, request.headers.get("authorization", ""))
+        return await tools.flow.options(task_id, payload.inputs, actor.get(), request.headers.get("authorization", ""))
 
     @app.post('/tasks/{task_id}/target-lookups', status_code=202)
     @_complete_request
@@ -326,14 +354,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             raise ValueError('対象選択を行う作業を選択してください')
         authorization = request.headers.get('authorization', '')
         await authorize(authorization, [TASKS[task_id]['domain']])
-        row = await run_blocking(lookups.prepare, payload.request_key, owner, task_id, payload.inputs)
+        row = await run_blocking(lookups.prepare, payload.request_key, actor.get(), task_id, payload.inputs)
         return lookups.result(row, authorization)
 
     @app.get('/target-lookups/{ident}')
     async def target_lookup(ident: str, request: Request):
         authorization = request.headers.get('authorization', '')
         # The lookup row is owner-bound. Revalidate its exact domain on every poll.
-        row = await asyncio.to_thread(store.target_lookup, ident, owner)
+        row = await asyncio.to_thread(store.target_lookup, ident, actor.get())
         await authorize(authorization, [TASKS[row['task_id']]['domain']])
         return lookups.result(row, authorization)
 
@@ -341,7 +369,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     def budget_details():
         with store.snapshot(view='configuration'):
             budget = store.budget()
-            return {**budget, "reservations": store.reservations(owner, budget["month"])}
+            return {**budget, "reservations": store.reservations(actor.get(), budget["month"])}
 
     @app.put("/budget")
     def set_budget(payload: Budget):
@@ -350,8 +378,8 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.get("/runs")
     async def runs(request: Request):
         def read_response():
-            with store.snapshot(view='runs', owner=owner):
-                listing = store.listing(owner)
+            with store.snapshot(view='runs', owner=actor.get()):
+                listing = store.listing(actor.get())
                 reviews, faxes, questions = store.listing_business_inputs(listing)
                 return listing, [{**run, 'business': business.projection(run, reviews.get(run['id']),
                     awaiting_fax=run['id'] in faxes, question=run['id'] in questions)} for run in listing]
@@ -365,14 +393,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     async def remove_history(body: HistoryRemoval):
         if not history_cleanup:
             raise HTTPException(status_code=404, detail='履歴削除は検証環境専用です')
-        return {'removed': await asyncio.to_thread(store.remove_history, owner, body.ids)}
+        return {'removed': await asyncio.to_thread(store.remove_history, actor.get(), body.ids)}
 
     @app.get('/run-history')
     async def run_history(request: Request, before_created: str | None = Query(default=None, max_length=64),
                           before_id: str | None = Query(default=None, max_length=128), unfinished: bool = False):
         def read_response():
             with store.snapshot():
-                page = store.run_history(owner, before_created=before_created,
+                page = store.run_history(actor.get(), before_created=before_created,
                                          before_id=before_id, unfinished=unfinished)
                 reviews, faxes, questions = store.listing_business_inputs(page['items'])
                 for run in page['items']:
@@ -391,7 +419,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
 
     @app.get('/run-lookup')
     async def run_lookup(request_key: str = Query(min_length=8, max_length=128)):
-        return {'run': await asyncio.to_thread(store.find_request, owner, request_key)}
+        return {'run': await asyncio.to_thread(store.find_request, actor.get(), request_key)}
 
     async def prepare_school(run):
         ident, generation = run['id'], run['generation']
@@ -418,6 +446,8 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.post("/runs", status_code=201)
     @_complete_request
     async def create_run(payload: NewRun, request: Request):
+        if actor.get() != operator and payload.task_id != "hospital_pending_faxes":
+            raise Conflict("未処理FAXのみ依頼できます")
         provider = await asyncio.to_thread(store.provider)
         injected = gemini_client if provider == 'gemini' else managed_client
         task = TASKS.get(payload.task_id) if payload.task_id else None
@@ -441,11 +471,11 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         await authorize(request.headers.get("authorization", ""), domains)
         task_inputs = {}
         if task and payload.task_id != "hospital_pending_faxes":
-            task_inputs = await asyncio.to_thread(tools.flow.selection, payload.task_id, owner, payload.selection_id, payload.target_keys, payload.layout_id)
+            task_inputs = await asyncio.to_thread(tools.flow.selection, payload.task_id, actor.get(), payload.selection_id, payload.target_keys, payload.layout_id)
         elif payload.selection_id or payload.target_keys or payload.layout_id is not None:
             raise ValueError("この作業では対象一覧の指定は使いません")
         if payload.task_id == 'hospital_pending_faxes':
-            source = await run_blocking(store.hospital_source, owner)
+            source = await run_blocking(store.hospital_source, actor.get())
             if payload.hospital_source_sha256 != (source or {}).get('sha256'):
                 raise Conflict('病院注文の原本セットが変わりました。対象一覧を再確認してください')
             if source:
@@ -457,14 +487,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             if payload.task_id == 'hospital_pending_faxes':
                 with store.read() as db:
                     row = db.execute('SELECT payload FROM selections WHERE id=? AND owner=? AND task_id=?',
-                                     (payload.pending_selection, owner, payload.task_id)).fetchone()
+                                     (payload.pending_selection, actor.get(), payload.task_id)).fetchone()
                 if not row or json.loads(row['payload']).get('direct_api') != sandbox.binding:
                     raise Conflict('未処理FAX一覧を再取得してください')
                 task_inputs['approved_faxes'] = [x['data'] for x in json.loads(row['payload'])['choices']]
             task_inputs.update(direct_api=sandbox.binding, direct_approved=True, start_approval=payload.direct_approval)
         school_copy = task and domains == ['school-lunch'] and sandbox.durable_store is not None
         initial_business = business.initial_state(payload.task_id) if school_copy else None
-        run, fresh = await run_blocking(store.create, owner, payload.request_key, instruction, domains, payload.cap_cents if payload.cap_cents is not None else config.get("run_cap_cents", 100), task_id=payload.task_id, task_inputs=task_inputs, provider=provider, initial_business=initial_business)
+        run, fresh = await run_blocking(store.create, actor.get(), payload.request_key, instruction, domains, payload.cap_cents if payload.cap_cents is not None else config.get("run_cap_cents", 100), task_id=payload.task_id, task_inputs=task_inputs, provider=provider, initial_business=initial_business)
         if fresh:
             tools.authorizations[run["id"]] = request.headers.get("authorization", "")
             if task and not school_copy:
@@ -478,25 +508,25 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                         asyncio.get_running_loop().call_exception_handler({
                             'message': 'Could not finalize school trial preparation', 'exception': task.exception()})
                 job.add_done_callback(settled)
-                return await run_blocking(store.get, run['id'], owner)
+                return await run_blocking(store.get, run['id'], actor.get())
             try:
                 await run_blocking(sandbox.prepare, run)
             except Exception as exc:
                 await run_blocking(store.update, run["id"], expected_generation=run['generation'], status="failed", reserved=0)
                 await run_blocking(store.event, run["id"], "error", {"message": str(exc) if isinstance(exc, Conflict) else "試用データの準備に失敗しました"})
-                return await asyncio.to_thread(store.get, run["id"], owner)
+                return await asyncio.to_thread(store.get, run["id"], actor.get())
             if payload.task_id == "lunch_import":
                 await run_blocking(store.update, run["id"], expected_generation=run['generation'], status="waiting_input")
                 await run_blocking(store.event, run["id"], "notice", {"message":"選択した学校・対象月と一致する原本を添付してください。添付が終わるまでエージェントは開始しません。"})
-                return await asyncio.to_thread(store.get, run["id"], owner)
+                return await asyncio.to_thread(store.get, run["id"], actor.get())
             if task:
                 await business.kick_many([run['id']])
-                return await asyncio.to_thread(store.get, run['id'], owner)
+                return await asyncio.to_thread(store.get, run['id'], actor.get())
             # Remote create/send must not be retried after an unknown outcome.
             try:
                 await managed.start(run)
             except asyncio.CancelledError:
-                current = await asyncio.to_thread(store.get, run["id"], owner)
+                current = await asyncio.to_thread(store.get, run["id"], actor.get())
                 if current["status"] in ("stopping", "stopped", "stop_pending", "rolled_back", "rollback_stop_pending"):
                     return current
                 raise
@@ -506,7 +536,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     return current
                 await run_blocking(store.event, run["id"], "error", {"message": LABELS[run["provider"]]+"の開始に失敗しました。管理画面で依頼の状態を確認してください。", "class": type(exc).__name__})
                 await managed.stop(run["id"], expected_generation=run['generation'])
-        return await asyncio.to_thread(store.get, run["id"], owner)
+        return await asyncio.to_thread(store.get, run["id"], actor.get())
 
     @app.get("/runs/{ident}")
     async def run_detail(ident: str, request: Request, events_after: int = Query(default=0, ge=0),
@@ -514,17 +544,17 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                          artifacts_after: int = Query(default=0, ge=0)):
         if fax_state not in ('', 'awaiting_approval'):
             raise ValueError('FAXの取得範囲が不正です')
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         if not owned(run) and run.get('task_id') in CONTRACTS and run['status'] in ('running', 'waiting_input', 'reconciliation_required'):
             await authorize(request.headers.get('authorization', ''), run['domains'])
             await asyncio.to_thread(business.adopt, run)
-            run = await asyncio.to_thread(store.get, ident, owner)
+            run = await asyncio.to_thread(store.get, ident, actor.get())
         if owned(run):
             await business.kick_many([ident], request.headers.get('authorization', ''))
 
         def read_response():
-            with store.snapshot(view='run', owner=owner, identities=[ident]):
-                current = store.get(ident, owner)
+            with store.snapshot(view='run', owner=actor.get(), identities=[ident]):
+                current = store.get(ident, actor.get())
                 from .execution_binding import native_upgrade
                 from .managed import SYSTEM
                 upgrade = native_upgrade(store, tools, current, SYSTEM,
@@ -569,7 +599,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     async def event_history(ident: str, before: int | None = Query(default=None, ge=1)):
         def read_response():
             with store.snapshot():
-                run = store.get(ident, owner)
+                run = store.get(ident, actor.get())
                 page = store.event_page(ident, before=before)
                 labels = tools.faxes.labels(ident, page['events'])
                 from .conversation import display_events
@@ -580,14 +610,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.post("/runs/{ident}/faxes/{fax_id}/decision")
     @_complete_request
     async def decide_fax(ident: str, fax_id: str, payload: FaxDecision, request: Request):
-        run = await asyncio.to_thread(store.get, ident, owner)
-        await authorize(request.headers.get("authorization", ""), run["domains"])
+        run = await asyncio.to_thread(store.get, ident, actor.get())
+        await authorize(request.headers.get("authorization", ""), run["domains"], run["owner"])
         tools.authorizations[ident] = request.headers.get("authorization", "")
         async with tools.lock(ident):
             if payload.cell_edits is not None or payload.restore_source:
                 if payload.approve or payload.message or (payload.restore_source and payload.cell_edits is not None):
                     raise ValueError("セル訂正と確定・訂正依頼は同時に行えません")
-                current = await asyncio.to_thread(store.get, ident, owner)
+                current = await asyncio.to_thread(store.get, ident, actor.get())
                 summary = ("保存済みの正本に確認案を戻しました。確定前に確認してください。" if payload.restore_source
                            else "利用者が原本と照合してセルを訂正しました。確定前に確認してください。")
                 return await tools.faxes.submit(current, fax_id, summary, cell_edits=payload.cell_edits,
@@ -597,7 +627,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             if owned(run) and item and item.get('decision') and all(item['decision'].get(key) == value for key, value in decision.items()):
                 result = {'ok': True, 'replayed': True}
             else:
-                current = await asyncio.to_thread(store.get, ident, owner)
+                current = await asyncio.to_thread(store.get, ident, actor.get())
                 result = await tools.faxes.decide(current, fax_id, payload.review_id, payload.approve, payload.message)
         if owned(run):
             if await run_blocking(business.decision_ready, ident, payload.approve, schedule=False):
@@ -609,7 +639,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     async def task_decision(ident: str, payload: FaxDecision, request: Request):
         if payload.restore_source or payload.cell_edits is not None:
             raise ValueError("セル訂正はFAXごとの確認案から実行してください")
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         await authorize(request.headers.get("authorization", ""),run["domains"])
         tools.authorizations[ident]=request.headers.get("authorization", "")
         async with tools.lock(ident):
@@ -617,7 +647,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             if review and review['id'] == payload.review_id and review.get('decision') == {'approve': payload.approve, 'message': payload.message}:
                 result = {'ok': True, 'replayed': True}
             else:
-                current = await asyncio.to_thread(store.get, ident, owner)
+                current = await asyncio.to_thread(store.get, ident, actor.get())
                 result = await tools.flow.decide(current,payload.review_id,payload.approve,payload.message)
         if owned(run):
             if await run_blocking(business.decision_ready, ident, payload.approve, review_id=payload.review_id, schedule=False):
@@ -627,20 +657,20 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.post("/runs/{ident}/reply")
     @_complete_request
     async def reply(ident: str, payload: Reply, request: Request):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         tools.authorizations[ident] = request.headers.get("authorization", "")
         await authorize(request.headers.get('authorization', ''), run['domains'])
         if owned(run):
             events = await asyncio.to_thread(store.events, ident, kinds=('operator_reply',))
             replies = [event['payload'] for event in events if event['kind'] == 'operator_reply']
             if payload.question_id and any(item.get('question_id') == payload.question_id and item.get('message') == payload.message and item.get('option') == payload.option for item in replies):
-                return await asyncio.to_thread(store.get, ident, owner)
+                return await asyncio.to_thread(store.get, ident, actor.get())
             answered = await run_blocking(business.shift_questions.answer, run, payload.message, payload.question_id, payload.option, schedule=False)
             if not answered:
                 answered = await run_blocking(business.answer_layout, run, payload.message, payload.question_id, payload.option, schedule=False)
             if answered:
                 await business.kick_many([ident])
-                return await asyncio.to_thread(store.get, ident, owner)
+                return await asyncio.to_thread(store.get, ident, actor.get())
             state = await asyncio.to_thread(business.state, ident) if run['task_id'] == 'lunch_import' else None
             if state is not None and state['phase'] == 'source':
                 events = await asyncio.to_thread(store.events, ident, kinds=('source',))
@@ -648,13 +678,13 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     raise Conflict('選択した学校・月と一致する原本を添付してください')
                 await run_blocking(business.source_ready, run, schedule=False)
                 await business.kick_many([ident])
-                return await asyncio.to_thread(store.get, ident, owner)
-            if business.budget_paused(await run_blocking(store.get, ident, owner)):
+                return await asyncio.to_thread(store.get, ident, actor.get())
+            if business.budget_paused(await run_blocking(store.get, ident, actor.get())):
                 raise Conflict('AI利用上限に達したため、この回答は受け付けられません。作業一覧で依頼の状態を確認してください。')
             await managed.reply(ident, payload.message, payload.question_id, payload.option)
             await run_blocking(business.checkpoint, ident, phase='analysing')
             await business.kick_many([ident])
-            return await asyncio.to_thread(store.get, ident, owner)
+            return await asyncio.to_thread(store.get, ident, actor.get())
         if run.get("task_id")=="lunch_import" and not run["session_id"]:
             await authorize(request.headers.get("authorization", ""),run["domains"])
             events = await asyncio.to_thread(store.events, ident, kinds=('source',))
@@ -676,28 +706,28 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     return current
                 await run_blocking(store.event, ident,"error",{"message":"開始結果を照合してください。自動再送は行いません。"})
                 await managed.stop(ident, expected_generation=run['generation'])
-                return await asyncio.to_thread(store.get, ident, owner)
-            return await asyncio.to_thread(store.get, ident, owner)
+                return await asyncio.to_thread(store.get, ident, actor.get())
+            return await asyncio.to_thread(store.get, ident, actor.get())
         await managed.reply(ident, payload.message, payload.question_id, payload.option)
-        return await asyncio.to_thread(store.get, ident, owner)
+        return await asyncio.to_thread(store.get, ident, actor.get())
 
     @app.post("/runs/{ident}/resume")
     @_complete_request
     async def resume(ident: str, request: Request):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         await authorize(request.headers.get('authorization', ''), run['domains'])
         async with control_lock(ident):
             if owned(run) and business.budget_paused(run):
                 await run_blocking(business.begin_reconciliation, run)
                 await business.kick_many([ident], request.headers.get('authorization', ''))
-                return await run_blocking(store.get, ident, owner)
+                return await run_blocking(store.get, ident, actor.get())
             tools.authorizations[ident] = request.headers.get('authorization', '')
             return await managed.resume(ident)
 
     @app.post('/runs/{ident}/upgrade-native')
     @_complete_request
     async def upgrade_native(ident: str, payload: NativeUpgrade, request: Request):
-        run = await run_blocking(store.get, ident, owner)
+        run = await run_blocking(store.get, ident, actor.get())
         await authorize(request.headers.get('authorization', ''), run['domains'])
         async with control_lock(ident):
             if managed.tasks.get(ident) and not managed.tasks[ident].done():
@@ -709,19 +739,19 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             await run_blocking(business.begin_reconciliation, run)
             if owned(run) and business.budget_paused(run):
                 await business.kick_many([ident], request.headers.get('authorization', ''))
-                return await run_blocking(store.get, ident, owner)
+                return await run_blocking(store.get, ident, actor.get())
             return await managed.resume(ident)
 
     @app.post('/runs/{ident}/reconcile-business')
     @_complete_request
     async def reconcile_business(ident: str, request: Request):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         await authorize(request.headers.get('authorization', ''), run['domains'])
         if not owned(run):
             raise Conflict('共通業務進行を利用している依頼ではありません')
         await run_blocking(business.begin_reconciliation, run)
         await business.kick_many([ident], request.headers.get('authorization', ''))
-        return await asyncio.to_thread(store.get, ident, owner)
+        return await asyncio.to_thread(store.get, ident, actor.get())
 
     @app.post('/runs/{ident}/resume-fax-review')
     @_complete_request
@@ -729,11 +759,11 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         from .fax_review_resume import reopen
         from .managed import SYSTEM
 
-        run = await run_blocking(store.get, ident, owner)
+        run = await run_blocking(store.get, ident, actor.get())
         authorization = request.headers.get('authorization', '')
         await authorize(authorization, run['domains'])
         async with control_lock(ident), tools.lock(ident):
-            current = await run_blocking(store.get, ident, owner)
+            current = await run_blocking(store.get, ident, actor.get())
             if current['status'] == 'running' and business.fax_review_only(current):
                 return current
             if any(task is not None and not task.done() for task in (managed.tasks.get(ident), business.jobs.get(ident))):
@@ -741,19 +771,19 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             tools.authorizations[ident] = authorization
             await reopen(business, current, SYSTEM)
         await business.kick_many([ident], authorization)
-        return await run_blocking(store.get, ident, owner)
+        return await run_blocking(store.get, ident, actor.get())
 
     @app.post('/runs/{ident}/trial-menu-amount')
     @_complete_request
     async def trial_menu_amount(ident: str, payload: TrialMenuAmount, request: Request):
-        run=await run_blocking(store.get,ident,owner)
+        run=await run_blocking(store.get,ident,actor.get())
         await authorize(request.headers.get('authorization',''),run['domains'])
         if not owned(run) or run.get('task_id') != 'hospital_pending_faxes' or run['domains'] != ['hospital'] or run['status'] in (
                 'completed','stopped','rolled_back','stopping','stop_pending','rollback_stop_pending'):
             raise Conflict('未完了の病院試用コピーだけ変更できます')
         async with control_lock(ident):
             async with tools.workflow_locks.setdefault(ident,asyncio.Lock()):
-                run=await run_blocking(store.get,ident,owner)
+                run=await run_blocking(store.get,ident,actor.get())
                 if run['status'] in ('completed','stopped','rolled_back','stopping','stop_pending','rollback_stop_pending'):
                     raise Conflict('停止済み・完了済みの試用コピーは変更しません')
                 await run_blocking(business.require_copy,run)
@@ -792,7 +822,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     SERVER_EXECUTION.reset(server_token)
                 await run_blocking(business.begin_reconciliation,run)
         await business.kick_many([ident],request.headers.get('authorization',''))
-        return await run_blocking(store.get,ident,owner)
+        return await run_blocking(store.get,ident,actor.get())
 
     @asynccontextmanager
     async def completed_invoice_context(run, order_id):
@@ -811,14 +841,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             await sandbox.release_completed(ident,expected_generation=run['generation'])
 
     async def register_trial_order_input(ident, payload, request, *, invoice=False):
-        run = await run_blocking(store.get, ident, owner)
+        run = await run_blocking(store.get, ident, actor.get())
         await authorize(request.headers.get('authorization', ''), run['domains'])
         if not owned(run) or run.get('task_id') != 'hospital_pending_faxes' or run['domains'] != ['hospital']:
             raise Conflict('病院試用コピーだけ変更できます')
         async with control_lock(ident):
             async with AsyncExitStack() as execution:
                 await execution.enter_async_context(tools.workflow_locks.setdefault(ident,asyncio.Lock()))
-                run = await run_blocking(store.get, ident, owner)
+                run = await run_blocking(store.get, ident, actor.get())
                 output_only = invoice and run['status']=='completed'
                 if run['status'] in ('stopped','rolled_back','stopping','stop_pending','rollback_stop_pending') or (run['status']=='completed' and not output_only):
                     raise Conflict('停止済み・完了済みの試用コピーは変更しません')
@@ -842,7 +872,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                         **upgrade.model_dump(), **({'output_only':True} if output_only else {}))
                     if not output_only:
                         await managed.resume(ident)
-                        run = await run_blocking(store.get, ident, owner)
+                        run = await run_blocking(store.get, ident, actor.get())
                 current_binding = None
                 if await run_blocking(store.latest_event, ident, 'execution_binding'):
                     current_binding = await run_blocking(record, store, tools, run, SYSTEM)
@@ -904,7 +934,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     await run_blocking(business.begin_reconciliation, run)
         if not output_only:
             await business.kick_many([ident], request.headers.get('authorization', ''))
-        return await run_blocking(store.get, ident, owner)
+        return await run_blocking(store.get, ident, actor.get())
 
     @app.post('/runs/{ident}/trial-area-names')
     @_complete_request
@@ -918,10 +948,10 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
 
     @app.post("/runs/{ident}/stop")
     async def stop(ident: str):
-        await asyncio.to_thread(store.get, ident, owner)
+        await asyncio.to_thread(store.get, ident, actor.get())
         async with control_lock(ident):
             await managed.stop(ident)
-        return await asyncio.to_thread(store.get, ident, owner)
+        return await asyncio.to_thread(store.get, ident, actor.get())
 
     @app.post("/runs/{ident}/rollback")
     @_complete_request
@@ -930,22 +960,22 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             return await restore_run(ident)
 
     async def restore_run(ident):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         if run["status"] == "rolled_back":
             return run
         if run["status"] == "rollback_stop_pending":
             await managed.stop(ident)
-            return await asyncio.to_thread(store.get, ident, owner)
+            return await asyncio.to_thread(store.get, ident, actor.get())
         await managed.stop(ident)
         async with tools.lock(ident):
-            stopped = await asyncio.to_thread(store.get, ident, owner)
+            stopped = await asyncio.to_thread(store.get, ident, actor.get())
             result = await sandbox.restore(stopped)
             await run_blocking(store.finish_rollback, ident, stopped['generation'], result)
-        return await asyncio.to_thread(store.get, ident, owner)
+        return await asyncio.to_thread(store.get, ident, actor.get())
 
     @app.post("/runs/{ident}/refresh-usage")
     async def refresh(ident: str):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         if run.get("task_id")=="lunch_import" and not run["session_id"] and run["status"] in ("waiting_input","stopped","rolled_back"):
             return {"run":run,"budget":await asyncio.to_thread(store.budget),"notice":"モデル開始前のためモデル利用料金はありません。"}
         release = (run["status"] == "completed"
@@ -960,7 +990,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.post("/runs/{ident}/sources")
     @_complete_request
     async def source(ident: str, request: Request, file: UploadFile = File(), domain: str = Form(), binding: str = Form()):
-        run = await asyncio.to_thread(store.get, ident, owner)
+        run = await asyncio.to_thread(store.get, ident, actor.get())
         if run["status"] != "waiting_input":
             raise Conflict("確認待ちの依頼に原本を添付してください")
         if domain not in run["domains"]:
@@ -989,14 +1019,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             (folder / (source_id+".json")).write_text(json.dumps({"domain": domain, "binding": values,
                     "name": Path(file.filename or "source.pdf").name, "mime": file.content_type or "application/octet-stream"}))
             artifact = tools.artifact(ident, content, Path(file.filename or "source.pdf").name)
-            store.event(ident, "source", {"source_id": source_id, "domain": domain, "binding": values, "artifact": artifact, "confirmed_by": owner})
+            store.event(ident, "source", {"source_id": source_id, "domain": domain, "binding": values, "artifact": artifact, "confirmed_by": actor.get()})
             return {"source_id": source_id, "artifact": artifact}
 
         return await run_blocking(save_source)
 
     @app.get("/runs/{ident}/question-drawings/{digest}")
     def question_drawing(ident: str, digest: str, question_id: str):
-        run = store.get(ident, owner)
+        run = store.get(ident, actor.get())
         question = store.pending_question(ident) if run['status'] == 'waiting_input' else None
         if not question or question.get('question_id') != question_id or question.get('question_map', {}).get('sha256') != digest:
             raise Conflict('現在表示中の質問の原本ではありません')
@@ -1014,7 +1044,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                           page: int | None = Query(None, ge=1)):
         from .fax_preview import read_overlay, render_original_page, review_evidence_id
 
-        run = await run_blocking(store.get, ident, owner)
+        run = await run_blocking(store.get, ident, actor.get())
         authorization = request.headers.get("authorization", "")
         await authorize(authorization, run["domains"])
         item = await run_blocking(tools.faxes.item, ident, fax_id)
@@ -1051,14 +1081,14 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
             else:
                 data = await run_blocking(read_overlay, sandbox.path(ident) / "data" / "hospital", item, response.json())
         current = await run_blocking(tools.faxes.item, ident, fax_id)
-        latest = await run_blocking(store.get, ident, owner)
+        latest = await run_blocking(store.get, ident, actor.get())
         if (latest["generation"] != run["generation"] or latest["status"] in ("rolled_back", "rollback_stop_pending")
                 or not current or (current.get("review") or {}).get("id") != review_id):
             raise Conflict("最新のFAX確認案を開いてください")
         return Response(data, media_type="image/png", headers=headers)
 
     def verified_artifact(ident, artifact_id):
-        run = store.get(ident, owner)
+        run = store.get(ident, actor.get())
         if run["status"] in ("rolled_back", "rollback_stop_pending"):
             raise Conflict("復元前の出力は旧版です。履歴は保持されていますが業務出力として配布しません")
         with store.read() as db:
