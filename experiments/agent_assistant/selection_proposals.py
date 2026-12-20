@@ -20,6 +20,20 @@ def month_label(month):
     return f'{year}年{number}月'
 
 
+def saved_schedule_month(run):
+    """Group custom periods by their recorded start without parsing a run label."""
+    month = run.get('target_month')
+    if isinstance(month, str) and len(month) == 7:
+        try:
+            return date.fromisoformat(month + '-01').isoformat()[:7]
+        except ValueError:
+            pass
+    try:
+        return date.fromisoformat(run['start_date']).isoformat()[:7]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def rank_months(months, preferred):
     return sorted(set(months), key=lambda value: (value != preferred, abs(int(value[:4])*12+int(value[5:])-int(preferred[:4])*12-int(preferred[5:])), value))
 

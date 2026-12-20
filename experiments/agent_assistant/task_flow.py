@@ -15,6 +15,7 @@ from .fax_workflow import digest
 from .store import Conflict
 from .sandbox import run_blocking
 from .tasks import TASKS
+from .selection_proposals import saved_schedule_month
 from .lunch_questions import LunchQuestions
 
 
@@ -231,8 +232,8 @@ class TaskFlow:
                 if kind in ('candidate', 'confirmed_candidate'):
                     available_runs = rows(await self.read(run, 'shift_get_runs'))
                     eligible = [item for item in available_runs if kind != 'confirmed_candidate' or item.get('confirmed')]
-                    months = [item['target_month'] for item in eligible if item.get('target_month')]
-                    counts = {month: sum(item.get('target_month') == month for item in eligible) for month in months}
+                    months = [month for item in eligible if (month := saved_schedule_month(item))]
+                    counts = {month: months.count(month) for month in set(months)}
                     month_choices = [{'month': month, 'label': month_label(month), 'reason': f'保存済み勤務表 {counts[month]}件'} for month in rank_months(months, current)]
                 elif task_id == 'shift_absence':
                     period_matches = []
@@ -316,15 +317,18 @@ class TaskFlow:
                 choices = [dict(key=str(x['id']), label=x['name'], data=x) for x in staff] if kind == 'staff' else [dict(key=inputs['month'],label=inputs['month']+' の勤務計画',data={'month':inputs['month']})]
             elif kind in ('candidate','confirmed_candidate'):
                 for item in available_runs:
-                    if item.get('target_month') != inputs.get('month'):
+                    if not inputs.get('month') or saved_schedule_month(item) != inputs['month']:
                         continue
+                    period_label = month_label(inputs['month'])
+                    if item.get('target_month') != inputs['month']:
+                        period_label = f"{item['start_date']} 開始"
                     detail = await self.read(run,'shift_get_run',{'ids':{'run_id':item['id']}})
                     if kind=='candidate' and not detail.get('candidates') and detail.get('status') in ('failed','error'):
-                        choices.append(dict(key=f"{item['id']}:failed",label=f"{month_label(inputs['month'])} ／ 作成できなかった勤務案・不足理由",data={'run_id':item['id'],'candidate_id':None}))
+                        choices.append(dict(key=f"{item['id']}:failed",label=f"{period_label} ／ 作成できなかった勤務案・不足理由",data={'run_id':item['id'],'candidate_id':None}))
                     for candidate in detail.get('candidates',[]):
                         if kind == 'confirmed_candidate' and (not detail.get('confirmed') or candidate['id'] != detail.get('selected_candidate_id')):
                             continue
-                        choices.append(dict(key=f"{item['id']}:{candidate['id']}",label=f"{month_label(inputs['month'])} ／ {'確定済み' if detail.get('confirmed') else '勤務案'} ／ {detail.get('confirmed_at') or detail.get('created_at') or '作成日時の記録なし'} ／ 候補{len([x for x in choices if x['data']['run_id']==item['id']])+1}",data={'run_id':item['id'],'candidate_id':candidate['id']}))
+                        choices.append(dict(key=f"{item['id']}:{candidate['id']}",label=f"{period_label} ／ {'確定済み' if detail.get('confirmed') else '勤務案'} ／ {detail.get('confirmed_at') or detail.get('created_at') or '作成日時の記録なし'} ／ 候補{len([x for x in choices if x['data']['run_id']==item['id']])+1}",data={'run_id':item['id'],'candidate_id':candidate['id']}))
             else:
                 schools = rows(await self.read(run,'lunch_get_schools'))
                 if inputs.get('facility_id') is not None and inputs['facility_id'] not in {school['id'] for school in schools}:
@@ -896,7 +900,7 @@ class TaskFlow:
                 if not any(str(x['parameters'].get('ids',{}).get('candidate_id'))==str(candidate) for x in entries('shift_get_validation')):
                     raise Conflict('勤務候補の不足・違反の検証結果が必要です')
                 data=entry['data']
-                if data.get('target_month') != inputs['month']:
+                if saved_schedule_month(data) != inputs['month']:
                     raise Conflict('勤務候補の対象月が一致しません')
                 if run['task_id']=='shift_export' and not data.get('confirmed'): raise Conflict('未確定の勤務表です')
             if spec['terminal'] and not all(entries(name) for name in ('shift_get_staff','shift_get_constraints','shift_get_settings','shift_get_period','shift_get_demands','shift_get_workdays')):

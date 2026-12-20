@@ -159,3 +159,11 @@ def test_source_selection_is_owner_bound_and_propagates_frozen_copy(tmp_path,mon
             await tools.flow.options('shift_check',{'source_run_id':'a'*32},'operator','')
         assert not native.writes
     asyncio.run(scenario())
+
+
+def test_saved_schedule_month_uses_recorded_period_for_non_month_labels():
+    from experiments.agent_assistant.selection_proposals import saved_schedule_month
+    assert saved_schedule_month({'target_month': '2026-08', 'start_date': '2026-07-21'}) == '2026-08'
+    assert saved_schedule_month({'target_month': 'pdf-import', 'start_date': '2026-07-21'}) == '2026-07'
+    assert saved_schedule_month({'target_month': 'legacy'}) is None
+    assert saved_schedule_month({'target_month': '2026-15'}) is None
