@@ -474,6 +474,7 @@ jobs:
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build \
             --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" \
+            --build-arg NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=true \
             --build-arg "PORTAL_AUTH_PROXY_TARGET=${{ inputs.deploy_portal_auth && 'https://portal-auth-prod-avlnzjjrca-dt.a.run.app' || '' }}" \
             --build-arg "API_PROXY_TARGET=${WORKER_URL}" \
             --build-arg "SHIFT_WEB_PROXY_TARGET=${SHIFT_WEB_URL}" \
