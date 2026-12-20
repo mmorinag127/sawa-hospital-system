@@ -112,6 +112,11 @@ class TrialMenuAmount(BaseModel):
     reason: str = Field(min_length=1,max_length=1000)
 
 
+class FaxMenuAmount(TrialMenuAmount):
+    block_id: int = Field(gt=0)
+    provisional: bool = Field(strict=True)
+
+
 class TrialAreaNames(BaseModel):
     model_config = ConfigDict(extra='forbid')
     order_id: str = Field(pattern=r'^[A-Za-z0-9_-]+$')
@@ -258,6 +263,8 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
         # A distinct namespace fails closed when a newer proxy reaches an older worker.
         if request.url.path.startswith("/hospital-user/"):
             path = request.url.path[len("/hospital-user"):]
+            if path.rstrip('/').split('/')[-1].startswith('trial-'):
+                return JSONResponse({"detail": "試用管理者専用の操作です"}, status_code=403)
             if not (path in {"/config", "/tasks", "/runs", "/run-history", "/run-lookup"}
                     or path.startswith(("/runs/", "/target-lookups/", "/tasks/hospital_pending_faxes/"))):
                 return JSONResponse({"detail": "試用管理者専用の操作です"}, status_code=403)
@@ -776,9 +783,21 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
     @app.post('/runs/{ident}/trial-menu-amount')
     @_complete_request
     async def trial_menu_amount(ident: str, payload: TrialMenuAmount, request: Request):
+        return await register_menu_amount(ident, payload, request)
+
+    @app.post('/runs/{ident}/fax-menu-amount')
+    @_complete_request
+    async def fax_menu_amount(ident: str, payload: FaxMenuAmount, request: Request):
+        if payload.provisional == direct or not payload.reason.strip():
+            raise Conflict('登録先と数量の確認根拠を確認してください')
+        return await register_menu_amount(ident, payload, request)
+
+    async def register_menu_amount(ident, payload, request):
+        inline = isinstance(payload, FaxMenuAmount)
         run=await run_blocking(store.get,ident,actor.get())
         await authorize(request.headers.get('authorization',''),run['domains'])
-        if not owned(run) or run.get('task_id') != 'hospital_pending_faxes' or run['domains'] != ['hospital'] or run['status'] in (
+        tasks = ('hospital_pending_faxes', 'hospital_review_faxes') if inline else ('hospital_pending_faxes',)
+        if not owned(run) or run.get('task_id') not in tasks or run['domains'] != ['hospital'] or run['status'] in (
                 'completed','stopped','rolled_back','stopping','stop_pending','rollback_stop_pending'):
             raise Conflict('未完了の病院試用コピーだけ変更できます')
         async with control_lock(ident):
@@ -789,6 +808,36 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 await run_blocking(business.require_copy,run)
                 tools.authorizations[ident]=request.headers.get('authorization','')
                 from .business_contracts import OWNER_INPUT_EXECUTION,SERVER_EXECUTION
+                if inline:
+                    from .fax_guidance import current_block, registration_names
+                    state = run['task_inputs']['business_workflow']
+                    if state.get('phase') == 'fax_input':
+                        block = await run_blocking(store.latest_event, ident, 'fax_completion_blocked')
+                        ready = state.get('block_id') == payload.block_id
+                    else:
+                        block = await run_blocking(current_block, store, ident)
+                        ready = state.get('phase') == 'support' and state.get('attempts', 0) >= 4
+                    if (not ready
+                            or not block or block['id'] != payload.block_id
+                            or payload.name.strip() not in registration_names(block['payload']['items'])):
+                        raise Conflict('修正対象が変わりました。依頼を開き直してください')
+                    await business.require_binding(run)
+                    await tools.sandbox.start(run)
+                    # Check the native resolution again before committing a shared setting.
+                    order_ids = {row.get('order_id') for row in block['payload']['items']
+                                 if payload.name.strip() in registration_names([row])}
+                    matching = [item for item in await run_blocking(tools.faxes.items, ident)
+                                if item['snapshot'].get('order_id') in order_ids and item['state'] == 'approved']
+                    for candidate in matching:
+                        captured = await tools.faxes.capture(run, candidate)
+                        decision = candidate.get('decision') or {}
+                        if (not decision.get('approve') or decision.get('native_signature') != captured['signature']
+                                or decision.get('approved_revision') != captured['revision']):
+                            raise Conflict('承認後に注文が変わりました。登録前に最新の内容を再確認してください')
+                        if payload.name.strip() in registration_names([captured['workflow']]):
+                            break
+                    else:
+                        raise Conflict('現在の注文に該当する不足がありません。登録せずに再照合してください')
                 command='owner-menu-'+hashlib.sha256(json.dumps(payload.model_dump(),sort_keys=True).encode()).hexdigest()
                 old_status=run['status']
                 await run_blocking(store.update,ident,expected_generation=run['generation'],status='running')
@@ -801,6 +850,11 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                         'reason':payload.reason}},command)
                     if result.get('ok') is not True:
                         await run_blocking(store.update,ident,expected_generation=run['generation'],status=old_status)
+                        if inline:
+                            status = result.get('status')
+                            if status in (401, 403):
+                                raise HTTPException(status_code=status, detail='メニューマスターの登録権限を確認してください。登録は行われていません。')
+                            raise HTTPException(status_code=400, detail='一人量を登録できませんでした。同名の登録、数量、単位を確認し、登録済みの場合は再照合してください。')
                         raise HTTPException(status_code=400,detail=result)
                     item=result['data']['item']
                     checked=await tools.execute(ident,run['generation'],'hospital_get_menu_master',{'parameters':{
@@ -809,7 +863,7 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                     if (checked.get('ok') is not True or actual.get('name') != payload.name.strip()
                             or actual.get('qty_per_serving') != payload.quantity or actual.get('unit_type') != payload.unit):
                         raise Conflict('登録した一人量の再読込みが一致しません')
-                    await run_blocking(store.event,ident,'trial_provisional_menu_amount',{
+                    await run_blocking(store.event,ident,'fax_registered_menu_amount' if direct else 'trial_provisional_menu_amount',{
                         **payload.model_dump(),'menu_master_id':item['id'],'command_id':command,
                         'readback_command_id':checked['command_id']})
                 except HTTPException:
@@ -820,6 +874,8 @@ def create_app(config, root, *, managed_client=None, gemini_client=None):
                 finally:
                     OWNER_INPUT_EXECUTION.reset(owner_token)
                     SERVER_EXECUTION.reset(server_token)
+                if inline and any(item['state'] == 'awaiting_approval' for item in await run_blocking(tools.faxes.items, ident)):
+                    return await run_blocking(store.get, ident, actor.get())
                 await run_blocking(business.begin_reconciliation,run)
         await business.kick_many([ident],request.headers.get('authorization',''))
         return await run_blocking(store.get,ident,actor.get())

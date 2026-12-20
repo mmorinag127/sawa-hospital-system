@@ -175,7 +175,7 @@ class WorkflowCompletion:
 
     async def owner_amount_evidence(self, run, command):
         from .business_contracts import OWNER_INPUT_EXECUTION
-        events=await run_blocking(self.tools.store.events,run['id'],kinds=('trial_provisional_menu_amount',))
+        events=await run_blocking(self.tools.store.events,run['id'],kinds=('trial_provisional_menu_amount','fax_registered_menu_amount'))
         settings={event['payload']['menu_master_id']:event['payload'] for event in events}
         evidence=[]
         for item_id,expected in settings.items():
@@ -248,6 +248,7 @@ class WorkflowCompletion:
             current = await self.tools.faxes.capture(run, item)
             readiness = await self.tools.faxes.quantity_review(run, item, current)
             if not readiness['quantity_ready']:
+                await run_blocking(self.tools.faxes.reopen_quantity, run, item['fax_id'], current, readiness)
                 blocked.append({'original':item['snapshot'].get('name',item['fax_id']),
                     'order_id':oid,'quantity_review':readiness})
                 continue

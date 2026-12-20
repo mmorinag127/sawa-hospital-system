@@ -667,3 +667,28 @@ def test_approval_reads_one_basis_and_keeps_proposal_separate(setup):
         assert native.sheets['OA']['rows'][0][1] == 0
         assert tools.faxes.item(run['id'], 'A')['decision']['native_signature'] == review['native_signature']
     asyncio.run(scenario())
+
+
+def test_reopen_only_the_unresolved_quantity_and_require_fresh_approval(setup):
+    async def scenario():
+        store,native,tools,run=setup
+        for source in native.sources.values():
+            source['status']='completed'
+        await tools.faxes.refresh(run)
+        for fax in ('A','B'):
+            review=(await tools.faxes.submit(run,fax,'照合'))['review']
+            await tools.faxes.decide(run,fax,review['id'],True,'')
+        original=tools.faxes.item(run['id'],'A')
+        other=tools.faxes.item(run['id'],'B')
+        current=await tools.faxes.capture(run,original)
+        issues={'quantity_ready':False,'cell_issues':[{'row_index':0,'column_index':1}]}
+        tools.faxes.reopen_quantity(run,'A',current,issues)
+        reopened=tools.faxes.item(run['id'],'A')
+        assert reopened['decision'] is None and reopened['state']=='awaiting_approval'
+        assert reopened['review']['sheet']==original['review']['sheet']
+        assert tools.faxes.item(run['id'],'B')==other
+        with pytest.raises(Conflict):
+            await tools.faxes.decide(run,'A',original['review']['id'],True,'')
+        assert reopened['review']['id']!=original['review']['id']
+        assert not native.writes
+    asyncio.run(scenario())

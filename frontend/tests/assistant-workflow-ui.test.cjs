@@ -1166,3 +1166,22 @@ for (const direct of [false,true]) test('FAX corrections point to the right data
   assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  }finally{await h.close();}
 });
+
+for(const direct of [false,true])test('register a missing garnish in the same request direct='+direct,async()=>{
+ const initial={...makeRun('running'),task_id:'hospital_pending_faxes',pending_question:null,
+  business:{state:'review',title:'修正',message:'不足',next_action:'correct',block_id:7,menu_names:['小松菜'],
+  issues:[{kind:'garnish',target:'11/29 夕 小松菜',reason:'1人前数量・単位'}]}};
+ const h=await mount({initial,beforeGet:async url=>url===base+'/config'?{data:{...config,direct}}:undefined,
+  beforePost:async(url,body)=>{if(url.endsWith('/fax-menu-amount'))return {data:initial};}});
+ try{
+  const form=h.document.querySelector('[aria-label="修正が必要な注文"] form');
+  assert.equal(form.elements.quantity.value,'');assert.equal(form.elements.unit.value,'');
+  await h.change(form.elements.quantity,'30');await h.change(form.elements.unit,'g');
+  await h.change(form.elements.reason,'試験献立表');
+  await h.click(h.button(direct?'メニューマスターに登録して続行':'試用コピーに登録して続行'));
+  const writes=h.calls.filter(c=>c.method==='post');
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].url,base+'/runs/'+initial.id+'/fax-menu-amount');
+  assert.deepEqual(writes[0].body,{name:'小松菜',quantity:30,unit:'g',reason:'試験献立表',provisional:!direct,block_id:7});
+ }finally{await h.close();}
+});

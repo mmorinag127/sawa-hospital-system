@@ -54,3 +54,24 @@ def fax_guidance(items):
                     'hospital_confirm_order':'注文確定'}.get(item.get('operation'), '注文処理')
             issues['validation', order, step + 'で入力内容を確認できませんでした'] = None
     return [{'kind': kind, 'target': target, 'reason': reason} for kind, target, reason in issues]
+
+
+def registration_names(items):
+    """Only missing side dishes can be resolved by creating a garnish master."""
+    names = {}
+    for item in items:
+        resolution = item.get('menu_amount_resolution') or {}
+        for line in resolution.get('affected_lines') or []:
+            name = line.get('menu_name')
+            if (line.get('is_garnish') is True and isinstance(name, str) and name.strip()
+                    and set(line.get('unresolved_fields') or []) == {'qty_per_serving', 'unit_type'}):
+                names[name.strip()] = None
+    return list(names)
+
+
+def current_block(store, ident):
+    support = store.latest_event(ident, 'business_support')
+    if not support or support['payload'].get('class') != 'BusinessInputRequired':
+        return None
+    blocked = store.latest_event(ident, 'fax_completion_blocked')
+    return blocked if blocked and blocked['id'] < support['id'] else None

@@ -112,6 +112,8 @@ class BusinessWorkflow:
         state=self.state(run['id'])
         attempt={'epoch':state.get('epoch',0)+1} if not self.budget_paused(run) and run.get('task_id') in (
             'hospital_pending_faxes','hospital_review_faxes') else {}
+        if state.get('phase') == 'fax_input':
+            attempt.update(phase='saving', epoch=state.get('epoch', 0)+1)
         return self.checkpoint(run['id'],attempts=0,next_attempt=0,**attempt)
 
     @staticmethod
@@ -160,6 +162,8 @@ class BusinessWorkflow:
             return
         if authorization:
             self.tools.authorizations[ident] = authorization
+        if run['task_inputs'].get('business_workflow', {}).get('phase') == 'fax_input':
+            return
         old = self.jobs.get(ident)
         if not old or old.done():
             self.jobs[ident] = asyncio.create_task(self.drive(ident))
@@ -396,6 +400,8 @@ class BusinessWorkflow:
     async def advance(self, ident):
         run = await run_blocking(self.store.get, ident)
         state = run['task_inputs']['business_workflow']
+        if state.get('phase') == 'fax_input':
+            return False
         if run['status'] == 'completed':
             await self.release_completed(run)
             await run_blocking(self.checkpoint, ident, phase='completed')
@@ -607,6 +613,14 @@ class BusinessWorkflow:
                 from .recovery import RecoveryPending
                 from .workflow_completion import BusinessInputRequired
                 state = await run_blocking(self.state, ident)
+                if isinstance(exc, BusinessInputRequired):
+                    run = await run_blocking(self.store.get, ident)
+                    if self.tools.faxes.active(run):
+                        blocked = await run_blocking(self.store.latest_event, ident, 'fax_completion_blocked')
+                        if blocked:
+                            await run_blocking(self.checkpoint, ident, phase='fax_input', block_id=blocked['id'],
+                                               attempts=0, next_attempt=0, expected_epoch=state.get('epoch'))
+                            return
                 attempt = state.get('attempts', 0) + 1
                 delay = min(300, 15 * 2 ** min(attempt, 4))
                 retryable = isinstance(exc, (RecoveryPending, httpx.TransportError, TimeoutError, ConnectionError)) or isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code >= 500
@@ -680,6 +694,9 @@ class BusinessWorkflow:
                 return False
         elif not approve:
             self.checkpoint(ident, phase='correction', epoch=self.state(ident).get('epoch', 0) + 1)
+        elif self.tools.faxes.active(run) and self.state(ident).get('phase') in ('fax_input', 'support') and approve:
+            if all(item['state'] in ('approved', 'completed') for item in self.tools.faxes.items(ident)):
+                self.begin_reconciliation(run)
         elif self.tools.faxes.active(run) and not all(item['state'] in ('approved', 'completed') for item in self.tools.faxes.items(ident)):
             self.checkpoint(ident, phase='correction')
         if schedule:
@@ -699,6 +716,8 @@ class BusinessWorkflow:
             status, title, message, action = 'archived', '作業を停止しました', 'この依頼は処理を続けません。実行履歴は保持されています。', 'none'
         elif run['status'] == 'preparing' and run['domains'] == ['school-lunch']:
             status, title, message, action = 'working', '学校給食の作業データを準備しています', 'この依頼専用のコピーを保存しています。準備が終わるまで原本添付やAI処理は開始しません。', 'none'
+        elif phase == 'fax_input':
+            status, title, message, action = 'review', '注文の修正内容を確認してください', '不足項目を入力すると、この依頼を続行します。', 'correct'
         elif self.budget_paused(run):
             review_ready = (review and review['state'] == 'awaiting_approval' and run['task_id'] != 'hospital_review_faxes'
                             or (any(item['state'] == 'awaiting_approval' for item in faxes) if awaiting_fax is None else awaiting_fax))
@@ -726,14 +745,22 @@ class BusinessWorkflow:
             if receipt:
                 message = f'{receipt}を保存しました。' + message
         issues = []
-        if (detail and phase == 'support' and status == 'checking'
+        fixes = {}
+        if (detail and ((phase == 'support' and status == 'checking') or (phase == 'fax_input' and status == 'review'))
                 and run['task_id'] in ('hospital_pending_faxes', 'hospital_review_faxes')):
-            support = self.store.latest_event(run['id'], 'business_support')
+            support = self.store.latest_event(run['id'], 'business_support') if phase == 'support' else None
             failure = support['payload'] if support else {}
-            if failure.get('class') == 'BusinessInputRequired':
+            if phase == 'fax_input' or failure.get('class') == 'BusinessInputRequired':
                 blocked = self.store.latest_event(run['id'], 'fax_completion_blocked')
-                if blocked and blocked['id'] < support['id']:
-                    from .fax_guidance import fax_guidance
+                if blocked and (blocked['id'] == state.get('block_id') if phase == 'fax_input' else blocked['id'] < support['id']):
+                    from .fax_guidance import fax_guidance, registration_names
+                    names = registration_names(blocked['payload']['items'])
+                    if names:
+                        registered = {event['payload']['name'].strip() for event in self.store.events(
+                            run['id'], kinds=('trial_provisional_menu_amount','fax_registered_menu_amount'))
+                            if event['id'] > blocked['id']}
+                        names = [name for name in names if name not in registered]
+                    fixes = {'block_id': blocked['id'], 'menu_names': names}
                     issues = fax_guidance(blocked['payload']['items'])
                     if issues:
                         title = '注文の確定前に修正が必要です'
@@ -745,11 +772,11 @@ class BusinessWorkflow:
                 title = '承認後に注文が更新されています'
                 message = '最新の注文とFAX原本を照合してください。古い確認案は再送せず、管理者にこの依頼の再照合を依頼してください。'
         guidance = REVIEW_ONLY.get(run['task_id'])
-        if guidance:
+        if guidance and not issues:
             if status == 'review':
                 message = guidance[0]
             elif status == 'working' and phase == 'saving':
                 title = guidance[1]
             elif status == 'completed':
                 message = guidance[2]
-        return {**({'issues': issues} if issues else {}), 'state': status, 'title': title, 'message': message, 'next_action': action, 'deliverables': list(CONTRACTS[run['task_id']].deliverables)}
+        return {**({'issues': issues, **fixes} if issues else {}), 'state': status, 'title': title, 'message': message, 'next_action': action, 'deliverables': list(CONTRACTS[run['task_id']].deliverables)}

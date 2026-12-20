@@ -21,7 +21,7 @@ function toggleFaxFlag(keys: Set<string>, key: string, value: boolean) {
 }
 const assistantApi = {
   post<T=any>(url:string,data?:unknown,options?:AxiosRequestConfig) {
-    const business=/^\/assistant-trial\/runs\/[^/]+\/(?:(?:reply|decision|resume|stop|rollback|refresh-usage|reconcile-business|resume-fax-review|trial-menu-amount|trial-area-names|trial-invoice-columns)|faxes\/[^/]+\/decision)$/.test(url);
+    const business=/^\/assistant-trial\/runs\/[^/]+\/(?:(?:reply|decision|resume|stop|rollback|refresh-usage|reconcile-business|resume-fax-review|fax-menu-amount|trial-menu-amount|trial-area-names|trial-invoice-columns)|faxes\/[^/]+\/decision)$/.test(url);
     return apiClient.post<T>(url,data,business ? {...options,timeout:BUSINESS_TIMEOUT} : options);
   },
 };
@@ -382,6 +382,31 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
     finally {setControlling(false);}
   }
 
+  async function registerMissingMenu(event:FormEvent<HTMLFormElement>,name:string) {
+    event.preventDefault();
+    if(!selected || !config || !selected.business?.block_id || busy || controlling || pendingRequests.current)return;
+    const id=selected.id, block_id=selected.business.block_id;
+    const form=new FormData(event.currentTarget);
+    const data={block_id,name,quantity:Number(form.get("quantity")),unit:form.get("unit"),
+      reason:String(form.get("reason") || "").trim(),provisional:!config.direct};
+    if(!data.reason){setError("数量と単位を確認した資料や担当者を入力してください。");return;}
+    await act(async()=>{
+      try{
+        await assistantApi.post(`/assistant-trial/runs/${id}/fax-menu-amount`,data);
+      }catch(e:any){
+        if(!e.response || e.response.status>=500){
+          setControlNotice("登録結果を確認中です。再送せず、この依頼の状態を確認してください。");
+          await refreshAfterCommand(id);
+          return;
+        }
+        throw e;
+      }
+      if(selectedId.current===id){
+        setControlNotice("登録した一人量と単位を読み戻して確認しました。未確定の数量がある場合は、原本を確認して訂正を反映してください。");
+        await refreshAfterCommand(id);
+      }
+    });
+  }
   async function registerTrialMenuAmount(event: FormEvent) {
     event.preventDefault();
     if(!selected || busy || controlling)return;
@@ -532,6 +557,7 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
   const latestAgentText=[...(selected?.conversation || [])].reverse().find(message=>message.role==="assistant")?.text;
   const technicalTitle=selected ? selected.status==="completed" ? "作業が完了しました" : selected.status==="rolled_back" ? "開始前の状態に戻しました" : selected.status==="stopped" ? "作業を停止しました" : selected.status==="stopping" ? "作業の停止を確認しています" : awaitingSource ? "原本ファイルを添付してください" : awaitingReview || hasFaxReview ? "内容を確認してください" : needsAnswer ? "この質問にお答えください" : attention ? "処理状況の確認が必要です" : selected.task_review?.state==="approved" ? "承認した内容で作業を進めています" : selected.task_review?.state==="needs_correction" ? "訂正内容を反映しています" : "エージェントが作業を進めています" : choosingTask ? "どの作業を行いますか？" : "こちらの作業はいかがですか？";
   const issues=view?.issues || [];
+  const [menuEditor,setMenuEditor]=useState<{id:string;path:string}|null>(null);
   const menuIssue=issues.some(i=>i.kind==="menu" || i.kind==="garnish");
   const nextTitle=(!adminView || issues.length>0) && view ? view.title : technicalTitle;
   const messages=adminView ? selected?.conversation : selected?.business_messages;
@@ -697,13 +723,29 @@ export function AssistantScreen({adminView=false}:{adminView?:boolean}) {
       {issues.length>0 && <section className="assistant-notice" aria-label="修正が必要な注文">
         <h3>修正が必要な注文</h3>
         <ul>{issues.map((issue,index)=><li key={index}>{issue.target} — {issue.reason}</li>)}</ul>
-        {menuIssue && (config?.direct ? <>
-          <p><Link href="/menus">月次メニュー</Link>で対象日の献立を開き、不足項目を修正して保存してください。献立の対応が違う場合は<Link href="/menu-rules">メニュールール</Link>を確認してください。</p>
-          <p>未登録の付け合わせは<Link href="/menu-masters">メニューマスター</Link>の「新規追加」で添え名・1人前数量・単位を登録してください。数量は献立表や担当者に確認してください。</p>
+        {config && view?.block_id && !terminal && view.menu_names?.map(name=>
+          <form key={JSON.stringify([selected.id,view.block_id,name])} onSubmit={event=>registerMissingMenu(event,name)}>
+            <h4>修正案　「{name}」を付け合わせとして登録</h4>
+            <p>{config.direct ? "通常のメニューマスターに新規登録します。同じ品名を使うほかの注文にも適用されます。" : "この依頼の試用コピーにだけ登録します。通常のメニューは変更しません。"}</p>
+            <label>1人前数量<input type="number" name="quantity" required min="0.001" max="10000" step="any"/></label>
+            <label>単位<select name="unit" required defaultValue=""><option disabled value="">選択してください</option><option value="g">g</option><option value="cut">切</option><option value="count">個</option></select></label>
+            <label>確認した資料・担当者<input name="reason" required maxLength={1000} placeholder="献立表など"/></label>
+            <button className="primary" disabled={busy || controlling} type="submit">{config.direct ? "メニューマスターに登録して続行" : "試用コピーに登録して続行"}</button>
+          </form>)}
+        {controlNotice && !adminView && <p role="status">{controlNotice}</p>}
+        {menuIssue && (!view?.menu_names?.length || issues.some(i=>i.kind==="menu")) && (config?.direct ? <>
+          <p>対象日の月次メニューを開き、不足項目を修正してください。未登録の付け合わせはメニューマスターの「新規追加」で登録できます。</p>
+          {Object.entries({"/menus":"月次メニュー","/menu-rules":"メニュールール","/menu-masters":"メニューマスター"}).map(([path,label])=>
+            <button type="button" key={path} onClick={()=>setMenuEditor({id:selected.id,path})}>{label}をここで開く</button>)}
+          {menuEditor?.id===selected.id && <section>
+            <iframe title="注文の献立設定" src={menuEditor.path} style={{width:"100%",height:"65vh",border:0}}/>
+            <button type="button" disabled={busy || controlling} onClick={()=>{setMenuEditor(null);void control("reconcile-business");}}>保存内容を再確認して続行</button>
+            <button type="button" onClick={()=>setMenuEditor(null)}>閉じる</button>
+          </section>}
         </> : config && <p>試用コピーの献立情報が不足しています。通常のメニューは変更せず、品名・1人前数量・単位を献立表や担当者に確認してください。{adminView ? "一人量の不足は下の「試用コピー専用の仮一人量」で登録し、「仮登録して再開」を押してください。" : "この依頼の担当者に、試用コピーの献立設定の確認を依頼してください。"}</p>)}
-        {issues.some(i=>i.kind==="quantity") && <p>FAX原本と対象行の数量を照合してください。編集用シートで数字を訂正し、注文がないと確認できたセルだけ「空欄を確認」を選び、「確認案に訂正を反映」を押してください。訂正できない場合は管理者に確認案の再表示を依頼してください。</p>}
+        {issues.some(i=>i.kind==="quantity") && <p>FAX原本と対象行の数量を照合してください。編集用シートで数字を訂正し、注文がないと確認できたセルだけ「空欄を確認」を選び、「確認案に訂正を反映」を押してください。訂正後に「この内容で確定へ進む」を押すと、同じ依頼を続行します。</p>}
         {issues.some(i=>i.kind==="validation") && <p>対象注文の原本と保存内容を照合し、エラーが出た工程を管理者に伝えてください。</p>}
-        {(!menuIssue || config?.direct || !adminView || issues.some(i=>i.kind==="quantity" || i.kind==="validation")) && <p>修正後は{adminView ? "「業務結果を再照合する」を押してください。" : "依頼番号と修正内容を管理者に伝え、再開方法を確認してください。"} 依頼番号 {selected.id}</p>}
+        {!terminal && !issues.some(i=>i.kind==="quantity") && <button type="button" disabled={busy || controlling} onClick={()=>control("reconcile-business")}>修正済みの内容を再照合して続行</button>}
       </section>}
       {terminal && renderArtifacts()}
       {adminView && <p>使用額 {dollars(selected.spent)}</p>}

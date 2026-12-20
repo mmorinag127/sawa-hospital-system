@@ -24,6 +24,7 @@ def test_hospital_access(tmp_path, monkeypatch):
         assert [t["id"] for t in web.get("/hospital-user/tasks").json()] == ["hospital_pending_faxes"]
         path = "/hospital-user/runs/" + run["id"]
         assert web.get(path).status_code == 200
+        assert web.post(path+"/trial-menu-amount", json={}).status_code == 403
         assert web.put("/hospital-user/budget", json={"monthly_cents":300}).status_code == 403
         web.headers["authorization"] = "Bearer bob"
         assert web.get(path).status_code == 404

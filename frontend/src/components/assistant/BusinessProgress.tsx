@@ -4,6 +4,8 @@ export type BusinessProgress = {
   message:string;
   next_action:string;
   deliverables?:string[];
+  block_id?:number;
+  menu_names?:string[];
   issues?:Array<{kind:"menu"|"garnish"|"quantity"|"validation";target:string;reason:string}>;
 };
 

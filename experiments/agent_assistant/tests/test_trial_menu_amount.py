@@ -345,3 +345,133 @@ def test_completed_invoice_scope_cannot_execute_other_operations_or_orders(tmp_p
         finally:
             for var,token in zip((COMPLETED_INVOICE_EXECUTION,OWNER_INPUT_EXECUTION,SERVER_EXECUTION),tokens): var.reset(token)
     asyncio.run(scenario())
+
+
+def test_inline_menu_is_bound_to_the_current_missing_garnish(tmp_path, monkeypatch):
+    app,native,run=fixture(tmp_path,monkeypatch)
+    store=app.state.store
+    ident=run['id']
+    store.update(ident,status='running')
+    native.start=AsyncMock()
+    native.sources['A']['status']='completed'
+    current=store.get(ident)
+    faxes=app.state.tools.faxes
+    asyncio.run(faxes.refresh(current))
+    review=asyncio.run(faxes.submit(current,'A','試験原本を照合'))['review']
+    asyncio.run(faxes.decide(current,'A',review['id'],True,''))
+    missing={'status':'unresolved','affected_lines':[{'is_garnish':True,'menu_name':BODY['name'],
+        'unresolved_fields':['qty_per_serving','unit_type']}]}
+    native.wfs['OA']['menu_amount_resolution']=missing
+    store.event(ident,'fax_completion_blocked',{'items':[{'order_id':'OA','menu_amount_resolution':missing}]})
+    block=store.latest_event(ident,'fax_completion_blocked')['id']
+    app.state.business.checkpoint(ident, phase='fax_input', block_id=block, epoch=3)
+    data={**BODY,'block_id':block}
+    path='/runs/'+ident+'/fax-menu-amount'
+    with TestClient(app) as web:
+        web.headers['X-Trial-Token']=app.state.token
+        for change in ({'provisional':False},{'block_id':block+1},{'name':'unrelated'}):
+            assert web.post(path,json={**data,**change}).status_code==409
+        assert native.posts==0
+        native.wfs['OA'].pop('menu_amount_resolution')
+        assert web.post(path,json=data).status_code==409
+        native.wfs['OA']['menu_amount_resolution']=missing
+        response=web.post(path,json=data)
+        assert response.status_code==200,response.text
+        assert native.posts==native.reads==1
+        assert app.state.business.state(ident)['phase']=='saving'
+        assert app.state.business.state(ident)['epoch']==4
+        app.state.business.kick_many.assert_awaited_once()
+        assert web.post(path,json=data).status_code==409
+        assert native.posts==1
+
+
+def test_two_faxes_inline_garnish_to_completion_without_duplicate_confirmation(tmp_path,monkeypatch):
+    app,native,run=fixture(tmp_path,monkeypatch)
+    ident=run['id']
+    store,engine,tools=app.state.store,app.state.business,app.state.tools
+    store.update(ident,status='running')
+    native.start=AsyncMock()
+    for source in native.sources.values():
+        source['status']='completed'
+    native.wfs['OA']['menu_amount_resolution']={'status':'unresolved','affected_lines':[
+        {'is_garnish':True,'menu_name':BODY['name'],'unresolved_fields':['qty_per_serving','unit_type']}]}
+    original=native.request
+    async def transport(run,domain,method,path,**kwargs):
+        if path.startswith('/outputs/') and method=='GET':
+            return httpx.Response(200,content=b'synthetic test output',headers={'content-type':'text/csv'})
+        response=await original(run,domain,method,path,**kwargs)
+        if path=='/menu-masters' and method=='POST' and response.is_success:
+            native.wfs['OA'].pop('menu_amount_resolution')
+        return response
+    native.request=transport
+    async def prepare():
+        current=store.get(ident)
+        await tools.faxes.refresh(current)
+        for fax in ('A','B'):
+            review=(await tools.faxes.submit(current,fax,'確認済みの試験データ'))['review']
+            await tools.faxes.decide(current,fax,review['id'],True,'')
+        engine.checkpoint(ident, phase='saving', epoch=0, attempts=0)
+        await asyncio.wait_for(engine.drive(ident),5)
+    asyncio.run(prepare())
+    assert engine.state(ident)['phase']=='fax_input'
+    assert native.wfs['OB']['state']=='confirmed' and native.wfs['OA']['state']!='confirmed'
+    first_writes=list(native.writes)
+    with TestClient(app) as web:
+        web.headers['X-Trial-Token']=app.state.token
+        path='/runs/'+ident
+        progress=web.get(path).json()['business']
+        assert progress['menu_names']==[BODY['name']]
+        response=web.post(path+'/fax-menu-amount',json={**BODY,'block_id':progress['block_id']})
+        assert response.status_code==200,response.text
+        asyncio.run(asyncio.wait_for(engine.advance(ident),5))
+        assert store.get(ident)['status']=='completed'
+        assert native.wfs['OA']['state']=='confirmed'
+        assert not any('/OB/' in p for p in native.writes[len(first_writes):])
+        assert native.posts==1
+        assert all(fax['state']=='completed' for fax in tools.faxes.items(ident))
+
+
+def test_post_save_quantity_correction_resumes_only_after_reapproval(tmp_path,monkeypatch):
+    app,native,run=fixture(tmp_path,monkeypatch)
+    ident=run['id']
+    store,engine,tools=app.state.store,app.state.business,app.state.tools
+    store.update(ident,status='running')
+    native.start=AsyncMock()
+    for source in native.sources.values():
+        source['status']='completed'
+    native.sheets['OA']={'header':['日付','食事','献立','数量'],'fields':['date_mmdd','daypart','menu','qty.regular_x'],
+                         'rows':[['10/19','昼','白菜','']]}
+    original=native.request
+    async def transport(run,domain,method,path,**kwargs):
+        if path.startswith('/outputs/') and method=='GET':
+            return httpx.Response(200,content=b'synthetic output',headers={'content-type':'text/csv'})
+        if path.endswith('/OA/workflow-v2/sheet/pre-save-status') and kwargs['body']['sheet']['rows'][0][3]=='':
+            return httpx.Response(200,json={'workflow':native.wfs['OA'],'materialization':{
+                'quantity_ready':False,'cell_issues':[{'row_index':0,'column_index':3,'field':'qty.regular_x'}]}})
+        return await original(run,domain,method,path,**kwargs)
+    native.request=transport
+    async def scenario():
+        engine.checkpoint(ident,phase='saving',epoch=0,attempts=0,fax_harness=2)
+        current=store.get(ident)
+        await tools.faxes.refresh(current)
+        for fax in ('A','B'):
+            review=(await tools.faxes.submit(current,fax,'試験データ'))['review']
+            await tools.faxes.decide(current,fax,review['id'],True,'')
+        await asyncio.wait_for(engine.drive(ident),4)
+        assert engine.state(ident)['phase']=='fax_input'
+        first_writes=list(native.writes)
+        assert native.wfs['OB']['state']=='confirmed'
+        current=store.get(ident)
+        item=tools.faxes.item(ident,'A')
+        assert item['state']=='awaiting_approval'
+        correction=await tools.faxes.submit(current,'A','試験原本と照合',operator_review_id=item['review']['id'],
+            cell_edits=[{'date_mmdd':'10/19','daypart':'昼','menu':'白菜','field':'qty.regular_x','value':'12'}])
+        assert not await engine.advance(ident)
+        assert native.writes==first_writes
+        await tools.faxes.decide(current,'A',correction['review']['id'],True,'')
+        engine.decision_ready(ident,True,schedule=False)
+        await engine.advance(ident)
+        assert store.get(ident)['status']=='completed'
+        assert native.sheets['OA']['rows'][0][3]=='12'
+        assert not any('/OB/' in path for path in native.writes[len(first_writes):])
+    asyncio.run(scenario())

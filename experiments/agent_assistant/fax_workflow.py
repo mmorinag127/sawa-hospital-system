@@ -433,6 +433,33 @@ class FaxWorkflow:
                 'label': sheet['header'][column]})
         return {**review, 'cell_issues': issues}
 
+    def reopen_quantity(self, run, fax_id, captured, readiness):
+        """Reopen only the saved, still-unconfirmed sheet whose quantities failed."""
+        item = self.item(run['id'], fax_id)
+        decision = (item or {}).get('decision') or {}
+        if (not decision.get('approve') or item['state'] != 'approved'
+                or decision.get('approved_revision') != captured['revision']
+                or decision.get('native_signature') != captured['signature']
+                or captured['workflow'].get('state') == 'confirmed'):
+            raise Conflict('保存後に注文が変わりました。最新の原本と注文を再照合してください')
+        previous = item['review']
+        review = {**previous, 'id': uuid4().hex, 'revision': captured['revision'],
+                  'native_signature': captured['signature'], 'signature': captured['signature'],
+                  'sheet': captured['sheet'], 'quantity_review': readiness,
+                  'summary': '未確定の数量を原本と照合し、訂正を反映して再承認してください。'}
+        with self.store.tx() as db:
+            changed = db.execute("""UPDATE fax_items SET state='awaiting_approval', review=?, decision=NULL
+                WHERE run_id=? AND fax_id=? AND state='approved' AND review=? AND decision=?
+                AND EXISTS (SELECT 1 FROM runs WHERE id=? AND generation=? AND status='running')""",
+                (json.dumps(review, ensure_ascii=False), run['id'], fax_id,
+                 json.dumps(previous, ensure_ascii=False), json.dumps(decision, ensure_ascii=False),
+                 run['id'], run['generation']))
+            if changed.rowcount != 1:
+                raise Conflict('注文または依頼が更新されました。確認案を開き直してください')
+            db.execute("INSERT INTO events(run_id,kind,payload,created) VALUES(?,?,?,?)",
+                (run['id'], 'fax_quantity_reopened', json.dumps({'fax_id': fax_id, 'previous_decision': decision,
+                 'review_id': review['id']}, ensure_ascii=False), now()))
+
     async def decide(self, run, fax_id, review_id, approve, message):
         from .business_contracts import owned
         from .business_workflow import BusinessWorkflow
