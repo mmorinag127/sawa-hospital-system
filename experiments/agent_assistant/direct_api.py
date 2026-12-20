@@ -38,6 +38,11 @@ class DirectAPI(Sandbox):
                 raise ValueError('業務APIの接続先が不正です')
         super().__init__(root, {d: {'url': url.rstrip('/')} for d, url in endpoints.items()}, run_store=store)
         self.binding = hashlib.sha256(json.dumps(self.configs, sort_keys=True).encode()).hexdigest()
+        # Bind saved requests to their business services. The shift web proxy
+        # checks the user's Portal role and supplies the API's service token.
+        self.request_urls = {domain: cfg['url'] for domain, cfg in self.configs.items()}
+        if self.request_urls['shift'] == 'https://shift-api-stg-avlnzjjrca-dt.a.run.app':
+            self.request_urls['shift'] = 'https://shift-web-stg-avlnzjjrca-dt.a.run.app/api/backend'
         self.transport = transport
         self.authorizations = {}
 
@@ -92,6 +97,6 @@ class DirectAPI(Sandbox):
             headers['If-Match'] = str(revision)
         async with httpx.AsyncClient(timeout=180, trust_env=False, follow_redirects=False,
                                      transport=self.transport) as client:
-            return await client.request(method, self.configs[domain]['url'] + path, headers=headers,
+            return await client.request(method, self.request_urls[domain] + path, headers=headers,
                                         params=params, json=None if files else body,
                                         data=body if files else None, files=files)

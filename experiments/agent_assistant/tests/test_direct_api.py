@@ -123,3 +123,19 @@ def test_direct_review_to_completion(tmp_path, task):
         assert native.reads == reads and not native.writes
         assert not (api.path(ident) / 'data').exists()
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('path', ['/solve-runs', '/planning/constraint-date-counts'])
+def test_shift_staging_uses_authenticated_proxy_for_lookup(tmp_path, path):
+    endpoints = dict(URLS, shift='https://shift-api-stg-avlnzjjrca-dt.a.run.app')
+    def proxy(request):
+        assert str(request.url) == 'https://shift-web-stg-avlnzjjrca-dt.a.run.app/api/backend' + path + '?limit=1'
+        assert request.headers['authorization'] == 'Bearer operator'
+        assert 'x-sawa-service-token' not in request.headers
+        return httpx.Response(200)
+    api = DirectAPI(tmp_path, endpoints, Store(tmp_path), transport=httpx.MockTransport(proxy))
+    assert api.configs['shift']['url'] == endpoints['shift']
+    run = dict(id='lookup', purpose='target_lookup', domains=['shift'], status='running')
+    response = asyncio.run(api.request(run, 'shift', 'GET', path, params={'limit': 1},
+                                       authorization='Bearer operator'))
+    assert response.status_code == 200
