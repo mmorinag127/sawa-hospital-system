@@ -13,7 +13,7 @@ const sheet = value => ({ fields, header: fields,
   source: 'workflow_v2_selected_ocr_projection' });
 const status = { anomaly_review_confirmed: true, sheet_review_confirmed: true, ready: true };
 const checks = { anomaly_review: { confirmed: true }, sheet_review: { confirmed: true } };
-async function setup() {
+async function setup(reviewStatus = status) {
   const t = transport();
   const state = { workflow: { order_id: ORDER, revision: 7, state: 'sheet_saved',
     selected_ocr_result_id: OCR, saved_sheet_id: 'saved-A', facility_id: 'facility-A',
@@ -30,7 +30,7 @@ async function setup() {
   t.onWorkflowInspection(`${ROOT}/display?scope=summary`, () => ({ data: {
     workflow: clone(state.workflow),
     ocr_candidates: require('./helpers/ocr-candidates.cjs')(ORDER, [{ ocr_result_id: state.workflow.selected_ocr_result_id || OCR, selected: true, status: 'completed' }], state.workflow),
-    saved_sheet: state.saved ? { sheet: clone(state.saved) } : null, pre_save_status: status, pre_save_checks: checks,
+    saved_sheet: state.saved ? { sheet: clone(state.saved) } : null, pre_save_status: reviewStatus, pre_save_checks: checks,
     anomaly_review: { warnings: [{ row_index: 0, col_index: 4, suggested_value: '12', message: 'component suggestion' }] },
   } }));
   t.on('get', `/orders/${ORDER}`, () => ({ data: { id: ORDER, menu_amount_resolution: { status: 'resolved', affected_lines: [] },
@@ -538,4 +538,29 @@ for (const callback of [false, true]) test(`existing useH1LeaveGuard ${callback 
     dirty.current = false; if (!callback) await h.render();
     assert.equal(api.allow('/orders'), true);
   } finally { await h.close(); }
+});
+
+test('accepted sheet save goes directly to the output display at the saved revision', async () => {
+  const f = await setup();
+  try {
+    const start = f.t.calls.length;
+    await f.h.settle(() => f.probe.current.saveSheet());
+    await f.h.settle();
+    assert.equal(calls(f, 'put', ROOT+'/sheet').length, 1);
+    assert.equal(f.state.saved.rows[0][4], '2');
+    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 8);
+    assert.equal(f.probe.current.visibleStep, 4);
+    const reads = f.t.calls.slice(start).filter(c=>c.url.startsWith(ROOT+'/display?'));
+    assert.deepEqual(reads.map(c=>new URL(c.url,'https://fixture.invalid').searchParams.get('scope')), ['output']);
+  } finally { await f.h.close(); }
+});
+
+test('a rejected readiness result prevents saving even with both review flags', async () => {
+  const f = await setup({ ...status, ready: false });
+  try {
+    await f.h.settle(() => f.probe.current.saveSheet());
+    assert.equal(calls(f, 'put', ROOT+'/sheet').length, 0);
+    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 7);
+    assert.match(f.probe.current.error, /異常チェックとシート確認/);
+  } finally { await f.h.close(); }
 });

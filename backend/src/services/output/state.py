@@ -173,44 +173,16 @@ ET.register_namespace("", _XLSX_MAIN_NS)
 ET.register_namespace("r", _XLSX_REL_NS)
 
 
-DAILY_DELIVERY_SHEET_BY_FACILITY_ID = {
-    "FAC00001": "大和なでしこ",
-    "FAC00002": "なごみ",
-    "FAC00003": "春日苑",
-    "FAC00004": "ふれあいの丘",
-    "FAC00005": "池袋病院",
-    "FAC00006": "アイテラス",
-    "FAC00007": "百々家",
-    "FAC00008": "佐古",
-    "FAC00009": "そよかぜ",
-    "FAC00010": "山城",
-    "FAC00011": "四万十ピア",
-    "FAC00012": "グランフォレスト",
-    "FAC00013": "いこいの森",
-    "FAC00014": "さくら",
-    "FAC00015": "四万十ピア",
-    "FAC00016": "いこいの森",
-    "FAC636208": "長生苑",
-}
+with Path(__file__).with_name("facility_outputs.json").open(encoding="utf-8") as stream:
+    _OUTPUT_PROFILES = json.load(stream)
 
-
+DAILY_DELIVERY_SHEET_BY_FACILITY_ID = {code: row["delivery_sheet"] for code, row in _OUTPUT_PROFILES.items()}
 DAILY_LABEL_SHEET_BY_FACILITY_ID = {
-    "FAC00001": "大和なでしこ",
-    "FAC00002": "なごみ",
-    "FAC00003": "春日苑",
-    "FAC00004": "ふれあいの丘",
-    "FAC00005": "池袋病院",
-    "FAC00006": "藍TERRACE",
-    "FAC00007": "百々家",
-    "FAC00008": "佐古グループホーム",
-    "FAC00009": "そよかぜ",
-    "FAC00010": "山城グループホーム",
-    "FAC00012": "グランフォレスト",
-    "FAC00014": "湘南さくら病院",
-    "FAC00015": "四万十ピア",
-    "FAC00016": "いこいの森",
-    "FAC636208": "ケアホーム長生苑",
+    code: row["label_sheet"] for code, row in _OUTPUT_PROFILES.items() if "label_sheet" in row
 }
+STAFF_SEPARATED_CSV = frozenset(
+    code for code, row in _OUTPUT_PROFILES.items() if row["separate_regular_staff_csv"]
+)
 
 
 DAILY_LABEL_SHEET_ORDER = [

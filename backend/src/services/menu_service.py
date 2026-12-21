@@ -1,6 +1,6 @@
 """Compatibility facade for menu services."""
 from src.services._compat_facade import install_compat_facade
-from .menu import state, identity, schema, parsing, master_resolution, imports, editing, masters, reads, resolution_commands
+from .menu import import_validation, state, identity, schema, parsing, master_resolution, imports, editing, masters, reads, resolution_commands
 
 from .menu.state import (
     AuditLog,
@@ -186,6 +186,11 @@ from .menu.master_resolution import (
     serialize_item,
     serialize_menu_master,
 )
+from .menu.import_validation import (
+    _validate_import_source,
+    _validate_import_review_nested,
+    _validate_import_receipt,
+)
 from .menu.imports import (
     _format_menu_upload_display,
     _get_latest_menu_upload_log,
@@ -202,9 +207,6 @@ from .menu.imports import (
     _replay_menu_archive_missing,
     _saved_import,
     _serialize_import,
-    _validate_import_receipt,
-    _validate_import_review_nested,
-    _validate_import_source,
     create_menu,
     get_menu_import_download,
     get_menu_upload_download,
@@ -275,5 +277,5 @@ from .menu.resolution_commands import (
     resolve_menu_defaults,
 )
 
-_SUBMODULES = (state, identity, schema, parsing, master_resolution, imports, editing, masters, reads, resolution_commands,)
+_SUBMODULES = (state, import_validation, identity, schema, parsing, master_resolution, imports, editing, masters, reads, resolution_commands,)
 install_compat_facade(__name__, _SUBMODULES, live_attrs={'_MENU_SCHEMA_INITIALIZED': (state, '_MENU_SCHEMA_INITIALIZED')})

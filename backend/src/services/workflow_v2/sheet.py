@@ -5,6 +5,7 @@ import hashlib
 from collections import OrderedDict
 from threading import Lock
 
+from .commands import _selected_draft
 from .commands import Any
 from .commands import Order
 from .commands import OrderWorkflowState
@@ -104,17 +105,12 @@ def save_sheet(
         workflow_meta = _workflow_meta(workflow)
         if require_pre_save_checks and not _pre_save_checks_completed(workflow_meta):
             return None, "sheet_pre_save_checks_required"
-        from src.services.initial_saved_import_service import get_binding
-        imported = get_binding(session, order.id)
-        context_error = None if imported is not None else _workflow_v2_projection_context_error(workflow_meta)
-        if context_error:
-            revision_error = _finalize_workflow_blocker(session, workflow, context_error)
-            return _serialize_workflow(workflow), revision_error or context_error
         workflow_template_version_id, template_error = _require_workflow_template_version_from_context(
             session,
             order=order,
             workflow=workflow,
             meta=workflow_meta,
+            require_confirmed_context=True,
         )
         if template_error:
             revision_error = _finalize_workflow_blocker(session, workflow, template_error)
@@ -153,18 +149,8 @@ def save_sheet(
         workflow.draft_id = draft.id
         workflow.template_version_id = draft.template_version_id
         workflow.confirmed_snapshot_id = None
-        workflow.state = "sheet_saved"
-        workflow.headline = "シートが保存されました"
-        workflow.primary_action = "run_bagging"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
-        meta = _workflow_meta(workflow)
-        meta["template_version_id"] = draft.template_version_id
-        meta["bagging_result_id"] = None
-        meta["output_bundle_id"] = None
-        _clear_pre_save_checks(meta)
-        _write_workflow_meta(workflow, meta)
+        state._publish_completed_step(workflow, "sheet_saved")
+        meta = state._retire_sheet_outputs(workflow, template_version_id=draft.template_version_id, clear_checks=True)
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return _serialize_workflow(workflow), revision_error
@@ -299,8 +285,8 @@ def propose_sheet_auto_edit(
         workflow = _get_workflow(session, order.id)
         review_sheet = sheet if isinstance(sheet, dict) else None
         if review_sheet is None and workflow is not None and workflow.draft_id:
-            draft = session.get(OrderSheetDraft, workflow.draft_id)
-            if draft is not None and draft.order_id == order.id and isinstance(draft.draft_sheet_json, dict):
+            draft = _selected_draft(session, order, workflow)
+            if draft is not None and isinstance(draft.draft_sheet_json, dict):
                 review_sheet = dict(draft.draft_sheet_json)
         if review_sheet is None:
             return None, "sheet_required"
@@ -709,8 +695,8 @@ def get_saved_sheet(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
             return None, "workflow_not_initialized"
         if not workflow.draft_id:
             return None, "saved_sheet_missing"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
+        draft = _selected_draft(session, order, workflow)
+        if draft is None:
             return None, "saved_sheet_missing"
         workflow_template_version_id, template_error = _require_existing_workflow_template_version(
             session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
@@ -1214,10 +1200,10 @@ def run_sheet_anomaly_review(
         review_sheet = sheet if isinstance(sheet, dict) else None
         if review_sheet is None and not workflow.draft_id:
             return None, "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id) if workflow.draft_id else None
         source_saved_sheet_id = None
         if review_sheet is None:
-            if draft is None or draft.order_id != order.id:
+            draft = _selected_draft(session, order, workflow)
+            if draft is None:
                 return None, "saved_sheet_missing"
             workflow_template_version_id, template_error = _require_existing_workflow_template_version(
                 session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
@@ -1246,12 +1232,8 @@ def run_sheet_anomaly_review(
         anomaly_review["sheet_hash"] = sheet_hash
         anomaly_review['quantity_value_version'] = 1
         meta = _workflow_meta(workflow)
-        if sheet is None:
-            meta["anomaly_review_id"] = anomaly_review_id
-            meta["anomaly_review"] = anomaly_review
-        else:
-            meta["anomaly_review_id"] = anomaly_review_id
-            meta["anomaly_review"] = anomaly_review
+        meta["anomaly_review_id"] = anomaly_review_id
+        meta["anomaly_review"] = anomaly_review
         _set_pre_save_check(
             meta,
             "anomaly_review",

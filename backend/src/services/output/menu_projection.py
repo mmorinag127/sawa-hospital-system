@@ -1,5 +1,11 @@
 """Menu projection implementation for output_builder."""
 
+from .menu_sources import (
+    _source_snapshot,
+    _capture_output_sources,
+    _read_captured_menu_defaults,
+)
+from src.services.processing_rules import ProcessingRules
 from . import state as state
 from .state import (
     Any,
@@ -30,44 +36,11 @@ from .normalization import (
     _normalize_unit_type,
 )
 
-_SEPARATE_SAUCE_FACILITIES = frozenset({"FAC00004", "FAC00014"})
-_SEPARATE_SAUCE_SPECS = {
-    "豆腐ハンバーグ和風あん": ("豆腐ハンバーグ", "count", 2.0, "和風あん", "g", 40.0),
-    "オムレツミートソース": ("オムレツ", "count", 1.0, "ミートソース", "g", 40.0),
-    "オムレツの野菜あん": ("オムレツ", "count", 1.0, "野菜あん", "g", 40.0),
-    "オムレツのカニ玉風": ("オムレツ", "count", 1.0, "カニ玉あん", "g", 40.0),
-    "煮込みハンバーグ": ("ハンバーグ", "count", 1.0, "煮込みソース", "g", 40.0),
-}
-
-
-def _is_valid_separate_sauce_spec(rule: dict) -> bool:
-    if rule.get("match_type") != "exact":
-        return False
-    spec = _SEPARATE_SAUCE_SPECS.get(rule.get("menu_pattern"))
-    if spec is None:
-        return False
-    main = rule.get("main")
-    sauce = rule.get("sauce")
-    if not isinstance(main, dict) or not isinstance(sauce, dict):
-        return False
-    for part, (exp_name, exp_unit, exp_qty) in ((main, spec[:3]), (sauce, spec[3:])):
-        if part.get("menu_name") != exp_name:
-            return False
-        if part.get("unit_type") != exp_unit:
-            return False
-        qty = part.get("qty_per_serving")
-        if type(qty) not in (int, float) or float(qty) != exp_qty:
-            return False
-    return True
-
-
-def _is_allowed_separate_sauce_rule(rule: dict, facility_config: dict | None) -> bool:
-    if (
-        not isinstance(facility_config, dict)
-        or facility_config.get("facility_id") not in _SEPARATE_SAUCE_FACILITIES
-    ):
-        return False
-    return _is_valid_separate_sauce_spec(rule)
+from src.services.separate_sauce_policy import (
+    SEPARATE_SAUCE_FACILITIES,
+    _is_allowed_separate_sauce_rule,
+    separate_sauce_matches_line,
+)
 
 
 def _normalize_daily_label_category_text(category: str) -> str:
@@ -97,78 +70,6 @@ def _is_daily_label_garnish_category(category: object) -> bool:
     normalized = _normalize_daily_label_category_text(_normalize_delivery_category_label(category))
     compact = re.sub(r"[\s　]+", "", normalized)
     return normalized in {"添え", "付属品"} or compact.endswith("添え")
-
-
-
-def _source_snapshot(value):
-    from src.services.order_workflow_v2_service import _canonical_payload_json
-    return json.loads(_canonical_payload_json(value))
-
-
-
-def _capture_output_sources(week_value, facility_id):
-    return _source_snapshot({
-        "week": week_value,
-        "facility": facility_id,
-        "items": _collect_current_menu_items_for_week(week_value, facility_id),
-        "entries": _collect_current_menu_entries_for_week(week_value, facility_id),
-        "rules": menu_rule_service.list_active_rules(),
-        "defaults": [],
-    })
-
-
-
-def _read_captured_menu_defaults(names, facility_id, sources=None):
-    names = list(dict.fromkeys(names))
-    if sources is not None:
-        with session_scope() as session:
-            values, revisions = menu_service.resolve_menu_defaults_in_session(session, names, facility_id)
-        current = _source_snapshot(values)
-    else:
-        current = _source_snapshot(_resolve_current_menu_defaults(names, facility_id))
-        revisions = []
-    if sources is not None:
-        for read in sources["defaults"]:
-            for name in set(names).intersection(read["names"]):
-                if read["values"].get(name) != current.get(name):
-                    raise ValueError("bagging_source_changed")
-            old_revisions = dict(read["revisions"])
-            if any(identity in old_revisions and old_revisions[identity] != revision for identity, revision in revisions):
-                raise ValueError("bagging_source_changed")
-            if read["names"] == names:
-                if read["values"] != current:
-                    raise ValueError("bagging_source_changed")
-                return deepcopy(read["values"])
-        sources["defaults"].append({"names": names, "values": current, "revisions": _source_snapshot(revisions)})
-    return current
-
-
-
-def _validate_output_sources(sources):
-    current = _capture_output_sources(sources["week"], sources["facility"])
-    for key in ("items", "entries", "rules"):
-        if current[key] != sources[key]:
-            raise ValueError("bagging_source_changed")
-    for read in sources["defaults"]:
-        with session_scope() as session:
-            values, revisions = menu_service.resolve_menu_defaults_in_session(session, read["names"], sources["facility"])
-        if _source_snapshot(values) != read["values"] or _source_snapshot(revisions) != read["revisions"]:
-            raise ValueError("bagging_source_changed")
-
-
-
-def _collect_current_menu_items_for_week(week, facility):
-    return order_service._collect_menu_items_for_week(week, facility)
-
-
-
-def _collect_current_menu_entries_for_week(week, facility):
-    return order_service._collect_menu_entries_for_week(week, facility)
-
-
-
-def _resolve_current_menu_defaults(names, facility):
-    return menu_service.resolve_menu_defaults(names, facility)
 
 
 
@@ -909,7 +810,7 @@ def _apply_bag_size_defaults(lines: list[dict], bag_types: list[dict]) -> list[d
 
 def _limit_later_broth_bags(lines: list[dict], config: dict, facility_id: str) -> None:
     names = config.get("later_broth_menus") if isinstance(config, dict) else None
-    if (not names or not isinstance(names, list) or facility_id not in _SEPARATE_SAUCE_FACILITIES
+    if (not names or not isinstance(names, list) or facility_id not in SEPARATE_SAUCE_FACILITIES
             or config.get("facility_id", facility_id) != facility_id
             or not all(isinstance(name, str) and name.strip() for name in names)):
         return
@@ -973,21 +874,7 @@ def _exception_applies(
     rule: dict, line: dict, facility_config: dict | None = None
 ) -> bool:
     if rule.get("type") == "separate_sauce_components":
-        vals: list[Any] = [
-            line[k] for k in ("facility_id", "facility") if k in line and line[k] is not None
-        ]
-        if isinstance(facility_config, dict) and "facility_id" in facility_config:
-            vals.append(facility_config["facility_id"])
-        if not vals or any(
-            not isinstance(v, str) or v not in _SEPARATE_SAUCE_FACILITIES
-            for v in vals
-        ):
-            return False
-        if len(set(vals)) != 1:
-            return False
-        if not _is_valid_separate_sauce_spec(rule):
-            return False
-        if rule.get("diet_types") and line.get("diet_type") not in rule["diet_types"]:
+        if not separate_sauce_matches_line(rule, line, facility_config):
             return False
     menu_pattern = rule.get("menu_pattern")
     if menu_pattern:
@@ -1070,8 +957,7 @@ def build_order_lines_for_outputs(
             raise ValueError("accepted output facility receipt missing")
         return daily_output_override_service.apply_overrides_to_lines(copied, facility_id)
     configured = producer_candidate.get("configured_input")
-    if not isinstance(configured, dict) or not isinstance(configured.get("facility"), dict) or not isinstance(configured.get("policy"), dict):
-        raise ValueError("bagging captured configuration required")
+    ProcessingRules.captured(configured, error="bagging captured configuration required")
     total_started = time.perf_counter()
     facility_id = configured["facility"].get("facility_id")
     if not isinstance(facility_id, str) or not facility_id.strip():

@@ -7,7 +7,7 @@ import { SheetReviewOverlay } from "./SheetReviewOverlay";
 import { SheetReviewTools } from "./SheetReviewTools";
 import { SheetGrid } from "./SheetGrid";
 
-export function SheetPanel({ controller }: WorkflowPanelProps) {
+export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
   const { workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale, setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy, step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty, step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet, canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode, generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank, proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, saveSheet, runAnomalyReview, showSheetReview } = controller;
   return (<section className="panel step3-panel">
           {displayLoading ? <p role="status">編集シートを取得中...</p> : null}
@@ -106,11 +106,73 @@ export function SheetPanel({ controller }: WorkflowPanelProps) {
           </p>
           {sheetPayload ? (
             <div className={`step3-workspace ${step3LayoutMode}`}>
-              <SheetReviewOverlay controller={controller} />
+              <SheetReviewOverlay
+                pdfError={controller.pdfError}
+                ocrPreviewMode={controller.ocrPreviewMode}
+                setOcrPreviewMode={controller.setOcrPreviewMode}
+                focusedSheetCell={controller.focusedSheetCell}
+                setOverlayImageSize={controller.setOverlayImageSize}
+                overlayImageRef={controller.overlayImageRef}
+                selectedOcr={controller.selectedOcr}
+                step3PreviewImageUrl={controller.step3PreviewImageUrl}
+                step3PreviewPdfUrl={controller.step3PreviewPdfUrl}
+                canRenderSheetReviewValues={controller.canRenderSheetReviewValues}
+                sheetReviewItems={controller.sheetReviewItems}
+                focusedTargetBox={controller.focusedTargetBox}
+                focusedRowBox={controller.focusedRowBox}
+                focusedColumnBox={controller.focusedColumnBox}
+              />
               <div className="step3-sheet-pane">
-                <SheetReviewTools controller={controller} />
+                <SheetReviewTools
+          sheetPayload={controller.sheetPayload}
+          busy={controller.busy}
+          message={controller.message}
+          error={controller.error}
+          ocrConfidenceDisplayMode={controller.ocrConfidenceDisplayMode}
+          setOcrConfidenceDisplayMode={controller.setOcrConfidenceDisplayMode}
+          sheetAutoEditResult={controller.sheetAutoEditResult}
+          selectedAutoEditIndex={controller.selectedAutoEditIndex}
+          selectedAnomalyIndex={controller.selectedAnomalyIndex}
+          columnFillTarget={controller.columnFillTarget}
+          setColumnFillTarget={controller.setColumnFillTarget}
+          columnFillValue={controller.columnFillValue}
+          setColumnFillValue={controller.setColumnFillValue}
+          swapLeftColumn={controller.swapLeftColumn}
+          setSwapLeftColumn={controller.setSwapLeftColumn}
+          swapRightColumn={controller.swapRightColumn}
+          setSwapRightColumn={controller.setSwapRightColumn}
+          quantityColumnOptions={controller.quantityColumnOptions}
+          anomalyReview={controller.anomalyReview}
+          anomalyWarnings={controller.anomalyWarnings}
+          ocrOverlayItemMap={controller.ocrOverlayItemMap}
+          selectAnomalyWarning={controller.selectAnomalyWarning}
+          selectAutoEditPatch={controller.selectAutoEditPatch}
+          fillQuantityColumn={controller.fillQuantityColumn}
+          swapQuantityColumns={controller.swapQuantityColumns}
+          applyVisibleOcrSuggestions={controller.applyVisibleOcrSuggestions}
+          applySingleSheetAutoEditPatch={controller.applySingleSheetAutoEditPatch}
+          dismissSingleSheetAutoEditPatch={controller.dismissSingleSheetAutoEditPatch}
+          applySingleAnomalyCorrection={controller.applySingleAnomalyCorrection}
+          dismissSingleAnomalyWarning={controller.dismissSingleAnomalyWarning} />
                 <div className="sheet-table-wrap">
-                  <SheetGrid controller={controller} />
+                  <SheetGrid
+                    sheetPayload={controller.sheetPayload}
+                    busy={controller.busy}
+                    setOcrPreviewMode={controller.setOcrPreviewMode}
+                    setFocusedSheetCell={controller.setFocusedSheetCell}
+                    pendingSheetCellEditsRef={controller.pendingSheetCellEditsRef}
+                    ocrConfidenceDisplayMode={controller.ocrConfidenceDisplayMode}
+                    selectedAutoEditIndex={controller.selectedAutoEditIndex}
+                    selectedAnomalyIndex={controller.selectedAnomalyIndex}
+                    pendingQuantityKeys={controller.pendingQuantityKeys}
+                    anomalyCellMap={controller.anomalyCellMap}
+                    autoEditCellMap={controller.autoEditCellMap}
+                    ocrOverlayItemMap={controller.ocrOverlayItemMap}
+                    flushPendingSheetCellEdits={controller.flushPendingSheetCellEdits}
+                    updateSheetCell={controller.updateSheetCell}
+                    confirmQuantityBlank={controller.confirmQuantityBlank}
+                    handleSheetInputKeyDown={controller.handleSheetInputKeyDown}
+                  />
                 </div>
               </div>
             </div>

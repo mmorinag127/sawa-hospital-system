@@ -135,3 +135,37 @@ def test_read_snapshot_restores_sqlite_connection_after_failures(database, failu
         assert session.connection().exec_driver_sql('PRAGMA query_only').scalar_one() == 0
         session.add(OcrJob(id='after-failure', status='running', input_reference='owned.pdf'))
         session.commit()
+
+
+@pytest.mark.parametrize("size", [0, 1, 25, 26])
+def test_version_page_only_derives_total_and_current_when_complete(database, size):
+    with Session(database) as session:
+        for number in range(size):
+            session.add(OrderVersion(id=f'v{number}', order_id='owned', version_no=number + 1,
+                document_id=f'd{number}', message_id=f'm{number}', storage_uri=f'{number}.pdf',
+                received_at=datetime(2026, 1, 1), is_current=number == 0))
+        session.commit()
+        statements = []
+
+        def observe(_connection, _cursor, statement, *_args):
+            statements.append(statement)
+
+        event.listen(database, "before_cursor_execute", observe)
+        try:
+            page = serialization.order_version_metadata_page(session, "owned")
+        finally:
+            event.remove(database, "before_cursor_execute", observe)
+        assert len(statements) == (1 if size <= 25 else 3)
+        assert page["total"] == size
+        assert page["next_before_id"] == ("v1" if size == 26 else None)
+        if size:
+            assert page["current_version"]["id"] == "v0"
+            if size > 25:
+                # An out-of-page current version is appended as a metadata-only item.
+                assert page["current_version"] == page["items"][-1]
+                assert page["current_version"]["detail_state"] == "not_loaded"
+            else:
+                assert "detail_state" not in page["current_version"]
+            assert page["items"][-1]["id"] == "v0"
+        else:
+            assert page["current_version"] is None and page["items"] == []

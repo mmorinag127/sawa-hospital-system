@@ -81,6 +81,28 @@ def staging_scope_base():
     return source
 
 
+def page_tests(paths):
+    """Return extra browser specs only for reviewed, page-local changes."""
+    pages = {
+        "shipping": ("shipping_history", "shipping_status_manual", "shipping_visibility"),
+        "shipping-history": ("shipping_history", "shipping_visibility"),
+        "menu-masters": ("menu_masters", "menu_amount_recovery"),
+        "daily-delivery-notes": ("daily_delivery_notes",),
+        "pdf-upload": ("pdf_upload",),
+    }
+    selected = {"admin_users"}
+    local = False
+    for path in paths:
+        if path.startswith("docs/"):
+            continue
+        page = Path(path)
+        if page.parent.as_posix() != "frontend/src/pages" or page.suffix != ".tsx" or page.stem not in pages:
+            return None
+        selected.update(pages[page.stem])
+        local = True
+    return sorted("tests/e2e/" + name + ".spec.ts" for name in selected) if local else None
+
+
 def frontend_scope(group):
     if group not in ('config', 'e2e'):
         raise ValueError('Unknown frontend verification group')
@@ -115,6 +137,14 @@ def frontend_scope(group):
     discovered = {str(path.relative_to(ROOT / 'frontend'))
                   for pattern in ('*.spec.ts', '*.spec.tsx', '*.spec.js', '*.spec.mjs', '*.spec.cjs')
                   for path in (ROOT / 'frontend/tests/e2e').rglob(pattern) if path.is_file()}
+    baseline = os.environ.get("SAWA_LOCAL_TEST_BASELINE_RECEIPT")
+    if baseline and not git("branch", "--show-current").startswith("release/prod-"):
+        plan = staging_test_plan(json.loads(Path(baseline).read_text()), git("rev-parse", "HEAD"), digest(MANIFEST))
+        if plan and plan.get("page_tests"):
+            required = set(plan["page_tests"]) | set(value[group])
+            if not required <= discovered:
+                raise ValueError("Required browser spec missing")
+            return sorted(required)
     return sorted(discovered | set(value[group]))
 
 
@@ -235,7 +265,11 @@ def staging_path_plan(paths, source):
         omitted.add("agent-assistant-tests")
     if all(path.startswith("docs/") for path in paths):
         omitted.update({"frontend-config", "frontend-inspection-read", "frontend-e2e"})
-    return {"base_sha": source, "units": sorted(affected), "omitted": sorted(omitted)}
+    plan = {"base_sha": source, "units": sorted(affected), "omitted": sorted(omitted)}
+    specs = page_tests(paths)
+    if specs:
+        plan["page_tests"] = specs
+    return plan
 
 
 def validate_receipt(receipt: dict, expected_sha: str, expected_definition_hash: str, *, require_full: bool = False) -> None:

@@ -99,8 +99,14 @@ def order_version_metadata_page(session, order_id: str, *, before_id=None, selec
     rows = [dict(row) for row in session.execute(query.limit(26)).mappings()]
     next_id = rows[24]['id'] if len(rows) > 25 else None
     rows = rows[:25]
-    current = session.execute(ordered.where(OrderVersion.is_current.is_(True)).limit(1)).mappings().first()
-    current = dict(current) if current is not None else None
+    # Only an unpaginated first page proves both the total and the current row.
+    if before_id is None and next_id is None:
+        total = len(rows)
+        current = next((dict(row) for row in rows if row["is_current"]), None)
+    else:
+        current = session.execute(ordered.where(OrderVersion.is_current.is_(True)).limit(1)).mappings().first()
+        current = dict(current) if current is not None else None
+        total = session.scalar(select(func.count()).select_from(OrderVersion).where(OrderVersion.order_id == order_id))
     if before_id is None:
         selected = None
         if selected_document_id:
@@ -114,8 +120,7 @@ def order_version_metadata_page(session, order_id: str, *, before_id=None, selec
                 existing.add(row['id'])
     for row in rows:
         row.update(selected_version_input=None, line_snapshot=None, line_count=None, detail_state='not_loaded')
-    return {'items': rows, 'total': session.scalar(select(func.count()).select_from(OrderVersion).where(
-        OrderVersion.order_id == order_id)), 'current_version': current, 'next_before_id': next_id}
+    return {'items': rows, 'total': total, 'current_version': current, 'next_before_id': next_id}
 
 
 def _list_order_versions(session, order_id: str) -> list[dict[str, Any]]:

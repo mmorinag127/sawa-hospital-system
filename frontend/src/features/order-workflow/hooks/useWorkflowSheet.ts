@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
-import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, stepIndexForState, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
+import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
 import { emptyContext, defaultSheet, DEFAULT_HEADER_AXIS_REQUEST_TIMEOUT_MS, WORKFLOW_READ_PENDING_MESSAGE, CANONICAL_SOURCE_READ_TIMEOUT_MS, MAX_HEADER_AXIS_REQUEST_TIMEOUT_MS, MIN_HEADER_AXIS_REQUEST_TIMEOUT_MS, baseStepLabels, HAKODATE_REVIEW_CANVAS, AI_REVIEW_REQUEST_TIMEOUT_MS, recognitionReviewReason } from "../constants";
 import type { WorkflowV2, OrderVersion, OrderDetail, PreSaveChecks, PreSaveStatus, QuadReviewPayload, HeaderAxisReviewPayload, RecognitionReviewPayload, RowAxisReviewPayload, FacilitySuggestionCandidate, ContextSuggestion, OcrResult, InspectionPayload, SheetPayload, OcrNumericCellItem, SheetAutoEditPatch, SheetAutoEditResult, SheetAnomalyWarning, TargetCellMapItem, OverlayBox, ConfidenceDisplayMode, Step3LayoutMode, OcrPreviewMode, OcrRunMode, OutputPreviewType, OutputPreview, LlmPromptPreset, FacilityOption, FacilityTemplateStatus, ExpandedCellCopyMode, FacilityTemplateColumn, WeekOption, WorkflowRevisionToken } from "../../../features/orders/workflowTypes";
 import { editableQuantities, isNumericQuantity, isQuantityField, pendingQuantities, quantityReview } from "../../../features/orders/sheetQuantities";
@@ -9,10 +9,16 @@ import { removeItemsForSheetCell, removeFirstMatchingItem, sameSheetPatchTarget,
 import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource } from "../../../features/orders/workflowContracts";
 import type { WorkflowRuntime, ActionAdoption, OwnedSheetJob, SheetJobRead } from "../runtime";
 
+// Keep untouched rows shared, and copy each edited row once per batch.
+function editableRow<T>(rows: T[][], original: T[][], index: number): T[] {
+  if (rows[index] === original[index]) rows[index] = rows[index].slice();
+  return rows[index];
+}
+
 export function useWorkflowSheet(runtime: WorkflowRuntime) {
 const { orderId } = runtime;
 
-  const [sheetJson, setSheetJson] = useState(formatJson(defaultSheet));
+  const [sheetJson, setSheetJson] = useState(() => formatJson(defaultSheet));
   const [sheetJsonStale, setSheetJsonStale] = useState(false);
   const [sheetPayload, setSheetPayloadState] = useState<SheetPayload | null>(null);
   const [sheetConflict, setSheetConflict] = useState<{ orderId: string; documentId: string; revision: number | null; details: string[] } | null>(null);
@@ -218,16 +224,17 @@ const { orderId } = runtime;
     if (!baseSheet) {
       throw new Error("編集中のシートの正本を確認できません。入力を保持して処理を停止しました。");
     }
-    const rows = baseSheet.rows.map((row) => [...row]);
+    const rows = baseSheet.rows.slice();
     for (const edit of edits) {
       if (!rows[edit.rowIndex] || edit.colIndex < 0 || edit.colIndex >= rows[edit.rowIndex].length) {
         throw new Error("編集中のセル位置を確認できません。入力を保持して処理を停止しました。");
       }
-      rows[edit.rowIndex][edit.colIndex] = edit.value;
+      editableRow(rows, baseSheet.rows, edit.rowIndex)[edit.colIndex] = edit.value;
     }
     const edited = new Set(edits.map(edit => `${edit.rowIndex}:${edit.colIndex}`));
-    const nextSheet = { ...baseSheet, rows, ...(quantityReview(baseSheet).length ? {
-      quantity_ocr_review: quantityReview(baseSheet).map(item => edited.has(`${item.row_index}:${item.col_index}`)
+    const review = quantityReview(baseSheet);
+    const nextSheet = { ...baseSheet, rows, ...(review.length ? {
+      quantity_ocr_review: review.map(item => edited.has(`${item.row_index}:${item.col_index}`)
         ? {...item, confirmed_blank:false} : item),
     } : {}) };
     pendingSheetCellEditsRef.current.clear();
@@ -634,10 +641,10 @@ const { orderId } = runtime;
     setSelectedAutoEditIndex(null);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       for (const patch of patches) {
         if (!rows[patch.row_index] || patch.col_index < 0 || patch.col_index >= rows[patch.row_index].length) continue;
-        rows[patch.row_index][patch.col_index] = String(patch.suggested_value || "").trim();
+        editableRow(rows, current.rows, patch.row_index)[patch.col_index] = String(patch.suggested_value || "").trim();
       }
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
@@ -667,9 +674,9 @@ const { orderId } = runtime;
     setSelectedAnomalyIndex(null);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       if (!rows[patch.row_index] || patch.col_index < 0 || patch.col_index >= rows[patch.row_index].length) return current;
-      rows[patch.row_index][patch.col_index] = suggestedValue;
+      editableRow(rows, current.rows, patch.row_index)[patch.col_index] = suggestedValue;
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
       return nextSheet;
@@ -713,12 +720,12 @@ const { orderId } = runtime;
     ++workingInputGenerationRef.current;
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       for (const warning of patches) {
         const rowIndex = Number(warning.row_index);
         const colIndex = Number(warning.col_index);
         if (!rows[rowIndex] || colIndex < 0 || colIndex >= rows[rowIndex].length) continue;
-        rows[rowIndex][colIndex] = String(warning.suggested_value || "").trim();
+        editableRow(rows, current.rows, rowIndex)[colIndex] = String(warning.suggested_value || "").trim();
       }
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
@@ -742,9 +749,9 @@ const { orderId } = runtime;
     const colIndex = Number(warning.col_index);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       if (!rows[rowIndex] || colIndex < 0 || colIndex >= rows[rowIndex].length) return current;
-      rows[rowIndex][colIndex] = suggestedValue;
+      editableRow(rows, current.rows, rowIndex)[colIndex] = suggestedValue;
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
       return nextSheet;
@@ -792,7 +799,7 @@ const { orderId } = runtime;
   }) as WorkflowRuntime["dismissSingleAnomalyWarning"];
 
   const invokeSaveSheet = ((...args: any[]) => {
-    const { orderId, setVisibleStep, selectedOcrResultRef, markSheetClean, executeSheetValidation, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, runAction, getSheetPayloadForAction } = runtime;
+    const { orderId, setVisibleStep, selectedOcrResultRef, markSheetClean, executeSheetValidation, sheetChecksReady, runAction, getSheetPayloadForAction } = runtime;
     const saveSheet = () =>
     runAction("Step3 sheet save", async ({ adopt }) => {
       // The PUT checks the captured revision. runAction reads the diff on conflict.
@@ -805,7 +812,7 @@ const { orderId } = runtime;
         throw new Error("保存できるシートがありません");
       }
       const sheetEditGeneration = sheetEditGenerationRef.current;
-      if (!effectiveAnomalyReviewConfirmed || !effectiveSheetReviewConfirmed) {
+      if (!sheetChecksReady) {
         throw new Error("シート保存前に、異常チェックとシート確認を完了してください。");
       }
       await executeSheetValidation((config) => apiClient.put<{ workflow?: WorkflowV2 }>(`/orders/${orderId}/workflow-v2/sheet`, {

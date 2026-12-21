@@ -24,7 +24,7 @@ async function setup(running = false, overrides = {}) {
   t.on('get','/orders/demand',()=>({data:{id:'demand',current_version:{document_id:'pdf'},versions:[{document_id:'pdf',is_current:true}]}}));
   t.on('get','/orders/demand/document',()=>({data:new Blob(['component'])}));
   t.on('get','/orders/demand/week-options',()=>({data:{options:[]}}));
-  const probe={component:'OrderWorkflowV2Page',bindings:['workflow','ocrResults','refreshAll','loadOcrResultDetail',
+  const probe={component:'OrderWorkflowV2Page',bindings:['selectOcr','visibleStep','displayReadyRef','workflow','ocrResults','refreshAll','loadOcrResultDetail',
     'loadRawInspection','rawInspection','workflowRevisionRef','setVisibleStep','error','adoptReadWorkflow',
     'setError','setSelectedDocumentId','applyWeekValue','inspection','beginWorkflowEditorEdit']};
   const h=await mount(PAGE,{api:t.api,probe,route:'/orders/demand/workflow-v2',routerState:{isReady:true,query:{id:'demand'}},component(loader){
@@ -380,4 +380,29 @@ test("raw inspection has an open-only revision fence", () => {
   assert.match(source, /onToggle=\{\(event\) => void loadRawInspection\(event\.currentTarget\.open\)\}/);
   assert.match(source, /rawInspection \? <pre>\{rawInspectionJson\}<\/pre>/);
   assert.match(source, /if \(adopted && rawInspectionOpenRef\.current\) void loadRawInspection\(true\)/);
+});
+
+for (const stale of [false, true]) test(`select OCR reads only the sheet and rejects mismatched revisions (stale=${stale})`, async () => {
+  const f = await setup();
+  try {
+    const start = f.t.calls.length;
+    f.t.on('post', BASE+'/ocr-results/evidence/select', () => {
+      const selected = {...f.state.workflow, revision:8, state:'ocr_selected', selected_ocr_result_id:'evidence'};
+      f.state.workflow = {...selected, revision:stale ? 9 : 8};
+      return {data:selected};
+    });
+    await f.h.settle(() => f.probe.current.selectOcr('evidence'));
+    await f.h.settle();
+    const reads = f.t.calls.slice(start).filter(c=>c.url.startsWith(BASE+'/display?'));
+    assert.deepEqual(reads.map(c=>new URL(c.url,'https://fixture.invalid').searchParams.get('scope')), ['sheet']);
+    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 8);
+    if (stale) {
+      assert.match(f.probe.current.error,/再読込/);
+      assert.notEqual(f.probe.current.displayReadyRef.current,'sheet');
+    } else {
+      assert.equal(f.probe.current.visibleStep,3);
+      assert.equal(f.probe.current.displayReadyRef.current,'sheet');
+      assert.equal(f.probe.current.workflow.selected_ocr_result_id,'evidence');
+    }
+  } finally { await f.h.close(); }
 });

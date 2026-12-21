@@ -142,18 +142,7 @@ export const describeWorkflowBlocker = (code: string) => {
   return labels[normalized] || normalized;
 };
 
-export const stepIndexForState = (state?: string | null) => {
-  const normalized = String(state || "").trim();
-  if (["uploaded", "context_confirmed", "ocr_blocked", "ocr_running", "ocr_failed"].includes(normalized)) return 1;
-  if (["ocr_completed"].includes(normalized)) return 2;
-  if (["ocr_selected"].includes(normalized)) return 3;
-  if (["sheet_saved"].includes(normalized)) return 4;
-  if (["bagging_ready"].includes(normalized)) return 4;
-  if (["bagging_confirmed"].includes(normalized)) return 4;
-  if (["output_review", "confirmed"].includes(normalized)) return 4;
-  return 1;
-};
-
+// Older API responses predate server-provided navigation.
 export const formatFacilityLabel = (facility: FacilityOption) => {
   if (!facility.name) return facility.id;
   return `${facility.name} (${facility.id})`;

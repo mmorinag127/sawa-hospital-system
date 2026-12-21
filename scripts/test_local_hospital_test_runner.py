@@ -88,6 +88,10 @@ class ReceiptContractTest(unittest.TestCase):
     def test_deploy_surfaces_separate_runtime_from_local_verification_changes(self):
         for paths, expected in (
             (['docs/review.md', 'scripts/run_local_agent_tests.py', 'backend/tests/unit/test_a.py'], (False, False)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'infra/ci/staging_backend_scope.json'], (False, False)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'experiments/agent_assistant/runtime.py'], (False, True)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'backend/src/api/orders.py'], (True, True)),
+            (['.dockerignore'], (True, True)),
             (['frontend/src/pages/orders.tsx'], (False, True)),
             (['agent_runtime/native/shift/backend/shift_scheduler_backend/main.py'], (False, True)),
             (['backend/src/api/orders.py'], (True, True)),
@@ -1067,6 +1071,29 @@ class ReceiptContractTest(unittest.TestCase):
                 self.assertIsNone(RUNNER.frontend_scope('config'))
                 self.assertFalse(RUNNER.focused_staging())
 
+    def test_page_selection_requires_signed_scope_and_retains_common_browser_protection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline = Path(tmp)/"receipt.json"
+            baseline.write_text("{}")
+            with patch.dict(os.environ, {"SAWA_LOCAL_TEST_MODE":"focused","SAWA_LOCAL_TEST_BASELINE_RECEIPT":str(baseline)}), \
+                 patch.object(RUNNER,"git",return_value="develop"):
+                for page, extra in (("shipping","shipping_visibility"),("shipping-history","shipping_history"),
+                                    ("daily-delivery-notes","daily_delivery_notes"),("menu-masters","menu_masters"),
+                                    ("pdf-upload","pdf_upload")):
+                    paths = ["frontend/src/pages/"+page+".tsx"]
+                    plan = RUNNER.staging_path_plan(paths, "a"*40)
+                    with patch.object(RUNNER,"staging_test_plan",return_value=plan):
+                        specs = RUNNER.frontend_scope("e2e")
+                    self.assertTrue({"tests/e2e/"+name+".spec.ts" for name in
+                        ("admin_users","orders_index","order_confirm","workflow_v2_sheet_edit",
+                         "api_proxy_stream","pdf_upload",extra)} <= set(specs))
+                    self.assertNotIn("tests/e2e/monthly_menu_editor.spec.ts",specs)
+                    for other in ("frontend/src/pages/_app.tsx","frontend/tests/e2e/new.spec.ts",
+                                  "frontend/src/features/order-workflow/hooks/useOrderWorkflow.ts","backend/src/api/orders.py"):
+                        self.assertIsNone(RUNNER.page_tests(paths+[other]))
+                with patch.object(RUNNER,"staging_test_plan",return_value=None):
+                    self.assertIn("tests/e2e/monthly_menu_editor.spec.ts",RUNNER.frontend_scope("e2e"))
+
     def test_invalid_frontend_scope_fails_closed_instead_of_omitting_tests(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1776,7 +1803,7 @@ class StagingUnitsTest(unittest.TestCase):
             (["frontend/public/assistant-workflow.css"], {"web","agent"}),
             (["backend/src/services/orders/order.py"], {"backend","agent"}),
             (["backend/src/api/auth.py"], {"backend","agent","portal"}),
-            (["ocr_pipeline/app/main.py"], {"backend","agent"}),
+            (["ocr_pipeline/app/main.py"], {"backend","agent","web"}),
             (["frontend/old.tsx","experiments/new.py"], {"agent","web"}),
             (["unknown"], {"web","agent","backend","portal"}),
         ]:
@@ -1813,8 +1840,13 @@ class StagingUnitsTest(unittest.TestCase):
         for job,unit in [("build-frontend","web"),("build-agent","agent"),("deploy-portal-auth","portal")]:
             steps = jobs[job]["steps"]
             key = "needs.source-gate.outputs."+unit+"_changed"
-            self.assertTrue(any(step.get("if")==key+" == 'false'" for step in steps))
-            self.assertEqual(sum(step.get("if")==key+" != 'false'" for step in steps),2)
+            if unit == "portal":
+                self.assertTrue(any(step.get("if")==key+" == 'false'" for step in steps))
+                self.assertEqual(sum(step.get("if")==key+" != 'false'" for step in steps),2)
+            else:
+                inputs = next(step for step in steps if step.get("id") == "inputs")
+                self.assertIn("scripts/stg_web_build.py " + unit, inputs["run"])
+                self.assertEqual(sum(step.get("if") == "steps.inputs.outputs.reuse == ''" for step in steps),2)
             self.assertIn(" || ",next(iter(jobs[job]["outputs"].values())))
         script = next(s["run"] for s in jobs["build-backend"]["steps"] if s.get("id")=="build")
         script = re.sub(r"\$\{\{[^}]+\}\}", "fixture",script)
@@ -1838,3 +1870,67 @@ class StagingUnitsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_agent_tests_excluded_only_from_runtime_image():
+    ignore = (RUNNER.ROOT / ".dockerignore").read_text().splitlines()
+    assert "experiments/agent_assistant/tests" in ignore
+    assert "experiments/agent_assistant" not in ignore
+    runner = (RUNNER.ROOT / "scripts/run_local_agent_tests.py").read_text()
+    assert 'f"{ROOT}:{ROOT}:ro"' in runner
+    assert 'selection["targets"]' in runner
+    assert DEPLOY_SURFACES.surfaces(["experiments/agent_assistant/tests/test_agent.py"]) == (False, False)
+    assert DEPLOY_SURFACES.surfaces(["experiments/agent_assistant/requirements.lock"]) == (False, True)
+
+
+def test_slim_read_and_facility_changes_select_their_behavior_suites():
+    from backend_test_scope import select_modules
+    for source in ("current_sheet", "order_config", "hakodate_assignment"):
+        scope = select_modules(RUNNER.ROOT, [f"backend/src/services/orders/{source}.py"])
+        assert {"page-read-results-and-response-ownership", "revision-history-and-output-isolation",
+                "ocr-original-targets-artifacts-and-operator-values"} <= set(scope["groups"])
+    scope = select_modules(RUNNER.ROOT, ["backend/src/services/separate_sauce_policy.py"])
+    assert "backend/tests/unit/test_separate_sauce_components.py" in scope["modules"]
+
+
+def test_deploy_surface_input_units_cover_shared_files_and_unknowns():
+    units = DEPLOY_SURFACES.affected_units
+    assert units("frontend/src/page.tsx") == ("web",)
+    assert units("frontend/public/assistant-workflow.css") == ("web", "agent")
+    assert units("backend/src/services/menu/imports.py") == ("worker", "agent")
+    assert units("experiments/agent_assistant/README.md") == ()
+    assert "experiments/agent_assistant/*.md" in (RUNNER.ROOT / ".dockerignore").read_text().splitlines()
+    assert units("agent_runtime/release.json") == ("agent",)
+    for path in ("backend/migrations/001.sql", "backend/alembic/env.py", "backend/pyproject.toml"):
+        assert set(units(path)) == {"worker", "agent", "producer"}
+    assert units("agent_runtime/standalone.sh") == ()
+    assert units("agent_runtime/create-environment.sh") == ("agent",)
+    for path in ("unknown", "ocr_pipeline/main.py"):
+        assert set(units(path)) == {"worker", "producer", "agent", "web"}
+
+
+def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inputs():
+    from stg_web_build import build_inputs, candidate
+    ref = "b" * 40
+    rev = "web-stg-00007-abc"
+    status = {"latestReadyRevisionName": rev, "latestCreatedRevisionName": rev,
+              "traffic": [{"revisionName": rev, "percent": 100}]}
+    descriptor = {"metadata": {"name": rev}}
+    key = build_inputs("agent", {"VERIFIED_BASE": "base-a"})
+    labels = {"sawa.git_sha": ref, "sawa.build_inputs": key}
+
+    def reusable(paths, health=status, revision=descriptor, tags=labels, inputs=key):
+        return candidate("agent", ref, paths, health, revision, tags, inputs)
+
+    web = ["frontend/src/page.tsx"]
+    assert reusable(web)
+    assert not reusable(web, tags={**labels, "sawa.git_sha": "a" * 40})
+    assert not reusable(web, inputs=build_inputs("agent", {"VERIFIED_BASE": "base-b"}))
+    assert not reusable(web, revision={"metadata": {"name": "web-stg-00006-xyz"}})
+    assert not reusable(web, health={**status, "latestCreatedRevisionName": "web-stg-new"})
+    assert not reusable(web, health={**status, "traffic": [{"revisionName": rev, "percent": 80}]})
+    for shared in ("frontend/public/assistant-workflow.css", "backend/src/app.py", "ocr_pipeline/app.py",
+                   "agent_runtime/Dockerfile", "experiments/agent_assistant/runtime.py", "unclassified"):
+        assert not reusable([*web, shared])
+    assert candidate("web", ref, ["agent_runtime/release.json"], status, descriptor, labels, key)
+    assert not candidate("web", ref, ["frontend/public/assistant-workflow.css"], status, descriptor, labels, key)

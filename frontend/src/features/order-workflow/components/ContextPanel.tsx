@@ -15,7 +15,7 @@ import type { WorkflowPanelProps } from "../types";
 import { FacilityTemplateEditor } from "./FacilityTemplateEditor";
 import { OriginalPdfPanel } from "./OriginalPdfPanel";
 
-export function ContextPanel({ controller }: WorkflowPanelProps) {
+export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">) {
   const { orderId, workflow, orderDetail, faxHistoryLoading, contextForm, setContextForm, weekDraft, weekOptions, weekOptionsLoading, weekOptionsError, facilityOptions, facilityOptionsLoading, facilityOptionsError, facilityTemplateStatus, facilityTemplateColumnDraft, facilityTemplateMessage, facilityTemplateSaving, showFacilityTemplateEditor, setShowFacilityTemplateEditor, facilityTemplateSwapLeft, setFacilityTemplateSwapLeft, facilityTemplateSwapRight, setFacilityTemplateSwapRight, expandedCellCopyMode, expandedCellCopySaving, showExceptionRange, setShowExceptionRange, customWeekRangeStart, setCustomWeekRangeStart, customWeekRangeEnd, setCustomWeekRangeEnd, setQuadReview, setManualQuadPoints, setFaxRotation, pdfError, busy, setSelectedDocumentId, error, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset, setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt, setOcrPrompt, documentVersionOptions, effectiveSelectedDocumentId, effectiveFaxRotation, workingInputGenerationRef, pdfUrl, navigation, confirmWorkflowReplacement, beginWorkflowEditorEdit, selectedWeekValue, contextSuggestion, contextFacilityResolution, contextReady, workflowContextConfirmed, ocrPrerequisiteBlockers, selectedFacility, workflowFacilityLabel, contextFacilityLabel, facilityTemplateMissing, facilityTemplateDirty, facilityTemplateQuantitySummary, facilityTemplateColumnsUnresolved, facilityTemplateReadyForOcr, applyWeekValue, applyCanonicalFacilityContext, applyContextSuggestion, loadFaxHistoryPage, confirmContext, applySelectedFacilityTemplateColumnSwap, appendFacilityTemplateColumn, saveFacilityTemplateColumns, updateExpandedCellCopyMode, applyCustomWeekRange, runOcr, resetOcrSelection, restoreOcrSelection, selectedFaxVersionLabel } = controller;
   return (<section className="panel">
           <p className="step-tag">Step1</p>
@@ -427,7 +427,11 @@ export function ContextPanel({ controller }: WorkflowPanelProps) {
                       </Button>
                     </div>
                     <div className="facility-template-table-wrap">
-                      <FacilityTemplateEditor controller={controller} />
+                      <FacilityTemplateEditor
+          facilityTemplateColumnDraft={controller.facilityTemplateColumnDraft}
+          updateFacilityTemplateColumn={controller.updateFacilityTemplateColumn}
+          applyFacilityTemplateColumnSwap={controller.applyFacilityTemplateColumnSwap}
+          deleteFacilityTemplateColumn={controller.deleteFacilityTemplateColumn} />
                     </div>
                   </div>
                 ) : null}
@@ -440,6 +444,9 @@ export function ContextPanel({ controller }: WorkflowPanelProps) {
               </div>
             ) : null}
           </div>
-          <OriginalPdfPanel controller={controller} />
+          <OriginalPdfPanel
+            pdfError={controller.pdfError}
+            pdfUrl={controller.pdfUrl}
+          />
         </section>);
 }

@@ -4,7 +4,7 @@ import { formatDateTime } from "../helpers/formatting";
 import type { WorkflowPanelProps } from "../types";
 import { BaggingTable } from "./BaggingTable";
 
-export function OutputPanel({ controller }: WorkflowPanelProps) {
+export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
   const { orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked, downloadMessage, outputPreview, outputPreviewMessage, outputPreviewLoading, menuAmountUnresolved, bagRows, bagSummaryGroups, pendingQuantityKeys, jumpToQuantityReview, runBagging, finalConfirm, openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview } = controller;
   return (<section className="panel">
           <p className="step-tag">Step4</p>
@@ -60,7 +60,7 @@ export function OutputPanel({ controller }: WorkflowPanelProps) {
                         <span className="group-count">{group.rows.length}件</span>
                       </div>
                       <div className="table-wrap">
-                        <BaggingTable controller={controller} group={group} />
+                        <BaggingTable group={group} />
                       </div>
                     </div>
                   ))}

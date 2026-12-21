@@ -1,5 +1,29 @@
 from __future__ import annotations
 
+from .hakodate_word_conversion import _analysis_to_yomitoku_words, _serialize_yomitoku_results
+from .hakodate_cell_preparation import (
+    _dark_horizontal_band_score,
+    _reject_destructive_row_dewarp,
+    _normalize_digits,
+    _safe_int_box,
+    _expanded_cell_box,
+    _erase_known_cell_frame,
+    _remove_small_noise_only,
+)
+from .hakodate_review_overlay import (
+    _load_overlay_font,
+    _draw_text_safe,
+    draw_ocr_results_overlay,
+    _accepted_header_intersection_points,
+    _draw_header_intersections_overlay,
+)
+from .hakodate_target_plan import (
+    expected_sheet_cells_from_target_regions,
+    original_physical_draft,
+    capture_original_target_plan,
+    capture_expected_sheet_cells,
+    validate_original_target_plan,
+)
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 import json
@@ -16,7 +40,12 @@ import numpy as np
 from openpyxl.utils import get_column_letter
 from PIL import Image, ImageDraw, ImageFont
 
-from src.services import config_service, hakodate_assignment_service, hakodate_physical_menu_row_service
+from src.services import hakodate_assignment_service
+from src.services.hakodate_template_input import captured_fax_template as _fax_template_for_manifest_item
+from src.services.hakodate_physical_menu_row_service import (
+    physical_row_count_from_sheet,
+    resolve_fax_menu_row_indexes as _validate_menu_day_boundaries,
+)
 from src.services import hakodate_ocr_evidence_service
 from src.services.storage_service import load_bytes_from_uri
 from src.services.hakodate_fixed_quad_registration_service import (
@@ -55,85 +84,6 @@ _LOCAL_YOMITOKU_ANALYZER = None
 _LOCAL_YOMITOKU_ANALYZER_KEY: tuple[str, bool] | None = None
 
 
-def _dark_horizontal_band_score(
-    image_bgr: np.ndarray,
-    *,
-    xs: list[float],
-    ys: list[float],
-) -> dict[str, float | int]:
-    if image_bgr.size == 0:
-        return {"row_count": 0, "max_ratio": 0.0, "thick_band_count": 0, "window_thick_band_count": 0}
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) if image_bgr.ndim == 3 else image_bgr
-    height, width = gray.shape[:2]
-    x0 = max(0, min(width - 1, int(round(float(min(xs))))))
-    x1 = min(width, max(x0 + 1, int(round(float(max(xs))))))
-    y0 = max(0, min(height - 1, int(round(float(min(ys))))))
-    y1 = min(height, max(y0 + 1, int(round(float(max(ys))))))
-    roi = gray[y0:y1, x0:x1]
-    if roi.size == 0:
-        return {"row_count": 0, "max_ratio": 0.0, "thick_band_count": 0, "window_thick_band_count": 0}
-
-    def count_thick_bands(dark_ratio: np.ndarray, *, threshold: float) -> int:
-        thick_rows = dark_ratio >= threshold
-        count = 0
-        run_length = 0
-        for is_thick in thick_rows.tolist():
-            if is_thick:
-                run_length += 1
-                continue
-            if run_length >= 4:
-                count += 1
-            run_length = 0
-        if run_length >= 4:
-            count += 1
-        return count
-
-    dark_ratio = (roi < 80).sum(axis=1).astype(np.float32) / max(1, roi.shape[1])
-    thick_band_count = count_thick_bands(dark_ratio, threshold=0.42)
-    window_thick_band_count = 0
-    max_window_ratio = 0.0
-    window_count = min(12, max(1, roi.shape[1] // 80))
-    window_edges = np.linspace(0, roi.shape[1], window_count + 1, dtype=np.int32)
-    for left, right in zip(window_edges[:-1], window_edges[1:]):
-        if right <= left:
-            continue
-        window = roi[:, int(left) : int(right)]
-        if window.size == 0:
-            continue
-        window_ratio = (window < 80).sum(axis=1).astype(np.float32) / max(1, window.shape[1])
-        max_window_ratio = max(max_window_ratio, float(window_ratio.max(initial=0.0)))
-        window_thick_band_count += count_thick_bands(window_ratio, threshold=0.42)
-    return {
-        "row_count": int(roi.shape[0]),
-        "max_ratio": round(float(dark_ratio.max(initial=0.0)), 4),
-        "max_window_ratio": round(max_window_ratio, 4),
-        "thick_band_count": int(thick_band_count),
-        "window_thick_band_count": int(window_thick_band_count),
-    }
-
-
-def _reject_destructive_row_dewarp(
-    *,
-    source_bgr: np.ndarray,
-    candidate_bgr: np.ndarray,
-    xs: list[float],
-    ys: list[float],
-) -> dict[str, Any] | None:
-    source_score = _dark_horizontal_band_score(source_bgr, xs=xs, ys=ys)
-    candidate_score = _dark_horizontal_band_score(candidate_bgr, xs=xs, ys=ys)
-    source_bands = int(source_score.get("thick_band_count") or 0)
-    candidate_bands = int(candidate_score.get("thick_band_count") or 0)
-    source_window_bands = int(source_score.get("window_thick_band_count") or 0)
-    candidate_window_bands = int(candidate_score.get("window_thick_band_count") or 0)
-    if candidate_bands >= source_bands + 2 or candidate_window_bands >= source_window_bands + 2:
-        return {
-            "reason": "row_dewarp_destructive_dark_band_rejected",
-            "source_dark_band_score": source_score,
-            "candidate_dark_band_score": candidate_score,
-        }
-    return None
-
-
 @dataclass(frozen=True)
 class HakodateCellOcrCaseResult:
     page: int
@@ -151,106 +101,6 @@ class HakodateCellOcrCaseResult:
     metrics: dict[str, Any]
     outputs: dict[str, str]
     expected_sheet_cells: tuple[str, ...] = ()
-
-
-def _normalize_digits(value: object) -> str:
-    return hakodate_ocr_evidence_service.normalize_ocr_value(value)
-
-
-def _safe_int_box(
-    box: list[float],
-    *,
-    width: int,
-    height: int,
-    margin_ratio: float,
-) -> tuple[int, int, int, int] | None:
-    if not isinstance(box, list) or len(box) != 4:
-        return None
-    try:
-        x0, y0, x1, y1 = [float(value) for value in box]
-    except Exception:
-        return None
-    if x1 <= x0 or y1 <= y0:
-        return None
-    margin_x = (x1 - x0) * max(0.0, min(margin_ratio, 0.35))
-    margin_y = (y1 - y0) * max(0.0, min(margin_ratio, 0.35))
-    ix0 = max(0, min(width, int(round(x0 + margin_x))))
-    iy0 = max(0, min(height, int(round(y0 + margin_y))))
-    ix1 = max(0, min(width, int(round(x1 - margin_x))))
-    iy1 = max(0, min(height, int(round(y1 - margin_y))))
-    if ix1 <= ix0 or iy1 <= iy0:
-        return None
-    return ix0, iy0, ix1, iy1
-
-
-def _expanded_cell_box(
-    box: list[float],
-    *,
-    width: int,
-    height: int,
-    pad_x_px: int,
-    pad_y_px: int,
-) -> tuple[int, int, int, int] | None:
-    if not isinstance(box, list) or len(box) != 4:
-        return None
-    try:
-        x0, y0, x1, y1 = [float(value) for value in box]
-    except Exception:
-        return None
-    if x1 <= x0 or y1 <= y0:
-        return None
-    pad_x = max(0, min(int(pad_x_px), 24))
-    pad_y = max(0, min(int(pad_y_px), 24))
-    ix0 = max(0, min(width, int(np.floor(x0 - pad_x))))
-    iy0 = max(0, min(height, int(np.floor(y0 - pad_y))))
-    ix1 = max(0, min(width, int(np.ceil(x1 + pad_x))))
-    iy1 = max(0, min(height, int(np.ceil(y1 + pad_y))))
-    if ix1 <= ix0 or iy1 <= iy0:
-        return None
-    return ix0, iy0, ix1, iy1
-
-
-def _erase_known_cell_frame(
-    gray: np.ndarray,
-    *,
-    cell_box: list[float],
-    crop_box: tuple[int, int, int, int],
-) -> np.ndarray:
-    crop_x0, crop_y0, _crop_x1, _crop_y1 = crop_box
-    x0, y0, x1, y1 = [float(value) for value in cell_box]
-    rel_x0 = int(round(x0 - crop_x0))
-    rel_y0 = int(round(y0 - crop_y0))
-    rel_x1 = int(round(x1 - crop_x0))
-    rel_y1 = int(round(y1 - crop_y0))
-    height, width = gray.shape[:2]
-    thickness = max(4, int(round(min(max(1, x1 - x0), max(1, y1 - y0)) * 0.075)))
-    erased = gray.copy()
-
-    def fill_rect(rx0: int, ry0: int, rx1: int, ry1: int) -> None:
-        ax0 = max(0, min(width, rx0))
-        ay0 = max(0, min(height, ry0))
-        ax1 = max(0, min(width, rx1))
-        ay1 = max(0, min(height, ry1))
-        if ax1 > ax0 and ay1 > ay0:
-            erased[ay0:ay1, ax0:ax1] = 255
-
-    fill_rect(rel_x0 - thickness, rel_y0 - thickness, rel_x1 + thickness, rel_y0 + thickness)
-    fill_rect(rel_x0 - thickness, rel_y1 - thickness, rel_x1 + thickness, rel_y1 + thickness)
-    fill_rect(rel_x0 - thickness, rel_y0 - thickness, rel_x0 + thickness, rel_y1 + thickness)
-    fill_rect(rel_x1 - thickness, rel_y0 - thickness, rel_x1 + thickness, rel_y1 + thickness)
-    return erased
-
-
-def _remove_small_noise_only(gray: np.ndarray) -> np.ndarray:
-    _threshold, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    ink = 255 - binary
-    num_labels, labels, stats, _centroids = cv2.connectedComponentsWithStats(ink, connectivity=8)
-    cleaned = gray.copy()
-    for label in range(1, num_labels):
-        area = int(stats[label, cv2.CC_STAT_AREA])
-        if area < 5:
-            cleaned[labels == label] = 255
-    return cleaned
 
 
 def _preprocess_cell_crop(
@@ -350,137 +200,6 @@ def _load_yomitoku_ocr_words():
         if exc.name not in {"app", "app.yomitoku_runner"}:
             raise
     return _local_yomitoku_ocr_words
-
-
-def _coerce_jsonable(value: object) -> Any:
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(key): _coerce_jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_coerce_jsonable(item) for item in value]
-    if hasattr(value, "tolist"):
-        try:
-            return _coerce_jsonable(value.tolist())
-        except Exception:
-            pass
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except Exception:
-            pass
-    return str(value)
-
-
-def _serialize_yomitoku_results(results: object) -> dict[str, Any] | None:
-    if isinstance(results, dict):
-        return _coerce_jsonable(results)
-    for method_name, kwargs in (
-        ("model_dump", {"mode": "python"}),
-        ("model_dump", {}),
-        ("to_dict", {}),
-        ("dict", {}),
-        ("to_json", {}),
-        ("json", {}),
-    ):
-        method = getattr(results, method_name, None)
-        if not callable(method):
-            continue
-        try:
-            serialized = method(**kwargs)
-        except TypeError:
-            try:
-                serialized = method()
-            except Exception:
-                continue
-        except Exception:
-            continue
-        if isinstance(serialized, str):
-            try:
-                serialized = json.loads(serialized)
-            except Exception:
-                continue
-        if isinstance(serialized, dict):
-            return _coerce_jsonable(serialized)
-    return None
-
-
-def _normalize_yomitoku_box(box: object, *, width: int, height: int) -> list[float] | None:
-    if not isinstance(box, (list, tuple)) or len(box) != 4:
-        return None
-    try:
-        x0, y0, x1, y1 = [float(item) for item in box]
-    except Exception:
-        return None
-    if max(abs(x0), abs(y0), abs(x1), abs(y1)) > 1.0:
-        if width <= 0 or height <= 0:
-            return None
-        x0 /= float(width)
-        x1 /= float(width)
-        y0 /= float(height)
-        y1 /= float(height)
-    x0 = max(0.0, min(1.0, x0))
-    x1 = max(0.0, min(1.0, x1))
-    y0 = max(0.0, min(1.0, y0))
-    y1 = max(0.0, min(1.0, y1))
-    return [x0, y0, x1, y1]
-
-
-def _center_from_yomitoku_points(points: object) -> tuple[float, float] | None:
-    if not isinstance(points, list) or not points:
-        return None
-    xs: list[float] = []
-    ys: list[float] = []
-    for point in points:
-        if not isinstance(point, (list, tuple)) or len(point) < 2:
-            continue
-        try:
-            xs.append(float(point[0]))
-            ys.append(float(point[1]))
-        except Exception:
-            continue
-    if not xs or not ys:
-        return None
-    return sum(xs) / len(xs), sum(ys) / len(ys)
-
-
-def _analysis_to_yomitoku_words(
-    analysis: dict[str, Any] | None,
-    *,
-    width: int,
-    height: int,
-) -> list[dict[str, Any]]:
-    if not isinstance(analysis, dict):
-        return []
-    raw_words = analysis.get("words")
-    if not isinstance(raw_words, list):
-        return []
-    words: list[dict[str, Any]] = []
-    for raw_word in raw_words:
-        if not isinstance(raw_word, dict):
-            continue
-        text = str(raw_word.get("content") or raw_word.get("contents") or "").strip()
-        if not text:
-            continue
-        box = _normalize_yomitoku_box(raw_word.get("box"), width=width, height=height)
-        if box is not None:
-            x_center = (box[0] + box[2]) / 2.0
-            y_center = (box[1] + box[3]) / 2.0
-        else:
-            center = _center_from_yomitoku_points(raw_word.get("points"))
-            if center is None or width <= 0 or height <= 0:
-                continue
-            x_center = center[0] / float(width)
-            y_center = center[1] / float(height)
-        words.append(
-            {
-                "text": text,
-                "x": max(0.0, min(1.0, float(x_center))),
-                "y": max(0.0, min(1.0, float(y_center))),
-                "box": box,
-            }
-        )
-    return words
 
 
 def _get_local_yomitoku_analyzer(device: str, visualize: bool):
@@ -825,140 +544,8 @@ def validate_cell_ocr_mapping(
     }
 
 
-def _load_overlay_font(size: int = 18) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = [
-        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
-        "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc",
-        "/Library/Fonts/Arial Unicode.ttf",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for path in candidates:
-        try:
-            if Path(path).exists():
-                return ImageFont.truetype(path, size=size)
-        except Exception:
-            continue
-    return ImageFont.load_default()
-
-
-def _draw_text_safe(
-    draw: ImageDraw.ImageDraw,
-    xy: tuple[int, int],
-    text: str,
-    *,
-    fill: tuple[int, int, int, int],
-    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
-) -> None:
-    try:
-        draw.text(xy, text, fill=fill, font=font)
-    except Exception:
-        fallback = text.encode("ascii", "ignore").decode("ascii") or "?"
-        draw.text(xy, fallback, fill=fill, font=font)
-
-
-def draw_ocr_results_overlay(
-    *,
-    target_overlay: Image.Image,
-    ocr_regions: list[dict[str, Any]],
-) -> Image.Image:
-    image = target_overlay.convert("RGBA")
-    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    font = _load_overlay_font(20)
-    for region in ocr_regions:
-        value = str(region.get("ocr_normalized") or region.get("ocr_text") or "").strip()
-        if not value:
-            continue
-        box = region.get("bbox")
-        if not isinstance(box, list) or len(box) != 4:
-            continue
-        x0, y0, x1, y1 = [int(round(float(value))) for value in box]
-        cx = int(round((x0 + x1) / 2.0))
-        cy = int(round((y0 + y1) / 2.0))
-        label = value[:12]
-        try:
-            text_box = draw.textbbox((0, 0), label, font=font)
-            text_w = max(1, text_box[2] - text_box[0])
-            text_h = max(1, text_box[3] - text_box[1])
-        except Exception:
-            text_w = 28
-            text_h = 20
-        tx0 = min(max(cx + 12, 0), max(0, image.width - text_w - 1))
-        ty0 = min(max(cy - text_h - 8, 0), max(0, image.height - text_h - 1))
-        _draw_text_safe(draw, (tx0, ty0), label, fill=(220, 0, 0, 255), font=font)
-    return Image.alpha_composite(image, layer).convert("RGB")
-
-
-def _accepted_header_intersection_points(axis_evidence: dict[str, Any] | None) -> list[dict[str, Any]]:
-    if not isinstance(axis_evidence, dict):
-        return []
-    match = axis_evidence.get("header_intersection_x_match")
-    if not isinstance(match, dict):
-        return []
-    points = match.get("header_intersection_points")
-    if not isinstance(points, list):
-        return []
-    if not match.get("used"):
-        return [point for point in points if isinstance(point, dict)]
-    x_clusters = match.get("fax_x_clusters")
-    y_clusters = match.get("fax_y_clusters")
-    if not isinstance(x_clusters, list) or not isinstance(y_clusters, list):
-        return [point for point in points if isinstance(point, dict)]
-
-    accepted_x_point_indexes: set[int] = set()
-    for cluster in x_clusters:
-        if not isinstance(cluster, dict):
-            continue
-        for point_index in cluster.get("point_indexes") or []:
-            try:
-                accepted_x_point_indexes.add(int(point_index))
-            except Exception:
-                continue
-
-    accepted_y_point_indexes: set[int] = set()
-    for cluster in y_clusters:
-        if not isinstance(cluster, dict):
-            continue
-        for point_index in cluster.get("point_indexes") or []:
-            try:
-                accepted_y_point_indexes.add(int(point_index))
-            except Exception:
-                continue
-
-    accepted: list[dict[str, Any]] = []
-    for index in sorted(accepted_x_point_indexes & accepted_y_point_indexes):
-        if 0 <= index < len(points) and isinstance(points[index], dict):
-            accepted.append(points[index])
-    return accepted
-
-
-def _draw_header_intersections_overlay(
-    *,
-    image: Image.Image,
-    axis_evidence: dict[str, Any] | None,
-) -> Image.Image:
-    points = _accepted_header_intersection_points(axis_evidence)
-    if not points:
-        return image
-    base = image.convert("RGBA")
-    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    for point in points:
-        try:
-            x = int(round(float(point.get("x"))))
-            y = int(round(float(point.get("y"))))
-        except Exception:
-            continue
-        if not (0 <= x < base.width and 0 <= y < base.height):
-            continue
-        draw.ellipse((x - 7, y - 7, x + 7, y + 7), outline=(255, 145, 0, 255), width=3)
-        draw.ellipse((x - 2, y - 2, x + 2, y + 2), fill=(255, 145, 0, 255))
-    return Image.alpha_composite(base, layer).convert("RGB")
-
-
 def _bgr_from_pil(image: Image.Image) -> np.ndarray:
-    rgb = np.array(image.convert("RGB"))
+    rgb = np.asarray(image if image.mode == "RGB" else image.convert("RGB"))
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
@@ -973,85 +560,6 @@ def _run_yomitoku_contact_sheet(contact_sheet: Image.Image, *, device: str) -> t
         "ocr_seconds": round(float(elapsed), 3),
         "raw_word_count": len(words),
     }
-
-
-def expected_sheet_cells_from_target_regions(regions: list[dict[str, Any]]) -> list[str]:
-    """Freeze template/physical-menu targets before any recognizer output exists."""
-    cells = [region.get("sheet_cell") for region in regions]
-    if not cells or any(not isinstance(cell, str) or not cell for cell in cells) or len(set(cells)) != len(cells):
-        raise ValueError("hakodate_expected_cells_missing")
-    return cells
-
-
-def original_physical_draft(*, physical_menu_entries: list, week_code: str) -> dict:
-    from src.services import master_order_form_template_service as master
-    if not isinstance(physical_menu_entries, list) or not physical_menu_entries:
-        raise ValueError("physical_menu_rows_unresolved")
-    hakodate_physical_menu_row_service.physical_row_ids_from_entries(physical_menu_entries)
-    entries = master._normalize_week_menu_entries(entries=physical_menu_entries, week_value=week_code)
-    if len(entries) != len(physical_menu_entries):
-        raise ValueError("hakodate_physical_row_unresolved")
-    row_ids = hakodate_physical_menu_row_service.physical_row_ids_from_entries(entries)
-    return {"fields": ["date", "daypart", "menu"], "rows": [[entry["_menu_date_obj"].isoformat(), entry["daypart"], entry["name"]] for entry in entries], "physical_menu_row_ids": row_ids, "physical_menu_row_count": len(row_ids), "week_id": week_code}
-
-
-def capture_original_target_plan(*, configured_input: dict, physical_menu_entries: list, week_code: str,
-                                 _analysis=None) -> list[dict]:
-    """Derive region identities from the original authored workbook, never OCR output."""
-    from src.services import master_order_form_template_service as master
-    from src.services.hakodate_step_review_pipeline_service import canonical_logical_target_plan
-
-    if not isinstance(physical_menu_entries, list) or not physical_menu_entries:
-        raise ValueError("physical_menu_rows_unresolved")
-    hakodate_physical_menu_row_service.physical_row_ids_from_entries(physical_menu_entries)
-    facility = configured_input["facility"]
-    source_path = Path(master.MASTER_TEMPLATE_PATH)
-    source_bytes = None
-    binding = None
-    if _analysis is not None:
-        from src.services.canonical_ocr_artifact_service import _analysis_input_bytes
-        from copy import deepcopy
-        import hashlib
-        inputs = _analysis_input_bytes([configured_input, physical_menu_entries, week_code])
-        if inputs is not None:
-            if not source_path.exists():
-                raise master.FacilityTemplateBuildError(f"master_template_not_found:{source_path}")
-            columns = master._columns_from_facility_config(facility)
-            if not master._generated_columns(columns):
-                raise master.FacilityTemplateBuildError("facility_template_generated_columns_missing")
-            source_bytes = source_path.read_bytes()
-            binding = (inputs, hashlib.sha256(source_bytes).digest())
-            if _analysis.target_plan is not None and _analysis.target_plan[0] == binding:
-                return deepcopy(_analysis.target_plan[1])
-    wb = master.build_facility_template_workbook(
-        facility_config=facility, week_value=week_code,
-        week_menu_entries=physical_menu_entries,
-        logical_only=True,
-        master_template_path=source_path,
-        _source_bytes=source_bytes,
-    )
-    try:
-        ws = wb[master.FACILITY_TEMPLATE_SHEET_NAME]
-        draft = original_physical_draft(physical_menu_entries=physical_menu_entries, week_code=week_code)
-        plan = canonical_logical_target_plan(worksheet=ws, fax_template=configured_input["facility"]["fax_template"], draft_sheet=draft)
-        if binding is not None:
-            _analysis.target_plan = (binding, deepcopy(plan))
-        return plan
-    finally:
-        wb.close()
-
-
-def capture_expected_sheet_cells(*, configured_input: dict, physical_menu_entries: list, week_code: str) -> list[str]:
-    return expected_sheet_cells_from_target_regions(capture_original_target_plan(configured_input=configured_input, physical_menu_entries=physical_menu_entries, week_code=week_code))
-
-
-def validate_original_target_plan(item: dict, regions: list[dict]) -> None:
-    from src.services.hakodate_step_review_pipeline_service import canonical_target_semantics
-    from src.services.workflow_attempt_guard_service import snapshots_equal
-    if not snapshots_equal(item.get("original_expected_sheet_cells"), expected_sheet_cells_from_target_regions(regions)):
-        raise ValueError("hakodate_original_expectation_mismatch")
-    if not item.get("original_target_semantics") or not snapshots_equal(canonical_target_semantics(regions), item["original_target_semantics"]):
-        raise ValueError("hakodate_target_semantics_changed")
 
 
 def build_hakodate_best_method_for_manifest_item(
@@ -1145,45 +653,6 @@ def _materialize_best_method_item_paths(*, item: dict[str, Any], output_dir: Pat
     return resolved
 
 
-def _fax_template_for_manifest_item(item: dict[str, Any], facility_code: str) -> dict[str, Any] | None:
-    template_id = (
-        str(
-            item.get("fax_template_id")
-            or item.get("template_id")
-            or item.get("resolved_template_id")
-            or ""
-        ).strip()
-        or None
-    )
-    captured = item.get("configured_input")
-    if not isinstance(captured, dict) or not isinstance(captured.get("facility"), dict) or not isinstance(captured.get("policy"), dict):
-        raise ValueError("hakodate_captured_config_required")
-    facility_config = dict(captured["facility"])
-    if facility_config.get("facility_id") != facility_code:
-        raise ValueError("hakodate_captured_facility_mismatch")
-    config_service._validate_authored_facility_config(facility_config, template_id)
-    page = facility_config["fax_template"].get("page")
-    if type(page) is not int or page <= 0:
-        raise ValueError("geometry_template_page_required")
-    return facility_config["fax_template"]
-
-
-def _draft_sheet_body_row_count(draft_sheet: dict[str, Any] | None) -> int:
-    count, _source = hakodate_physical_menu_row_service.physical_row_count_from_sheet(draft_sheet)
-    return count
-
-
-def _draft_sheet_body_row_count_source(draft_sheet: dict[str, Any] | None) -> str:
-    _count, source = hakodate_physical_menu_row_service.physical_row_count_from_sheet(draft_sheet)
-    return source
-
-
-def _validate_menu_day_boundaries(sheet: dict[str, Any], row_match: dict[str, Any]) -> list[int]:
-    return hakodate_physical_menu_row_service.resolve_fax_menu_row_indexes(sheet, row_match)
-
-
-
-
 @reuse_line_masks()
 def _build_preprocess_for_ocr(
     *,
@@ -1223,7 +692,7 @@ def _build_preprocess_for_ocr(
         manifest_template_bbox=item["template_bbox"],
     )
     del template
-    target_body_count = _draft_sheet_body_row_count(draft_sheet)
+    target_body_count, body_count_source = physical_row_count_from_sheet(draft_sheet)
     if target_body_count <= 0:
         raise ValueError("physical_menu_rows_unresolved")
     row_axis_ys = [float(value) for value in template_ys]
@@ -1305,7 +774,7 @@ def _build_preprocess_for_ocr(
         "reason": "observed_fax_boundaries_including_blank_bands",
         "row_axis_source": "fax_intersections",
         "draft_body_row_count": target_body_count,
-        "draft_body_row_count_source": _draft_sheet_body_row_count_source(draft_sheet),
+        "draft_body_row_count_source": body_count_source,
         "detected_body_band_count": detected_body_count,
         "non_target_band_count": detected_body_count - target_body_count,
         "menu_body_row_indexes": menu_row_indexes,

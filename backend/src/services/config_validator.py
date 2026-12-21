@@ -4,14 +4,11 @@ import re
 
 from src.services.template_field_schema_service import derive_row_fields_from_columns
 
-_SEPARATE_SAUCE_FACILITIES = frozenset({"FAC00004", "FAC00014"})
-_SEPARATE_SAUCE_SPECS = {
-    "豆腐ハンバーグ和風あん": ("豆腐ハンバーグ", "count", 2.0, "和風あん", "g", 40.0),
-    "オムレツミートソース": ("オムレツ", "count", 1.0, "ミートソース", "g", 40.0),
-    "オムレツの野菜あん": ("オムレツ", "count", 1.0, "野菜あん", "g", 40.0),
-    "オムレツのカニ玉風": ("オムレツ", "count", 1.0, "カニ玉あん", "g", 40.0),
-    "煮込みハンバーグ": ("ハンバーグ", "count", 1.0, "煮込みソース", "g", 40.0),
-}
+from src.services.separate_sauce_policy import (
+    SEPARATE_SAUCE_FACILITIES,
+    matches_serving_quantity,
+    separate_sauce_parts,
+)
 
 
 def _ensure_list(value: Any, path: str, errors: list[str]) -> list:
@@ -513,7 +510,7 @@ def _validate_bagging_exceptions(
     if "later_broth_menus" in config:
         names = config["later_broth_menus"]
         fid = facility_id if facility_id is not None else config.get("facility_id")
-        if (fid not in _SEPARATE_SAUCE_FACILITIES or config.get("facility_id", fid) != fid
+        if (fid not in SEPARATE_SAUCE_FACILITIES or config.get("facility_id", fid) != fid
                 or not isinstance(names, list) or not all(text(name) for name in names)):
             errors.append(f"{path}.later_broth_menus requires exact menu names for FAC00004 or FAC00014")
     path += ".bagging_exceptions"
@@ -525,14 +522,14 @@ def _validate_bagging_exceptions(
         if rule.get("type") != "separate_sauce_components":
             continue
         if facility_id is not None:
-            if facility_id not in _SEPARATE_SAUCE_FACILITIES or (
+            if facility_id not in SEPARATE_SAUCE_FACILITIES or (
                 "facility_id" in config
                 and config["facility_id"] != facility_id
             ):
                 errors.append(
                     f"{prefix} is only allowed for FAC00004 or FAC00014 without conflicting facility_id"
                 )
-        elif config.get("facility_id") not in _SEPARATE_SAUCE_FACILITIES:
+        elif config.get("facility_id") not in SEPARATE_SAUCE_FACILITIES:
             errors.append(f"{prefix} is only allowed for FAC00004 or FAC00014")
         for key in ("menu_pattern", "daypart", "category", "diet_type"):
             if (key == "menu_pattern" or key in rule) and not text(rule.get(key)):
@@ -542,14 +539,10 @@ def _validate_bagging_exceptions(
             errors.append(f"{prefix}.diet_types must be a non-empty list of strings")
         if rule.get("match_type") != "exact":
             errors.append(f"{prefix}.match_type must be exact")
-        spec = None
-        if text(rule.get("menu_pattern")):
-            spec = _SEPARATE_SAUCE_SPECS.get(rule["menu_pattern"])
-            if spec is None:
-                errors.append(f"{prefix}.menu_pattern is not an approved separate-sauce menu")
-        expected_parts = (
-            {"main": spec[:3], "sauce": spec[3:]} if spec is not None else {}
-        )
+        pattern = rule.get("menu_pattern")
+        expected_parts = separate_sauce_parts(pattern) if text(pattern) else {}
+        if text(pattern) and not expected_parts:
+            errors.append(f"{prefix}.menu_pattern is not an approved separate-sauce menu")
         for kind in ("main", "sauce"):
             part = rule.get(kind)
             if not isinstance(part, dict):
@@ -574,7 +567,7 @@ def _validate_bagging_exceptions(
                 if part.get("unit_type") != exp_unit:
                     errors.append(f"{prefix}.{kind}.unit_type must be {exp_unit}")
                 qty_val = part.get("qty_per_serving")
-                if type(qty_val) not in (int, float) or float(qty_val) != exp_qty:
+                if not matches_serving_quantity(qty_val, exp_qty):
                     errors.append(f"{prefix}.{kind}.qty_per_serving must be {exp_qty}")
 
 

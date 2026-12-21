@@ -1,4 +1,4 @@
-import { workerIdentity } from "../../../services/workerIdentity";
+import { agentIdentity, workerIdentity } from "../../../services/workerIdentity";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { portalProxyHeaders } from "../../../services/portalProxySession";
 
@@ -51,13 +51,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || (endpoint.protocol === "http:" && !["127.0.0.1", "localhost"].includes(endpoint.hostname))) {
     res.status(503).json({ detail: "試用サービスの接続先設定が不正です" }); return;
   }
+  const privateAgent = process.env.SAWA_ASSISTANT_IAM === "1";
+  if (privateAgent && !process.env.SAWA_ASSISTANT_TRIAL_URL) {
+    res.status(503).json({ detail: "試用サービスの接続先が未設定です" }); return;
+  }
+  const serviceHeaders = privateAgent ? await agentIdentity(target, process.env.API_PROXY_TARGET) : {};
   const isBusinessRequest = segments[0] === "runs" && (
     req.method === "POST" && (segments.length === 3 && ["reply","decision","resume","upgrade-native","stop","rollback","refresh-usage","reconcile-business","resume-fax-review","fax-menu-amount","trial-menu-amount","trial-area-names","trial-invoice-columns"].includes(segments[2])
       || segments.length === 5 && segments[2] === "faxes" && segments[4] === "decision")
     || req.method === "GET" && segments.length === 4 && segments[2] === "artifacts"
   );
   const response = await fetch(`${target.replace(/\/$/, "")}/${isOperator ? "" : "hospital-user/"}${segments.join("/")}?${query}`, {
-    method: req.method, headers: { "X-Trial-Token": process.env.SAWA_TRIAL_WEB_TOKEN, Authorization: token, ...(req.headers["content-type"] ? { "Content-Type": req.headers["content-type"] } : {}) },
+    method: req.method, headers: { ...serviceHeaders, "X-Trial-Token": process.env.SAWA_TRIAL_WEB_TOKEN, Authorization: token, ...(req.headers["content-type"] ? { "Content-Type": req.headers["content-type"] } : {}) },
     body: chunks.length ? Buffer.concat(chunks) : undefined, signal: AbortSignal.timeout(isBusinessRequest ? 270000 : 60000), redirect: "error",
   });
   res.status(response.status);

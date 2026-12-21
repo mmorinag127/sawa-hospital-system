@@ -1,5 +1,9 @@
 """Materialization implementation for order_workflow_v2_service."""
 from __future__ import annotations
+from src.services.order_snapshot import (
+    _canonical_payload_json, _canonical_payload_digest, _serialize_materialized_order_line,
+)
+from .commands import _selected_draft
 from .commands import Any
 from .commands import Order
 from .commands import OrderLine
@@ -52,21 +56,6 @@ def _numeric_value(value: object) -> float | None:
 
 
 
-def _canonical_payload_json(payload: object) -> str:
-    def supported_date(value):
-        if type(value) in (date, datetime):
-            return value.isoformat()
-        raise TypeError(f"Unsupported canonical payload type: {type(value).__name__}")
-
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=supported_date, allow_nan=False)
-
-
-
-def _canonical_payload_digest(payload: object) -> str:
-    return hashlib.sha256(_canonical_payload_json(payload).encode("utf-8")).hexdigest()
-
-
-
 class BaggingOutputUnresolved(ValueError):
     pass
 
@@ -75,22 +64,22 @@ class BaggingOutputUnresolved(ValueError):
 def _build_bag_rows_for_candidate(*, order: Order, lines: list[dict[str, Any]], materialization_candidate: dict[str, Any]) -> list[dict[str, Any]]:
     order_payload = _build_order_payload_for_outputs(order=order, lines=lines)
     try:
-        from src.services import output_builder  # noqa: PLC0415
+        from src.services.output import menu_projection, labels, bagging
 
         producer_input = {**materialization_candidate, "lines": copy.deepcopy(lines)}
-        enriched_lines = output_builder.build_order_lines_for_outputs(order_payload, producer_candidate=producer_input)
+        enriched_lines = menu_projection.build_order_lines_for_outputs(order_payload, producer_candidate=producer_input)
         materialization_candidate["output_lines"] = copy.deepcopy(enriched_lines)
         materialization_candidate["output_menu_entries"] = copy.deepcopy(producer_input["output_menu_entries"])
         materialization_candidate["output_source_snapshot"] = copy.deepcopy(producer_input["output_source_snapshot"])
         configured = materialization_candidate["configured_input"]
-        label_comparison = output_builder.capture_missing_label_comparison(configured, order.facility_code, enriched_lines)
+        label_comparison = labels.capture_missing_label_comparison(configured, order.facility_code, enriched_lines)
         if label_comparison is not None:
             materialization_candidate["label_comparison"] = label_comparison
         from sqlalchemy.orm import object_session
         from src.services import computation_cache as cache
 
         def calculate():
-            return output_builder.build_bag_payload_for_materialization(
+            return bagging.build_bag_payload_for_materialization(
                 order_payload, order_lines=enriched_lines, configured_input=configured, label_comparison=label_comparison,
             )
 
@@ -239,24 +228,6 @@ def _order_line_digest(line: OrderLine) -> str:
 
 
 
-def _serialize_materialized_order_line(line: OrderLine) -> dict[str, Any]:
-    return {
-        "id": line.id,
-        "line_id": line.line_id,
-        "date": line.date.isoformat() if line.date else None,
-        "daypart": line.daypart,
-        "menu_name": line.menu_name,
-        "diet_type": line.diet_type,
-        "area_id": line.area_id,
-        "bag_type": line.bag_type,
-        "quantity_original": line.quantity_original,
-        "quantity_corrected": line.quantity_corrected,
-        "change_note": line.change_note,
-        "line_digest": line.line_digest,
-    }
-
-
-
 def _current_bagging_result(session: Any, row: OrderWorkflowState) -> dict[str, Any] | None:
     meta = _workflow_meta_with_step4_artifacts(session, row)
     result = meta.get("bagging_result")
@@ -273,8 +244,8 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
         workflow = _get_workflow(session, order.id)
         if workflow is None or not workflow.draft_id:
             return None, "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
+        draft = _selected_draft(session, order, workflow)
+        if draft is None:
             return None, "saved_sheet_missing"
         workflow_template_version_id, template_error = _require_existing_workflow_template_version(
             session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
@@ -306,11 +277,11 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
             output_bundle = _build_output_bundle_payload(order=order, bagging_result=bagging_result)
         except (BaggingOutputUnresolved, order_output_artifact_service.BaggingReceiptInvalid) as exc:
             return None, str(exc)
-        from src.services import output_builder
+        from src.services.output import menu_sources, labels
         try:
-            output_builder._validate_output_sources(materialization_candidate["output_source_snapshot"])
+            menu_sources._validate_output_sources(materialization_candidate["output_source_snapshot"])
             if materialization_candidate.get("label_comparison") is not None:
-                output_builder.validate_output_label_comparison(materialization_candidate["label_comparison"])
+                labels.validate_output_label_comparison(materialization_candidate["label_comparison"])
         except ValueError as exc:
             return None, str(exc)
         order_output_artifact_service.save_bagging_result_artifact(session, payload=bagging_result)
@@ -342,12 +313,7 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
                 session.rollback()
             return result, error
         _write_workflow_meta(workflow, meta)
-        workflow.state = "output_review"
-        workflow.headline = "袋分け結果と出力内容を確認してください"
-        workflow.primary_action = "final_confirm"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "output_review", headline="袋分け結果と出力内容を確認してください")
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return {"workflow": _serialize_workflow(workflow)}, revision_error

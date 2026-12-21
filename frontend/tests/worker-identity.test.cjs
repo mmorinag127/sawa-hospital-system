@@ -106,3 +106,18 @@ test("both hospital prefixes forward the original query and no service token rea
   assert.equal((await send("/api/hospital")).code,503);
   assert.equal(seen.length,4);
 });
+
+test("private assistant identity stays within the configured worker environment", async () => {
+  const target = worker.replace("worker-", "agent-");
+  const calls = [];
+  const {agentIdentity} = load("services/workerIdentity", {fetch: async url => {
+    calls.push(url.searchParams.get("audience"));
+    return new Response("a.b.c", {headers: {"Metadata-Flavor": "Google"}});
+  }});
+  for (const bad of [worker, target + "/other", target.replace("-stg", "-prod"), target + ".invalid"]) {
+    await assert.rejects(agentIdentity(bad, worker), /invalid_agent_audience/);
+  }
+  const headers = await agentIdentity(target, worker);
+  assert.equal(headers["x-serverless-authorization"], "Bearer a.b.c");
+  assert.deepEqual(calls, [target]);
+});

@@ -1,5 +1,7 @@
 """Hakodate artifact validation, recognition geometry, and evidence projection."""
 
+from src.services.hakodate_template_input import captured_fax_template
+from src.services.hakodate_physical_menu_row_service import resolve_fax_menu_row_indexes
 from typing import Any
 from pathlib import Path
 from copy import deepcopy
@@ -713,7 +715,7 @@ def build_hakodate_header_axis_review(order_id: str, *, source_receipt: dict, st
             facility_id=facility_id,
             week_sheet_name=week_sheet_name,
         )
-        fax_template = hakodate_cell_ocr_batch_service._fax_template_for_manifest_item(runtime_item, facility_id)  # noqa: SLF001
+        fax_template = captured_fax_template(runtime_item, facility_id)  # noqa: SLF001
         aligned_xs, aligned_ys, axis_evidence, _axis_match_image = hakodate_cell_ocr_batch_service._align_axes(  # noqa: SLF001
             rectified_fax=rectified_fax,
             template_xs=template_xs,
@@ -830,7 +832,7 @@ def build_hakodate_row_axis_review(order_id: str, *, source_receipt: dict, start
             facility_id=facility_id,
             week_sheet_name=week_sheet_name,
         )
-        fax_template = hakodate_cell_ocr_batch_service._fax_template_for_manifest_item(runtime_item, facility_id)  # noqa: SLF001
+        fax_template = captured_fax_template(runtime_item, facility_id)  # noqa: SLF001
         aligned_xs, aligned_ys, axis_evidence, _axis_match_image = hakodate_cell_ocr_batch_service._align_axes(  # noqa: SLF001
             rectified_fax=rectified_fax,
             template_xs=template_xs,
@@ -853,7 +855,7 @@ def build_hakodate_row_axis_review(order_id: str, *, source_receipt: dict, start
             diagnostic_error = "header_axis_unresolved"
         if diagnostic_error is None:
             try:
-                hakodate_cell_ocr_batch_service._validate_menu_day_boundaries(runtime_item["original_physical_draft"], match)
+                resolve_fax_menu_row_indexes(runtime_item["original_physical_draft"], match)
             except ValueError as exc:
                 diagnostic_error = str(exc)
         from src.services import ocr_row_recovery_service, master_order_form_template_service

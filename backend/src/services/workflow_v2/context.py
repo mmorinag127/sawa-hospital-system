@@ -76,9 +76,7 @@ def record_context_suggestion(
         meta["context_suggestion"] = normalized
         _write_workflow_meta(row, meta)
         if row.state in {"uploaded", "", None}:
-            row.state = "uploaded"
-            row.headline = "PDFから施設・週次候補を推定しました。確認して確定してください"
-            row.primary_action = "confirm_context"
+            state._set_step(row, "uploaded", "PDFから施設・週次候補を推定しました。確認して確定してください", "confirm_context")
             row.last_transition_at = _now()
         ocr_job_id = _normalize_id(meta.get("ocr_job_id"))
         ocr_job = session.get(OcrJob, ocr_job_id) if ocr_job_id else None
@@ -96,9 +94,7 @@ def _apply_context_selection(session, order, row, template_version, facility_id,
     expanded = _normalize_expanded_cell_copy_mode(current_meta.get("expanded_cell_copy_mode"))
     order.facility_code = facility_id
     order.week_code = _format_week_code_from_range(week_start, week_end)
-    row.state = "context_confirmed"
-    row.headline = "施設・週次・テンプレートが確定しました"
-    row.primary_action = "run_ocr"
+    state._set_step(row, "context_confirmed", *state._WORKFLOW_STATE_UI["context_confirmed"])
     row.template_version_id = template_version.id
     row.evidence_run_id = None
     row.draft_id = None
@@ -244,10 +240,7 @@ def complete_native_ingest_context(session, order_id, job_id, evidence_id, error
     try:
         from src.services.ocr_row_recovery_service import failure_details
         geometry_review = failure_details(error or "")
-        row.state = "ocr_failed" if error else "ocr_completed"
-        row.headline = geometry_review["error_user_message"] if geometry_review else "OCR停止: " + error if error else "OCR結果が作成されました。正解OCRを一つ選択してください"
-        row.primary_action = geometry_review["recovery_action"] if geometry_review else "run_ocr" if error else "select_ocr"
-        row.blockers_json = [error] if error else []
+        state._publish_ocr_result(row, error, error, geometry_review)
         row.last_transition_at = _now()
         meta["latest_ocr_result_id"] = evidence_id
         meta["latest_ocr_error"] = error

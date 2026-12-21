@@ -1,6 +1,8 @@
 """Commands implementation for order_workflow_v2_service."""
 from __future__ import annotations
 
+from .legacy_read import _WORKFLOW_V2_LEGACY_STATES, recovered_state
+from src.services.order_flow import OrderSource, phase, present, transition as _set_step, _WORKFLOW_STATE_UI
 from src.staging_data import order_runtime_setting as _runtime_setting
 
 
@@ -121,7 +123,7 @@ from src.services.order_serialization_service import menu_amount_resolution, can
 from src.services.recorded_hospital_job_status import _recorded_hospital_job_status
 
 
-from src.services.menu_service import MenuReadUnresolved
+from src.services.menu.reads import MenuReadUnresolved
 
 
 from src.services.pdf_render import render_pdf_to_png_bytes
@@ -198,31 +200,7 @@ _expected_workflow_revision: ContextVar[int | None] = ContextVar("expected_workf
 _workflow_command_identity: ContextVar[dict | None] = ContextVar("workflow_command_identity", default=None)
 
 
-_WORKFLOW_V2_LEGACY_STATES = {
-    "apply_ready",
-    "draft_ready",
-    "draft_blocked",
-    "review_required",
-    "evidence_ready",
-    "semantic_shell_only",
-    "identity_choice_required",
-    "layout_choice_required",
-    "recovery_required",
-    "rerun_in_progress",
-    "rerun_failed_keep_current",
-}
 
-
-_WORKFLOW_STATE_UI: dict[str, tuple[str | None, str | None]] = {
-    "uploaded": ("PDFから施設・週次を確認してください", "confirm_context"),
-    "context_confirmed": ("施設・週次・テンプレートが確定しました", "run_ocr"),
-    "ocr_completed": ("OCR結果が作成されました。正解OCRを一つ選択してください", "select_ocr"),
-    "ocr_selected": ("正解OCRが選択されました", "edit_sheet"),
-    "sheet_saved": ("シートが保存されました", "run_bagging"),
-    "bagging_ready": ("袋分け結果を確認してください", "confirm_bagging"),
-    "output_review": ("出力内容を確認してください", "final_confirm"),
-    "confirmed": ("注文が確定されました", None),
-}
 
 
 _OCR_PROGRESS_STEPS: dict[str, tuple[int, str]] = {
@@ -434,22 +412,41 @@ def _set_pre_save_check(meta: dict[str, Any], key: str, *, sheet_hash: str, payl
 
 
 
+def _publish_completed_step(workflow: OrderWorkflowState, step: str, *, headline: str | None = None) -> None:
+    default, action = ("OCR処理を実行中です", "wait_ocr") if step == "ocr_running" else _WORKFLOW_STATE_UI[step]
+    _set_step(workflow, step, headline if headline is not None else default, action)
+    workflow.blockers_json = []
+    workflow.warnings_json = []
+    workflow.last_transition_at = _now()
+
+
+def _publish_ocr_result(workflow: OrderWorkflowState, error: str | None, detail: str | None, review: dict | None) -> None:
+    if error:
+        _set_step(workflow, "ocr_failed", review["error_user_message"] if review else f"OCR停止: {detail}",
+                  review["recovery_action"] if review else "run_ocr")
+    else:
+        _set_step(workflow, "ocr_completed", *_WORKFLOW_STATE_UI["ocr_completed"])
+    workflow.blockers_json = [error] if error else []
+
+
+def _retire_sheet_outputs(workflow: OrderWorkflowState, *, template_version_id: str | None, clear_checks: bool) -> dict[str, Any]:
+    meta = _workflow_meta(workflow)
+    meta["template_version_id"] = template_version_id
+    meta["bagging_result_id"] = None
+    meta["output_bundle_id"] = None
+    if clear_checks:
+        _clear_pre_save_checks(meta)
+    _write_workflow_meta(workflow, meta)
+    return meta
+
+
 def _clear_pre_save_checks(meta: dict[str, Any]) -> None:
     meta["pre_save_checks"] = {}
 
 
 
 def _pre_save_checks_completed(meta: dict[str, Any]) -> bool:
-    checks = _workflow_pre_save_checks(meta)
-    anomaly = checks.get("anomaly_review")
-    sheet_review = checks.get("sheet_review")
-    return bool(
-        isinstance(anomaly, dict)
-        and isinstance(sheet_review, dict)
-        and anomaly.get("confirmed")
-        and sheet_review.get("confirmed")
-    )
-
+    return _pre_save_status_for_sheet(meta, "")["ready"]
 
 
 def _pre_save_status_for_sheet(meta: dict[str, Any], sheet_hash: str) -> dict[str, Any]:
@@ -973,7 +970,7 @@ def _serialize_workflow(
     confirmed_snapshot_id = row.confirmed_snapshot_id or (
         _normalize_id(output_bundle.get("confirmed_snapshot_id")) if output_bundle else None
     )
-    return {
+    return present({
         "order_id": row.order_id,
         "revision": _workflow_revision(row),
         "state": row.state,
@@ -1005,7 +1002,7 @@ def _serialize_workflow(
         "warnings": list(row.warnings_json or []),
         "updated_at": _serialize_datetime(row.last_transition_at),
         "source": "workflow_v2",
-    }
+    })
 
 
 
@@ -1042,8 +1039,8 @@ def _workflow_v2_meta_or_recovered_lineage_exists(row: OrderWorkflowState, meta:
 
 
 
-def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] | None = None) -> str:
-    state = _normalize_id(row.state)
+def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] | None = None, *, projected_from: str | None = None) -> str:
+    state = _normalize_id(row.state if projected_from is None else projected_from)
     if state in _WORKFLOW_V2_CANONICAL_STATES:
         return state
     if state and state not in _WORKFLOW_V2_LEGACY_STATES:
@@ -1051,22 +1048,11 @@ def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] |
     workflow_meta = meta if isinstance(meta, dict) else _workflow_meta(row)
     if not _workflow_v2_meta_or_recovered_lineage_exists(row, workflow_meta):
         return state
-    if row.confirmed_snapshot_id:
-        return "confirmed"
-    if _confirmed_snapshot_id_from_meta(workflow_meta):
-        return "confirmed"
-    if _normalize_id(workflow_meta.get("output_bundle_id")) and isinstance(workflow_meta.get("output_bundle"), dict):
-        return "output_review"
-    if _normalize_id(workflow_meta.get("bagging_result_id")) and isinstance(workflow_meta.get("bagging_result"), dict):
-        return "bagging_ready"
-    if row.draft_id:
-        return "sheet_saved"
-    if row.evidence_run_id:
-        return "ocr_selected"
-    if _workflow_meta_has_confirmed_context(workflow_meta):
-        return "context_confirmed"
-    return state or "uploaded"
-
+    return recovered_state(
+        OrderSource.selected(row.order_id, row),
+        workflow_meta, confirmed_id=_confirmed_snapshot_id_from_meta(workflow_meta),
+        context_ready=_workflow_meta_has_confirmed_context(workflow_meta), previous=state,
+    )
 
 
 def _apply_canonical_workflow_state_projection(
@@ -1077,7 +1063,7 @@ def _apply_canonical_workflow_state_projection(
     state: str,
 ) -> dict[str, Any]:
     current_state = _normalize_id(payload.get("state"))
-    if not _workflow_v2_meta_or_recovered_lineage_exists(row, meta) or not state or state == current_state:
+    if not state or state == current_state or not _workflow_v2_meta_or_recovered_lineage_exists(row, meta):
         return payload
     projected = dict(payload)
     projected["state"] = state
@@ -1088,7 +1074,7 @@ def _apply_canonical_workflow_state_projection(
     projected["warnings"] = []
     projected["legacy_state"] = current_state or None
     projected["source"] = "workflow_v2_lineage_projection"
-    return projected
+    return present(projected)
 
 
 
@@ -1177,38 +1163,24 @@ def _workflow_blocker_projection(serialized: dict[str, Any], error: str) -> dict
         projected["state"] = normalized_error
         projected["headline"] = normalized_error
         projected["primary_action"] = "confirm_context"
-    return projected
+    return present(projected)
 
 
 
 def _workflow_state_requires_selected_ocr(state: str) -> bool:
-    return state in {
-        "ocr_selected",
-        "sheet_saved",
-        "bagging_ready",
-        "output_review",
-        "confirmed",
-    }
-
+    return phase(state).evidence
 
 
 def _workflow_state_requires_saved_sheet(state: str) -> bool:
-    return state in {
-        "sheet_saved",
-        "bagging_ready",
-        "output_review",
-    }
-
+    return phase(state).sheet
 
 
 def _workflow_state_requires_bagging(state: str) -> bool:
-    return state in {"bagging_ready", "output_review"}
-
+    return phase(state).bagging
 
 
 def _workflow_state_requires_output_review(state: str) -> bool:
-    return state in {"output_review"}
-
+    return phase(state).review
 
 
 def _workflow_lineage_error(
@@ -1217,6 +1189,7 @@ def _workflow_lineage_error(
     order: Order,
     workflow: OrderWorkflowState,
     meta_override: dict[str, Any] | None = None,
+    canonical_state: str | None = None,
     _analysis=None,
     _read_operation=None,
 ) -> str | None:
@@ -1225,8 +1198,8 @@ def _workflow_lineage_error(
     imported = get_binding(session, order.id, template_version_id=order.template_version_id)
     if imported is not None:
         return None
-    state = _canonical_workflow_v2_state(workflow, meta)
-    if _workflow_template_selection_pending(workflow, meta):
+    state = canonical_state if canonical_state is not None else _canonical_workflow_v2_state(workflow, meta)
+    if _workflow_template_selection_pending(workflow, meta, canonical=state):
         return None
 
     if _workflow_state_requires_selected_ocr(state) or _workflow_state_requires_saved_sheet(state):
@@ -1258,11 +1231,9 @@ def _workflow_lineage_error(
             return template_error
 
     if _workflow_state_requires_saved_sheet(state):
-        if not workflow.draft_id:
-            return "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
-            return "saved_sheet_missing"
+        draft, draft_error = _required_draft(session, order, workflow)
+        if draft_error:
+            return draft_error
         if template_version_id and _normalize_id(draft.template_version_id) != template_version_id:
             return "saved_sheet_template_mismatch"
 
@@ -1355,6 +1326,7 @@ def _serialize_workflow_checked(
         serialized["common_job_status"] = None
     canonical_state = _canonical_workflow_v2_state(workflow, meta)
     lineage_error = _workflow_lineage_error(session, order=order, workflow=workflow, meta_override=meta,
+                                           canonical_state=canonical_state,
                                            _analysis=_analysis, _read_operation=_read_operation)
     if lineage_error:
         return _workflow_blocker_projection(serialized, lineage_error)
@@ -1366,6 +1338,18 @@ def _serialize_workflow_checked(
     )
     return serialized
 
+
+
+def _required_draft(session, order, workflow):
+    if not workflow.draft_id:
+        return None, "saved_sheet_required"
+    draft = _selected_draft(session, order, workflow)
+    return (draft, None) if draft is not None else (None, "saved_sheet_missing")
+
+
+def _selected_draft(session, order: Order, workflow: OrderWorkflowState) -> OrderSheetDraft | None:
+    """Only the workflow pointer selects a draft. Never substitute order history."""
+    return OrderSource.selected(order.id, workflow).draft(session)
 
 
 def _get_order_or_error(session: Any, order_id: str) -> tuple[Order | None, str | None]:
@@ -1517,9 +1501,9 @@ def _finalize_workflow_mutation(
             return "materialization_configured_input_changed"
     menu_defaults = session.info.get("materialization_menu_defaults")
     if menu_defaults is not None:
-        from src.services import menu_service
+        from src.services.menu import master_resolution
         facility_id, names, captured_defaults = menu_defaults
-        if captured_defaults != menu_service.resolve_menu_defaults_in_session(session, names, facility_id)[0]:
+        if captured_defaults != master_resolution.resolve_menu_defaults_in_session(session, names, facility_id)[0]:
             session.rollback()
             return "materialization_menu_defaults_changed"
     if unchanged:
@@ -1539,7 +1523,7 @@ def _finalize_workflow_mutation(
 
 
 def _serialize_uninitialized_workflow(order: Order) -> dict[str, Any]:
-    return {
+    return present({
         "order_id": order.id,
         "revision": 0,
         "state": "not_initialized",
@@ -1564,7 +1548,7 @@ def _serialize_uninitialized_workflow(order: Order) -> dict[str, Any]:
         "warnings": [],
         "updated_at": None,
         "source": "workflow_v2_projection",
-    }
+    })
 
 
 
@@ -1585,6 +1569,11 @@ def _require_existing_workflow_template_version(
         if imported["snapshot"]["template"] is None:
             return None, "template_version_required"
         return imported["snapshot"]["template"]["id"], None
+    return _require_authored_template_version(session, order=order, workflow=workflow, meta=meta, master=master)
+
+
+def _require_authored_template_version(session, *, order, workflow, meta, master):
+    """Validate a normal order after excluding initial imports from this same master."""
     with session.no_autoflush:
         template_version_id, error = _workflow_template_version_identity(workflow, meta)
         if error:
@@ -1613,8 +1602,8 @@ def _require_existing_workflow_template_version(
 
 
 
-def _workflow_template_selection_pending(workflow: OrderWorkflowState, meta: dict[str, Any]) -> bool:
-    state = _canonical_workflow_v2_state(workflow, meta)
+def _workflow_template_selection_pending(workflow: OrderWorkflowState, meta: dict[str, Any], *, canonical=None) -> bool:
+    state = canonical if canonical is not None else _canonical_workflow_v2_state(workflow, meta)
     return not state or state in {
         "uploaded", "not_initialized", "facility_template_unresolved",
         "template_version_required", "template_version_mismatch",
@@ -1635,24 +1624,32 @@ def _selected_workflow_template_error(session, order, workflow):
 
 def _workflow_menu_amount_resolution(session, order, workflow, *, _analysis=None, _read_operation=None):
     from src.services.initial_saved_import_service import get_binding
-    imported = get_binding(session, order.id, template_version_id=order.template_version_id)
+    from src.services.facility_master_service import get_snapshot
+    master = _inspection_call("facility_master_snapshot", get_snapshot).master
+    imported = get_binding(session, order.id, template_version_id=order.template_version_id, master=master)
     if imported is not None:
         return {"status": "preserved", "source": "initial_saved_import/v1", "affected_lines": []}
     if workflow is None:
         return menu_amount_resolution(order)
-    template_error = _selected_workflow_template_error(session, order, workflow)
-    if template_error:
-        return {"status": "unresolved", "blocker": template_error, "message": template_error, "affected_lines": []}
+    meta = _workflow_meta(workflow, copy_meta=False)
+    pending = _workflow_template_selection_pending(workflow, meta)
+    if not pending:
+        version, error = _require_authored_template_version(
+            session, order=order, workflow=workflow, meta=meta, master=master,
+        )
+        if error:
+            return {"status": "unresolved", "blocker": error, "message": error, "affected_lines": []}
     if not workflow.draft_id:
         return menu_amount_resolution(order)
-    draft = session.get(OrderSheetDraft, workflow.draft_id)
-    error = None
-    if draft is None or draft.order_id != order.id:
+    draft = _selected_draft(session, order, workflow)
+    if draft is None:
         error = "saved_sheet_missing"
     else:
-        version, error = _require_existing_workflow_template_version(
-            session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
-        )
+        # For a pending context a missing draft takes precedence over a version error.
+        if pending:
+            version, error = _require_authored_template_version(
+                session, order=order, workflow=workflow, meta=meta, master=master,
+            )
         if error is None and _normalize_id(draft.template_version_id) != version:
             error = "saved_sheet_template_mismatch"
     if error is None:
@@ -1771,7 +1768,8 @@ def _build_materialization_candidate_for_saved_sheet(
         return {"error": "synchronous_input_conflict", "lines": []}
     configured = copy.deepcopy(captured["configured_input"])
     session.info["materialization_configured_input"] = (order.facility_code, copy.deepcopy(configured))
-    from src.services import output_builder, menu_service
+    from src.services.output import delivery
+    from src.services.menu import master_resolution
     if captured.get("initial_saved_import") is not None:
         session.info["materialization_initial_saved_input"] = captured
         original_meta = {"entries": [{"date": entry["menu_date"], "daypart": entry["daypart_key"],
@@ -1780,10 +1778,10 @@ def _build_materialization_candidate_for_saved_sheet(
     else:
         session.info.pop("materialization_initial_saved_input", None)
         lines = captured["order_lines"] if captured.get("read_projection_only") else captured["input_versions"]["order_lines"]
-        original_meta = output_builder._build_ocr_menu_meta(_build_order_payload_for_outputs(order=order, lines=lines), configured["facility"], parsed_input=captured["evidence"]["payload_json"])
+        original_meta = delivery._build_ocr_menu_meta(_build_order_payload_for_outputs(order=order, lines=lines), configured["facility"], parsed_input=captured["evidence"]["payload_json"])
     names = list(dict.fromkeys(str(entry.get("menu_name") or "").strip() for entry in original_meta.get("entries", [])))
     captured["output_ocr_menu_entries"] = copy.deepcopy(original_meta.get("entries", []))
-    captured["output_ocr_menu_defaults"] = menu_service.resolve_menu_defaults_in_session(session, names, order.facility_code)[0] if names else {}
+    captured["output_ocr_menu_defaults"] = master_resolution.resolve_menu_defaults_in_session(session, names, order.facility_code)[0] if names else {}
     session.info["materialization_menu_defaults"] = (order.facility_code, names, copy.deepcopy(captured["output_ocr_menu_defaults"]))
     return order_service_module._build_materialization_candidate_from_draft_record(  # noqa: SLF001
         order.id,

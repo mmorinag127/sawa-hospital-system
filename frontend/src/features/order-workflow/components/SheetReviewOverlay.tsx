@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
+type Props = Pick<OrderWorkflowController, "pdfError" | "ocrPreviewMode" | "setOcrPreviewMode" | "focusedSheetCell" | "setOverlayImageSize" | "overlayImageRef" | "selectedOcr" | "step3PreviewImageUrl" | "step3PreviewPdfUrl" | "canRenderSheetReviewValues" | "sheetReviewItems" | "focusedTargetBox" | "focusedRowBox" | "focusedColumnBox">;
 
-export function SheetReviewOverlay({ controller }: WorkflowPanelProps) {
-  const { pdfError, ocrPreviewMode, setOcrPreviewMode, focusedSheetCell, setOverlayImageSize, overlayImageRef, selectedOcr, step3PreviewImageUrl, step3PreviewPdfUrl, canRenderSheetReviewValues, sheetReviewItems, focusedTargetBox, focusedRowBox, focusedColumnBox } = controller;
+export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode, focusedSheetCell, setOverlayImageSize, overlayImageRef, selectedOcr, step3PreviewImageUrl, step3PreviewPdfUrl, canRenderSheetReviewValues, sheetReviewItems, focusedTargetBox, focusedRowBox, focusedColumnBox }: Props) {
   return (<div className="step3-overlay-pane">
                 <div className="preview-header">
                   <div>

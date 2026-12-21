@@ -239,7 +239,8 @@ def test_inspection_reads_each_reference_once_and_joins_job_sources(history_case
     assert len(job_reads) == 1
     assert all(name in job_reads[0] for name in ("order_documents", "uploaded_pdfs", "order_versions"))
     counts = [sql for sql in statements if 'count(*)' in sql.lower() and 'order_ocr_evidence_runs' in sql]
-    assert len(counts) == 2
+    assert len(counts) == 1
+    assert "count(case when" in counts[0].lower() and "template_version_id" in counts[0]
     assert all('order_ocr_evidence_runs.order_id =' in sql for sql in counts)
     assert sum("FROM orders LEFT OUTER JOIN order_workflow_states" in sql for sql in statements) == 1
     assert sum("FROM order_sheet_drafts" in sql for sql in statements) == 2

@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function QuadReviewPanel({ controller }: WorkflowPanelProps) {
-  const { quadReviewLoading, quadReviewMessage, manualQuadMode, setManualQuadMode, manualQuadPoints, setManualQuadPoints, busy, quadReview, beginWorkflowEditorEdit, loadQuadReview, saveQuadAndRerun, handleQuadImageClick, quadImageSrc, quadImageWidth, quadImageHeight, suggestedQuad, activeQuad, quadPolylinePoints } = controller;
+export function QuadReviewPanel({ quadReviewLoading, quadReviewMessage, manualQuadMode, setManualQuadMode, manualQuadPoints, setManualQuadPoints, busy, quadReview, beginWorkflowEditorEdit, loadQuadReview, saveQuadAndRerun, handleQuadImageClick, quadImageSrc, quadImageWidth, quadImageHeight, suggestedQuad, activeQuad, quadPolylinePoints }: Pick<OrderWorkflowController,
+  "quadReviewLoading" | "quadReviewMessage" | "manualQuadMode" | "setManualQuadMode" | "manualQuadPoints" | "setManualQuadPoints" | "busy" | "quadReview" | "beginWorkflowEditorEdit" | "loadQuadReview" | "saveQuadAndRerun" | "handleQuadImageClick" | "quadImageSrc" | "quadImageWidth" | "quadImageHeight" | "suggestedQuad" | "activeQuad" | "quadPolylinePoints">) {
   return (<section className="panel quad-review-panel">
           <p className="step-tag">Step1.5</p>
           <header className="panel-header">

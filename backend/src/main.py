@@ -15,6 +15,8 @@ from src.api import (
     worker,
     facility_master,
     ocr_registry,
+    retired_ocr_routes,
+    retired_order_routes,
     shipping,
     order_forms,
     totals,
@@ -46,6 +48,7 @@ app.include_router(health.router, prefix="")
 app.include_router(auth_config.router, prefix="")
 app.include_router(ingest.router, prefix="/ingest")
 app.include_router(orders.router, prefix="/orders")
+app.include_router(retired_order_routes.router, prefix="/orders")
 app.include_router(menus.router, prefix="/monthly-menus")
 app.include_router(menu_masters.router, prefix="")
 app.include_router(menu_rules.router, prefix="/menu-rules")
@@ -57,6 +60,7 @@ app.include_router(order_forms.router, prefix="")
 app.include_router(totals.router, prefix="")
 app.include_router(worker.router, prefix="")
 app.include_router(facility_master.router, prefix="")
+app.include_router(retired_ocr_routes.router)
 app.include_router(ocr_registry.router, prefix="")
 app.include_router(base_menus.router, prefix="")
 app.include_router(system.router, prefix="")

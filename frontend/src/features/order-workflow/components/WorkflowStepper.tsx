@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function WorkflowStepper({ controller }: WorkflowPanelProps) {
-  const { visibleStep, setVisibleStep, stepLabels } = controller;
+export function WorkflowStepper({ visibleStep, setVisibleStep, stepLabels }: Pick<OrderWorkflowController,
+  "visibleStep" | "setVisibleStep" | "stepLabels">) {
   return (<nav className="step-nav" aria-label="workflow steps">
         {stepLabels.map((item) => (
           <Button

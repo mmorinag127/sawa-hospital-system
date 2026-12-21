@@ -8,7 +8,7 @@ import OutputHistoryPanel from "../../../components/OutputHistoryPanel";
 import { formatDietType } from "../helpers/facilityTemplate";
 import { describeWorkflowBlocker } from "../helpers/formatting";
 import { WORKFLOW_READ_PENDING_MESSAGE } from "../constants";
-import type { WorkflowPanelProps } from "../types";
+import type { WorkflowScreenProps } from "../types";
 import { WorkflowStatusPanel } from "./WorkflowStatusPanel";
 import { WorkflowStepper } from "./WorkflowStepper";
 import { ContextPanel } from "./ContextPanel";
@@ -27,7 +27,7 @@ const menuFieldLabels: Record<string, string> = {
   quantity: "注文数量", candidate_line: "注文行", candidate_lines: "注文行",
 };
 
-export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
+export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
   const { router, orderId, workflow, visibleStep, setVisibleStep, quadContextGenerationRef, message, error, sheetConflict, sheetEditGenerationRef, workflowRevisionRef, sheetDirty, effectiveSelectedDocumentId, workingInputGenerationRef, outputEditorSignature, captureOutputInput, ownsOutputInput, effectiveWeekStart, menuAmountResolution, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, workflowInputReady } = controller;
   return ((
     <ThemeProvider theme={sawaTheme}>
@@ -47,7 +47,7 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         </p>
       ) : null}
 
-      <WorkflowStatusPanel controller={controller} />
+      <WorkflowStatusPanel controller={controller.workflowStatusPanel} />
 
       {message ? <div className="notice success">{message}</div> : null}
       {error && !(visibleWorkflowBlockers.includes("menu_amount_unresolved")
@@ -109,35 +109,35 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         </div>
       ) : null}
 
-      <WorkflowStepper controller={controller} />
+      <WorkflowStepper {...controller.workflowStepper} />
 
       {workflowInputReady ? <section className="step-page">
         {visibleStep === 1 ? (
-        <ContextPanel controller={controller} />
+        <ContextPanel controller={controller.contextPanel} />
         ) : null}
 
         {visibleStep === 1.5 ? (
-        <QuadReviewPanel controller={controller} />
+        <QuadReviewPanel {...controller.quadReviewPanel} />
         ) : null}
 
         {visibleStep === 1.6 ? (
-        <HeaderAxisPanel controller={controller} />
+        <HeaderAxisPanel {...controller.headerAxisPanel} />
         ) : null}
 
         {visibleStep === 1.7 ? (
-        <RowAxisPanel controller={controller} />
+        <RowAxisPanel {...controller.rowAxisPanel} />
         ) : null}
 
         {visibleStep === 2 ? (
-        <OcrSelectionPanel controller={controller} />
+        <OcrSelectionPanel {...controller.ocrSelectionPanel} />
         ) : null}
 
         {visibleStep === 3 ? (
-        <SheetPanel controller={controller} />
+        <SheetPanel controller={controller.sheetPanel} />
         ) : null}
 
         {visibleStep === 4 ? (
-        <OutputPanel controller={controller} />
+        <OutputPanel controller={controller.outputPanel} />
         ) : null}
       </section> : <p role={workflow ? "alert" : "status"}>
         {workflow ? "注文情報の版を確認できません。再読込してください。" : WORKFLOW_READ_PENDING_MESSAGE}
@@ -151,7 +151,15 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         inputKey={[quadContextGenerationRef.current, workingInputGenerationRef.current, sheetEditGenerationRef.current, outputEditorSignature()]}
         captureOwner={() => { const own=captureOutputInput(); return () => ownsOutputInput(own); }} /> : null}
 
-      <LineagePanel controller={controller} />
+      <LineagePanel
+        orderId={controller.orderId}
+        workflow={controller.workflow}
+        rawInspection={controller.rawInspection}
+        rawInspectionJson={controller.rawInspectionJson}
+        navigation={controller.navigation}
+        currentStateLabel={controller.currentStateLabel}
+        loadRawInspection={controller.loadRawInspection}
+      />
 
       <OrderWorkflowStyles />
     </main>

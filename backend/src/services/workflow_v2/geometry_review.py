@@ -227,12 +227,7 @@ def save_quad_review_decision(
         meta["latest_ocr_error"] = None
         _write_workflow_meta(workflow, meta)
         if had_recognition_override or (workflow.state == "ocr_failed" and "quad_estimation_failed" in (workflow.blockers_json or [])):
-            workflow.state = "context_confirmed"
-            workflow.headline = "4点補正を保存しました。OCRを再実行できます"
-            workflow.primary_action = "run_ocr"
-            workflow.blockers_json = []
-            workflow.warnings_json = []
-            workflow.last_transition_at = _now()
+            state._publish_completed_step(workflow, "context_confirmed", headline="4点補正を保存しました。OCRを再実行できます")
         ocr_job_id = _normalize_id(meta.get("ocr_job_id"))
         ocr_job = session.get(OcrJob, ocr_job_id) if ocr_job_id else None
         revision_error = _finalize_workflow_mutation(session, workflow)
@@ -445,12 +440,7 @@ def save_header_axis_review_decision(
             return None, str(exc)
         meta["latest_ocr_error"] = None
         _write_workflow_meta(workflow, meta)
-        workflow.state = "context_confirmed"
-        workflow.headline = "ヘッダー交点補正を保存しました。OCRを再実行できます"
-        workflow.primary_action = "run_ocr"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "context_confirmed", headline="ヘッダー交点補正を保存しました。OCRを再実行できます")
         ocr_job_id = _normalize_id(meta.get("ocr_job_id"))
         ocr_job = session.get(OcrJob, ocr_job_id) if ocr_job_id else None
         revision_error = _finalize_workflow_mutation(session, workflow)
@@ -570,12 +560,7 @@ def save_row_axis_review_decision(
             return None, str(exc)
         meta["latest_ocr_error"] = None
         _write_workflow_meta(workflow, meta)
-        workflow.state = "context_confirmed"
-        workflow.headline = "行推定補正を保存しました。OCRを再実行できます"
-        workflow.primary_action = "run_ocr"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "context_confirmed", headline="行推定補正を保存しました。OCRを再実行できます")
         ocr_job_id = _normalize_id(meta.get("ocr_job_id"))
         ocr_job = session.get(OcrJob, ocr_job_id) if ocr_job_id else None
         revision_error = _finalize_workflow_mutation(session, workflow)

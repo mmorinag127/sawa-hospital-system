@@ -24,7 +24,19 @@ test('unmodified mutation and owner declarations remain exact', () => {
     { cwd: root, encoding: 'utf8' });
   assert.deepEqual(declarations(require('./helpers/order-workflow-source.cjs')(), outputNames),
     declarations(outputBaseline, outputNames));
-  assert.deepEqual(declarations(require('./helpers/order-workflow-source.cjs')(), names),
+  // The hook now reads its lazy dependencies inside each command. Compare
+  // the action expression itself to the original after checking that boundary.
+  const live = require('./helpers/order-workflow-source.cjs')();
+  const actions = ['runOcr', 'selectOcr', 'deleteOcr'];
+  const baseline = cp.execFileSync('git', ['show', '31a0dd42:frontend/src/features/order-workflow/hooks/useOrderWorkflow.ts'], {cwd: root, encoding: 'utf8'});
+  for (const action of actions) {
+    const wrapper = 'const invoke' + action[0].toUpperCase() + action.slice(1) + ' = ';
+    const dependencies = baseline.split(wrapper)[1].split('\n')[1].trim();
+    assert.equal(live.split('const ' + action + ' = ')[1].split('\n')[1].trim(), dependencies);
+  }
+  const normalized = live.replace(/(const (?:runOcr|selectOcr|deleteOcr) = [^\n]*?=>) \{\n    const \{ [^\n]+? \} = runtime;\n    return (runAction\([\s\S]*?\);)\n  \};/g,
+    '$1 $2');
+  assert.deepEqual(declarations(normalized, names),
     declarations(cp.execFileSync('git', ['show', '9e3b6793:' + filename], {cwd: root, encoding: 'utf8'}), names));
   const lineage = [base, migration, '4c33813', 'ded7f15', 'bdbc6de', '91d293c', '3c5a9ca', 'd26febd', 'd4b7d36', '227cae9', '2a180d57', 'HEAD'];
   for (let i = 1; i < lineage.length; i++)

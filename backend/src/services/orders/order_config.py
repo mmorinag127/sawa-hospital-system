@@ -117,8 +117,9 @@ def _resolve_effective_sheet_template(
     ocr_payload: dict[str, Any] | None = None,
     draft_template_id: str | None = None,
     allow_workflow_resolution: bool = True,
-    log_context: str,
+    log_context: str = "",
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, str | None, str | None]:
+    # Historical OCR/draft arguments never select the authoritative template.
     normalized_facility_id = str(facility_id or "").strip() or None
     if not normalized_facility_id:
         return None, None, None, "facility_missing"

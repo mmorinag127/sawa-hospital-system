@@ -21,12 +21,16 @@ function sourceLoader(frontend, packages, navigation, api) {
     const source = ts.createSourceFile(file, original, ts.ScriptTarget.Latest, true,
       file.endsWith('tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const edits = [];
-    if (probe) {
+    // Observe hook locals directly. Test-only refs must not enter production panel props.
+    const pageProbe = probe?.component === 'OrderWorkflowV2Page';
+    if (probe && !pageProbe) {
       const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === probe.component);
       assert.ok(component?.body, `Actual component ${probe.component}`);
       const returned = component.body.statements.filter(ts.isReturnStatement).at(-1);
       assert.ok(returned, 'Observe the actual component, do not substitute its return or hooks');
-      edits.push([returned.getStart(source), `__observe({${probe.bindings.join(',')}});\n`]);
+      const bindings = probe.bindings.join(',');
+      const observe = `__observe({${bindings}});`;
+      edits.push([returned.getStart(source), observe + '\n']);
       probes.set(file, probe);
     }
     let input = original;
@@ -43,7 +47,11 @@ function sourceLoader(frontend, packages, navigation, api) {
       if (packages.shared.has(name)) return packages.shared.get(name);
       if (name.startsWith('.')) {
         const resolved = filename(name, file);
-        const actual = load(resolved);
+        const hook = pageProbe && resolved.endsWith('/hooks/useOrderWorkflowController.ts');
+        const actual = load(resolved, hook ? {
+          component: 'useOrderWorkflowController', bindings: probe.bindings,
+          set current(value) { probe.current = value; },
+        } : undefined);
         // Transport is the only API double. Authentication guards remain production code.
         if (resolved.endsWith('/services/apiClient.ts')) return { ...actual, apiClient: api };
         return actual;

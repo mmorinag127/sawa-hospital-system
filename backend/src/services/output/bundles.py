@@ -3,6 +3,7 @@ from .state import Dict
 from .state import Path
 from .state import dt_date
 
+from src.services.processing_rules import ProcessingRules, zero_as_empty as quantity_zero_as_empty
 from . import state as state
 from .state import (
     Any,
@@ -75,7 +76,7 @@ def _build_total_rows(
     quantity_rules: dict,
 ) -> tuple[list[dict], list[str], str]:
     label_fields, label_format = _resolve_label_fields(label_profile)
-    zero_as_empty = quantity_rules.get("zero_as_empty", True)
+    zero_as_empty = quantity_zero_as_empty(quantity_rules)
     grouped: dict[tuple, dict] = {}
     for line in order_lines:
         line_date = _ensure_date(line.get("date"))
@@ -677,7 +678,8 @@ def rebuild_bags(order_id: str, *, write_session=None, original_adoption: dict |
 
     facility_id = order.get("facility")
     accepted_candidate = original_adoption["candidate"]
-    facility_config = accepted_candidate["configured_input"]["facility"]
+    rules = ProcessingRules.captured(accepted_candidate.get("configured_input"), error="accepted output facility configuration missing")
+    facility_config = rules.facility
     if not facility_config:
         raise ValueError("accepted output facility configuration missing")
     order_lines = build_order_lines_for_outputs(order, accepted_candidate=accepted_candidate)

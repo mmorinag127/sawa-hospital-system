@@ -10,6 +10,8 @@ export type OwnedSheetJob = { jobId: string; orderId: string; sheetGeneration: n
 export type SheetJobRead = { job?: SheetAutoEditResult["job"]; result?: SheetAutoEditResult | null; diagnostic?: { error?: string } };
 
 // One bridge per render; getters retain that render's values during asynchronous actions.
+export type TransitionRead = {order: string; revision: number; failedStep?: number};
+
 export interface WorkflowRuntime {
   router: ReturnType<typeof useRouter>;
   orderId: any;
@@ -105,6 +107,7 @@ export interface WorkflowRuntime {
   setDisplayLoading: Dispatch<SetStateAction<boolean>>;
   displayRequestRef: MutableRefObject<number>;
   displayReadyRef: MutableRefObject<string>;
+  transitionReadRef: MutableRefObject<TransitionRead | null>;
   initialDisplayReadRef: MutableRefObject<{scope: string; revision: number; order: string; document: string; route: string; auth: string | null; inputGeneration: number} | null>;
   summaryDocumentRef: MutableRefObject<{order: string; route: string; document: string} | null>;
   storedQuadReview: QuadReviewPayload | null;
@@ -331,8 +334,7 @@ export interface WorkflowRuntime {
   step3PreviewImageUrl: any;
   step3PreviewPdfUrl: any;
   canRenderSheetReviewValues: any;
-  effectiveAnomalyReviewConfirmed: boolean;
-  effectiveSheetReviewConfirmed: boolean;
+  sheetChecksReady: boolean;
   canSaveSheet: boolean;
   getHeaderAxisTimeoutMs: () => any;
   getHeaderAxisExpectedCount: () => any;
@@ -406,7 +408,7 @@ export interface WorkflowRuntime {
   applyWeekValue: (value: string) => any;
   applyCanonicalFacilityContext: (facilityId: string) => any;
   applyContextSuggestion: () => any;
-  refreshAll: (callerCurrent?: () => boolean, expectedJob?: {jobId:string;attemptId:string} | NativeOcrOwner | null, adopt?: ActionAdoption, displayScope?: "initial" | "summary" | "ocr" | "sheet" | "output", signal?: AbortSignal) => any;
+  refreshAll: (callerCurrent?: () => boolean, expectedJob?: {jobId:string;attemptId:string} | NativeOcrOwner | null, adopt?: ActionAdoption, displayScope?: "initial" | "summary" | "ocr" | "sheet" | "output", signal?: AbortSignal, transition?: boolean) => any;
   loadFaxHistoryPage: () => any;
   loadOcrHistoryPage: () => any;
   loadOcrResultDetail: (ocrResultId: string, callerCurrent?: () => boolean) => any;

@@ -10,27 +10,41 @@ import urllib.request
 REPOSITORY = "mmorinag127/sawa-hospital-system"
 
 
+def affected_units(path):
+    """Report build inputs only. Deployment still requires verified compatible revisions."""
+    if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
+                            "infra/ci/tests/", "experiments/agent_assistant/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
+            "AGENTS.md", "infra/ci/staging_backend_scope.json", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
+        }:
+        return ()
+    if re.fullmatch(r"experiments/agent_assistant/[^/]+[.]md", path):
+        return ()
+    if path in {"agent_runtime/standalone.sh", "agent_runtime/README.md"}:
+        return ()
+    if path.startswith(("backend/migrations/", "backend/alembic/")) or path in {
+        "backend/alembic.ini", "backend/pyproject.toml",
+    }:
+        return ("worker", "agent", "producer")
+    if path == "frontend/public/assistant-workflow.css":
+        return ("web", "agent")
+    if path.startswith("frontend/"):
+        return ("web",)
+    if path.startswith(("agent_runtime/", "experiments/")):
+        return ("agent",)
+    if path.startswith("backend/src/"):
+        return ("worker", "agent")
+    return ("web", "worker", "agent", "producer")
+
+
 def units(paths):
     selected = set()
     for path in paths:
-        if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
-                            "infra/ci/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
-            "AGENTS.md", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
-        }:
-            continue
-        if path.startswith("frontend/"):
-            selected.add("web")
-            if path == "frontend/public/assistant-workflow.css":
-                selected.add("agent")
-        elif path.startswith(("agent_runtime/", "experiments/")):
-            selected.add("agent")
-        elif path.startswith(("backend/", "ocr_pipeline/")):
-            selected.update(("backend", "agent"))
-            if path.startswith("backend/") and not path.startswith(("backend/src/api/orders/", "backend/src/services/orders/")):
+        targets = affected_units(path)
+        selected.update(set(targets) & {"web", "agent"})
+        if "worker" in targets or "producer" in targets:
+            selected.add("backend")
+            if not path.startswith(("backend/src/api/orders/", "backend/src/services/orders/", "ocr_pipeline/")):
                 selected.add("portal")
-        else:
-            # Backend changes also affect the Hospital code packaged in the agent.
-            selected.update(("backend", "web", "agent", "portal"))
     return selected
 
 
@@ -109,6 +123,8 @@ def main():
             compared[source] = units([path for path in paths.split("\0") if path])
         selected.append(bool(compared[source] & ({"backend"} if index == 0 else {"web", "agent"})))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        if os.environ.get("STG_BUILD_INPUTS") == "1" and os.environ.get("STG_UNIT_OUTPUTS") != "1":
+            output.write(f"previous_web_source={sources['frontend'] or ''}\n")
         for name, value in zip(("backend_changed", "frontend_changed"), selected):
             output.write(f"{name}={str(value).lower()}\n")
         if os.environ.get("STG_UNIT_OUTPUTS") == "1":

@@ -167,12 +167,23 @@ def editable_import(saved, monkeypatch, tmp_path):
     return saved, sheet, snapshot
 
 
-def test_real_saved_edit_rebags_new_values_without_old_bags_or_confirmation(editable_import):
+def test_real_saved_edit_rebags_new_values_without_old_bags_or_confirmation(editable_import, monkeypatch):
+    import sys
+    binding = service.get_binding
+    readers = []
+
+    def observed(*args, **kwargs):
+        readers.append(sys._getframe(1).f_code.co_name)
+        return binding(*args, **kwargs)
+
+    monkeypatch.setattr(service, "get_binding", observed)
     session, sheet, original = editable_import
     changed = deepcopy(sheet)
     changed["rows"][1][3] = 8
     saved_result, error = workflow.save_sheet(order_id="O", sheet=changed, expected_revision=1)
     assert error is None, error
+    assert readers.count("_require_workflow_template_version_from_context") == 1
+    assert "save_sheet" not in readers
     result, error = workflow.run_bagging("O", expected_revision=saved_result["workflow"]["revision"])
     assert error is None, error
     assert result["bagging_result"]["bagging_result_id"] != "B"

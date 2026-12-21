@@ -7,12 +7,12 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../sr
   {compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText,{exports:quantities});
 function actual(name,context){
   let expression;
-  function visit(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)===name)expression=node.initializer?.getText(ast);ts.forEachChild(node,visit);}
+  function visit(node){if(ts.isFunctionDeclaration(node)&&node.name?.text===name)expression=node.getText(ast);if(ts.isVariableDeclaration(node)&&node.name.getText(ast)===name)expression=node.initializer?.getText(ast);ts.forEachChild(node,visit);}
   visit(ast);
   expression ??= require('./helpers/workflow-declaration-source.cjs').importedExpression(ast,name);
   assert.ok(expression,name);
   const code=ts.transpileModule(`exports.fn=${expression}`,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
-  const exports={},bindings={process:undefined,fetch:undefined,require:undefined,global:undefined,module:undefined,Buffer:undefined,globalThis:undefined,...context,exports};
+  const exports={},bindings={runtime:context,process:undefined,fetch:undefined,require:undefined,global:undefined,module:undefined,Buffer:undefined,globalThis:undefined,...context,exports};
   vm.compileFunction(code,Object.keys(bindings))(...Object.values(bindings));return exports.fn;
 }
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -240,6 +240,7 @@ test('normal columns/copy retain original payload and null/zero values; actual r
   assert.deepEqual(columns.state.calls[0].body,{columns:[{quantity:0,unknown:null}]});assert.equal(columns.state.calls[0].config.headers['If-Match'],'"8"');assert.equal(columns.state.discard,1);
   const copy=harness(),savedSheet={base_evidence_run_id:'own-evidence',template_version_id:'own-template',
     fields:['qty.breakfast','qty.lunch','source_zero','source_null','remarks'],rows:[['7','1',0,null,'']],unknown:{zero:0,value:null}};
+  copy.context.editableRow=actual('editableRow',{});
   const originalSheet=plain(savedSheet);
   copy.context.sheetPayload=copy.context.sheetPayloadRef.current=savedSheet;
   copy.context.workflow={order_id:'order-A',revision:8,saved_sheet_id:'own-saved',selected_ocr_result_id:'own-evidence',template_version_id:'own-template'};
@@ -402,11 +403,10 @@ for(const missing of ['saved','selected','both','null','empty'])test(`missing st
 
 function refreshHarness(){
   const h=harness();
-  Object.assign(h.context,{refreshGenerationRef:{current:0},sheetDirtyRef:{current:false},pendingSheetCellEditsRef:{current:new Map()},
+  Object.assign(h.context,{cancelHistoryRequests:actual('cancelHistoryRequests',{}),refreshGenerationRef:{current:0},sheetDirtyRef:{current:false},pendingSheetCellEditsRef:{current:new Map()},
     faxHistoryRequestRef:{current:0},faxHistoryAbortRef:{current:null},setFaxHistoryLoading:()=>{},
     ocrHistoryRequestRef:{current:0},ocrHistoryAbortRef:{current:null},setOcrHistoryLoading:()=>{},setOcrHistoryBeforeId:()=>{},
-    initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
-    stepIndexForState:actual('stepIndexForState',{}),
+    transitionReadRef:{current:null},initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
     displayReadyRef:{current:''},setDisplayEpoch:()=>{},
     ocrDetailRequestRef:{current:0},ocrDetailAbortRef:{current:null},rawInspectionRequestRef:{current:0},
     rawInspectionAbortRef:{current:null},rawInspectionOpenRef:{current:false},ocrCompletionRefreshRef:{current:null},setRawInspection:()=>{},
@@ -418,7 +418,8 @@ function refreshHarness(){
   h.response=url=>{
     const workflow={order_id:'order-A',revision:8,state:'ocr_running',ocr_job:{ocr_job_id:'recorded-job',workflow_attempt_id:'recorded-attempt',status:'queued',attempt_count:0}};
     const requested = new URL(url,'https://fixture.invalid').searchParams.get('scope');
-    const step = h.context.stepIndexForState(workflow.state);
+    workflow.navigation={step:1,scope:'summary'};
+    const step = workflow.navigation.step;
     const scope = requested === 'initial' ? ({2:'ocr',3:'sheet',4:'output'}[step] || 'summary') : requested;
     return {data:url.endsWith('/ocr-progress')?{...workflow,workflow_revision:8}:
       url.includes('/display?')?{display_scope:scope,loaded_sections:scope==='summary'?[]:[scope],order_header:{id:'order-A'},workflow,saved_sheet:null,
@@ -556,4 +557,23 @@ test('actual polling current binding rejection clears only the rejected current 
   assert.equal(h.state.workflow.common_job_status,null);
   assert.equal(h.state.workflow.ocr_job_binding_error,'ocr_recorded_job_input_changed');
   assert.equal(h.timer.cleared,1);cleanup();
+});
+
+test('initial display uses server navigation and rejects a contradictory scope before adoption',async()=>{
+  const h=refreshHarness();
+  const response=h.response('/display?scope=initial');
+  response.data.workflow.navigation={step:1,scope:'summary'};
+
+  h.context.apiClient.get=async()=>response;
+  await h.context.refreshAll(undefined,null,undefined,'initial');
+  assert.equal(h.state.workflow.revision,8);
+  const changed=plain(response);
+  changed.data.workflow.revision=9;
+  changed.data.workflow.navigation.scope='sheet';
+  h.context.apiClient.get=async()=>changed;
+  await assert.rejects(h.context.refreshAll(undefined,null,undefined,'initial'),/表示手順が一致しません/);
+  assert.equal(h.state.workflow.revision,8);
+  delete changed.data.workflow.navigation;
+  await assert.rejects(h.context.refreshAll(undefined,null,undefined,'initial'),/表示手順が一致しません/);
+  assert.equal(h.state.workflow.revision,8);
 });

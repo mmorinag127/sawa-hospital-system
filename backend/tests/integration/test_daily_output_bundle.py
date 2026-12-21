@@ -748,6 +748,9 @@ def _persisted_workflow(
     template_version_id: str | None = "TV-1",
 ):
     return SimpleNamespace(
+        order_id="ORD-CANONICAL",
+        evidence_run_id=None,
+        confirmed_snapshot_id=None,
         state=state,
         draft_id=draft_id,
         template_version_id=template_version_id,

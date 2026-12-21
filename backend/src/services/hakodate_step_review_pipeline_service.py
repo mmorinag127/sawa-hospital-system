@@ -9,6 +9,8 @@ from datetime import date
 import itertools
 import json
 from pathlib import Path
+from src.services.hakodate_template_input import captured_fax_template
+from src.services.hakodate_physical_menu_row_service import resolve_fax_menu_row_indexes
 from typing import Any
 
 import cv2
@@ -4000,7 +4002,7 @@ def build_hakodate_step_review_for_manifest_item(
     )
     week_sheet_name = str(item.get("week_sheet_name") or WEEK_SHEET_NAME).strip() or WEEK_SHEET_NAME
     from src.services import hakodate_cell_ocr_batch_service as batch
-    fax_template = batch._fax_template_for_manifest_item(item, facility_code)
+    fax_template = captured_fax_template(item, facility_code)
     if type(page) is not int or page != fax_template["page"]:
         raise ValueError("geometry_template_page_mismatch")
     draft_sheet = item.get("original_physical_draft")
@@ -4071,7 +4073,7 @@ def build_hakodate_step_review_for_manifest_item(
         fax_template=fax_template,
         horizontal_line_mask=horizontal_line_mask,
         draft_sheet=draft_sheet,
-        menu_body_row_indexes=batch._validate_menu_day_boundaries(draft_sheet, axis_evidence["row_intersection_y_match"]),
+        menu_body_row_indexes=resolve_fax_menu_row_indexes(draft_sheet, axis_evidence["row_intersection_y_match"]),
     )
     batch.validate_original_target_plan(item, target_regions)
     target_overlay = _draw_target_regions(
@@ -4183,7 +4185,7 @@ def build_all_facility_hakodate_step_review_pdfs(
     results: list[dict[str, Any]] = []
     for item in items:
         from src.services import hakodate_cell_ocr_batch_service as batch
-        page = batch._fax_template_for_manifest_item(item, str(item["facility_code"]))["page"]
+        page = captured_fax_template(item, str(item["facility_code"]))["page"]
         result, images = build_hakodate_step_review_for_manifest_item(
             item=item,
             page=page,

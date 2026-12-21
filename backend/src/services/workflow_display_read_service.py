@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import JSON, case, cast, column, func, literal, or_, select, true, type_coerce
 
+from src.services.order_flow import OrderSource, phase, present
 from src.db import retain_read_models, session_scope
 from src.models.ocr_job import OcrJob
 from src.models.order import Order
@@ -18,6 +19,7 @@ from src.models.ocr_display_projection_v1 import JOB_KEYS, VERSION_KEYS
 from src.services import order_workflow_v2_service as workflow
 from src.services import order_output_artifact_service
 from src.services.ocr_history_read import read_history_summary
+from src.services.workflow_v2.commands import _require_authored_template_version
 
 
 def _saved_reference(session, model, identity, order_id, *columns):
@@ -28,8 +30,11 @@ def _saved_reference(session, model, identity, order_id, *columns):
     )).first()
 
 
-def _reference_error(session, order, state, meta, *, reads=None, include_overlay=False):
-    if workflow._workflow_template_selection_pending(state, meta) and not state.draft_id:
+def _reference_error(session, order, state, meta, *, canonical=None, reads=None, include_overlay=False):
+    if canonical is None:
+        canonical = workflow._canonical_workflow_v2_state(state, meta)
+    pending = workflow._workflow_template_selection_pending(state, meta, canonical=canonical)
+    if pending and not state.draft_id:
         return None
     from src.services.initial_saved_import_service import get_binding
     from src.services.facility_master_service import get_snapshot
@@ -39,14 +44,13 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
         if reads is not None:
             reads["initial_saved_binding"] = imported
         return None
-    if workflow._workflow_template_selection_pending(state, meta):
+    if pending:
         return None
-    version, error = workflow._require_existing_workflow_template_version(
+    version, error = _require_authored_template_version(
         session, order=order, workflow=state, meta=meta, master=master,
     )
     if error:
         return error
-    canonical = workflow._canonical_workflow_v2_state(state, meta)
     if (workflow._workflow_state_requires_selected_ocr(canonical) or workflow._workflow_state_requires_saved_sheet(canonical)) and not workflow._workflow_meta_has_confirmed_context(meta):
         return "context_not_confirmed"
     if workflow._workflow_state_requires_selected_ocr(canonical):
@@ -60,7 +64,7 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
             return "selected_ocr_missing"
         if evidence.template_version_id != version:
             return "template_version_mismatch"
-    if canonical == "confirmed" or workflow._workflow_state_requires_saved_sheet(canonical):
+    if phase(canonical).confirmed or phase(canonical).sheet:
         saved = _saved_reference(session, OrderSheetDraft, state.draft_id, order.id,
                                 OrderSheetDraft.template_version_id, OrderSheetDraft.base_evidence_run_id,
                                 OrderSheetDraft.edited_at, OrderSheetDraft.created_at)
@@ -73,8 +77,8 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
         if saved.base_evidence_run_id != state.evidence_run_id:
             return "saved_sheet_evidence_lineage_mismatch"
     for model, key, required, prefix in (
-        (workflow.OrderBaggingResult, "bagging_result_id", canonical == "confirmed" or workflow._workflow_state_requires_bagging(canonical), "bagging_result"),
-        (workflow.OrderOutputBundle, "output_bundle_id", canonical == "confirmed" or workflow._workflow_state_requires_output_review(canonical), "output_bundle"),
+        (workflow.OrderBaggingResult, "bagging_result_id", phase(canonical).confirmed or phase(canonical).bagging, "bagging_result"),
+        (workflow.OrderOutputBundle, "output_bundle_id", phase(canonical).confirmed or phase(canonical).review, "output_bundle"),
     ):
         if not required and not meta.get(key):
             continue
@@ -288,19 +292,13 @@ def _job_summary(session, order, state, meta, *, _rows=None):
     return serialized, None, common
 
 
-def _candidates(session, order, state, meta, *, before_id=None, total_count=None):
-    template = workflow._effective_workflow_template_version_id(state, meta) if state else None
+def _candidates(session, order, state, *, before_id, template, total, visible_count):
     before = None
     if before_id:
         rows = read_history_summary(session, order.id, evidence_id=before_id)
         if not rows:
             raise ValueError("ocr_history_cursor_invalid")
         before = rows[0]
-    total = total_count if total_count is not None else session.scalar(select(func.count()).select_from(OrderOcrEvidenceRun).where(
-        OrderOcrEvidenceRun.order_id == order.id))
-    visible_count = total if state is None else (session.scalar(select(func.count()).select_from(
-        OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id,
-        OrderOcrEvidenceRun.template_version_id == template)) if template else 0)
     rows = read_history_summary(session, order.id, limit=26, before=before,
                                template_id=template) if state is None or template else []
     visible = rows[:25]
@@ -341,6 +339,7 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
         if pair is None:
             return None, "order_not_found"
         order, state = pair
+        canonical = None
         error = None
         reads = {}
         meta = workflow._workflow_meta(state, copy_meta=False)
@@ -348,37 +347,40 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
         if state:
             if not workflow._workflow_meta_has_confirmed_context(meta) and not serialized.get("context_suggestion"):
                 serialized["context_suggestion"] = workflow._order_context_suggestion(order)
+            canonical = workflow._canonical_workflow_v2_state(state, meta)
             needs_overlay = scope in {"sheet", "inspection"} or (
-                scope == "initial" and workflow._canonical_workflow_v2_state(state, meta) == "ocr_selected"
+                scope == "initial" and canonical == "ocr_selected"
             )
             error = workflow._inspection_call("display_references", _reference_error, session, order, state, meta,
-                                              reads=reads, include_overlay=needs_overlay)
+                                              canonical=canonical, reads=reads, include_overlay=needs_overlay)
             serialized = (workflow._workflow_blocker_projection(serialized, error) if error else
                           workflow._apply_canonical_workflow_state_projection(serialized, row=state, meta=meta,
-                            state=workflow._canonical_workflow_v2_state(state, meta)))
+                            state=canonical))
             serialized["ocr_job"], serialized["ocr_job_binding_error"], serialized["common_job_status"] = workflow._inspection_call("display_job", _job_summary, session, order, state, meta)
         serialized["validation_state"] = "references_only"
+        present(serialized)
         if scope == "initial":
-            current_state = serialized.get("state")
-            scope = ("ocr" if current_state == "ocr_completed" else
-                     "sheet" if current_state == "ocr_selected" else
-                     "output" if current_state in {"sheet_saved", "bagging_ready", "bagging_confirmed", "output_review", "confirmed"} else
-                     "summary")
+            scope = serialized["navigation"]["scope"]
         workflow._inspection_next("display_header")
         from src.services.order_serialization_service import order_version_metadata_page
         version_page = order_version_metadata_page(session, order.id, selected_document_id=selected_document_id)
-        count = session.scalar(select(func.count()).select_from(
-            OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id))
+        include_candidates = scope in {"ocr", "sheet", "inspection"}
+        template = workflow._effective_workflow_template_version_id(state, meta) if state and include_candidates else None
+        counts = select(func.count()).select_from(OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id)
+        if template:
+            count, visible_count = session.execute(counts.add_columns(
+                func.count(case((OrderOcrEvidenceRun.template_version_id == template, 1)))
+            )).one()
+        else:
+            count = session.scalar(counts)
+            visible_count = count if state is None else 0
         result = {"order_id": order.id, "source": "workflow_display/v1", "display_scope": scope,
                   "workflow": serialized, "order_header": {"id": order.id, "document_id": order.current_document_id,
                     "versions": version_page['items'], "version_count": version_page['total'],
                     "versions_next_before_id": version_page['next_before_id'],
                     "current_version": version_page['current_version']},
                   "ocr_result_count": count, "loaded_sections": [],
-                  "artifact_lineage": {"selected_ocr_result_id": state.evidence_run_id if state else None,
-                    "saved_sheet_id": state.draft_id if state else None,
-                    "confirmed_snapshot_id": state.confirmed_snapshot_id if state else None,
-                    "bagging_result_id": meta.get("bagging_result_id"), "output_bundle_id": meta.get("output_bundle_id")}}
+                  "artifact_lineage": OrderSource.selected(order.id, state).lineage(meta)}
         review_sheet = None
         if state and state.draft_id:
             saved = reads.get("saved_sheet") if "saved_sheet" in reads else _saved_reference(
@@ -387,9 +389,11 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
             if saved:
                 result["saved_sheet"] = {"saved_sheet_id": saved.id, "source_ocr_result_id": saved.base_evidence_run_id,
                     "edited_at": workflow._serialize_datetime(saved.edited_at), "created_at": workflow._serialize_datetime(saved.created_at)}
-        if scope in {"ocr", "sheet", "inspection"}:
+        if include_candidates:
             workflow._inspection_next("display_candidates")
-            result["ocr_candidates"] = _candidates(session, order, state, meta, before_id=history_before_id, total_count=count)
+            result["ocr_candidates"] = _candidates(
+                session, order, state, before_id=history_before_id, template=template, total=count, visible_count=visible_count
+            )
             result["ocr_results"] = result["ocr_candidates"]["results"]
             result["loaded_sections"].append("ocr")
         if scope in {"sheet", "inspection"}:
@@ -423,7 +427,7 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
                 snapshot = imported["snapshot"]
                 result["bagging_result"] = deepcopy(snapshot["bagging"]["payload_json"]) if snapshot["bagging"] else None
                 result["output_bundle"] = deepcopy(snapshot["output"]["payload_json"]) if snapshot["output"] else None
-            elif state and workflow._canonical_workflow_v2_state(state, meta) == "confirmed":
+            elif state and canonical == "confirmed":
                 snapshot = session.get(OrderConfirmedSnapshot, serialized["confirmed_snapshot_id"])
                 artifacts = order_output_artifact_service.confirmed_snapshot_artifact_payloads(session, snapshot, expected_order_id=order.id) if snapshot else None
                 if artifacts is None:

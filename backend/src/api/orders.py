@@ -1280,12 +1280,6 @@ def get_bags(order_id: str):
     return data
 
 
-@router.post("/{order_id}/bags/rebuild", dependencies=[Depends(require_role("operator"))])
-def rebuild_bag_summary(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("bags/rebuild")
-
-
 @router.get("/{order_id}/evidence", dependencies=[Depends(require_role("operator"))])
 def get_ocr_evidence(order_id: str):
     order = order_service.get_order_by_id(order_id)
@@ -1451,18 +1445,6 @@ def register_trial_invoice_columns(order_id: str, body: dict):
         return {'order_id':order_id, 'columns':template['columns']}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-
-
-def _raise_legacy_order_workflow_gone(endpoint: str) -> None:
-    raise HTTPException(
-        status_code=410,
-        detail={
-            "error": "legacy_order_workflow_disabled",
-            "endpoint": endpoint,
-            "message": "注文処理は workflow-v2 に移行しました。この旧 order workflow endpoint は使用できません。",
-            "replacement": "workflow-v2",
-        },
-    )
 
 
 def _resolve_order_document_version(order_id: str, document_id: str | None = None) -> tuple[dict, dict]:
@@ -2070,51 +2052,6 @@ def get_order_workflow_v2_inspection_detail(order_id: str, evidence_id: str):
     return _workflow_v2_or_404(result)
 
 
-@router.get("/{order_id}/draft-sheet", dependencies=[Depends(require_role("operator"))])
-def get_draft_sheet(
-    order_id: str,
-    compact: bool = Query(default=False),
-    quantity_assignment_strategy: str | None = Query(default=None),
-    sheet_mode: str | None = Query(default=None),
-):
-    _ = order_id, compact, quantity_assignment_strategy, sheet_mode
-    _raise_legacy_order_workflow_gone("draft-sheet")
-
-
-@router.get("/{order_id}/workflow-state", dependencies=[Depends(require_role("operator"))])
-def get_order_workflow_state(order_id: str, refresh: bool = Query(default=True)):
-    _ = order_id, refresh
-    _raise_legacy_order_workflow_gone("workflow-state")
-
-
-@router.get("/{order_id}/critical-decisions", dependencies=[Depends(require_role("operator"))])
-def get_order_critical_decisions(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("critical-decisions")
-
-
-@router.post("/{order_id}/critical-decisions/{decision_type}", dependencies=[Depends(require_role("operator"))])
-def choose_order_critical_decision(order_id: str, decision_type: str, body: dict | None = None):
-    _ = order_id, decision_type, body
-    _raise_legacy_order_workflow_gone("critical-decisions")
-
-
-@router.get("/{order_id}/ocr-pages", dependencies=[Depends(require_role("operator"))])
-def get_ocr_pages(
-    order_id: str,
-    preview_only: bool = Query(default=False),
-    quantity_assignment_strategy: str | None = Query(default=None),
-):
-    _ = order_id, preview_only, quantity_assignment_strategy
-    _raise_legacy_order_workflow_gone("ocr-pages")
-
-
-@router.get("/{order_id}/ocr-sheet", dependencies=[Depends(require_role("operator"))])
-def get_ocr_sheet(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("ocr-sheet")
-
-
 @router.get("/{order_id}/ocr-history", dependencies=[Depends(require_role("operator"))])
 def get_ocr_history(order_id: str):
     data, error = order_service.get_ocr_edit_history(order_id)
@@ -2269,12 +2206,6 @@ def get_hakodate_template_candidate(order_id: str):
     return data
 
 
-@router.post("/{order_id}/hakodate-template-candidate/approve", dependencies=[Depends(require_role("operator"))])
-def approve_hakodate_template_candidate(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("hakodate-template-candidate/approve")
-
-
 @router.post("/{order_id}/hakodate-canonical-manifest-item", dependencies=[Depends(require_role("operator"))])
 def save_hakodate_canonical_manifest_item(order_id: str, body: dict | None = None):
     item = body.get("item") if isinstance(body, dict) and isinstance(body.get("item"), dict) else body
@@ -2338,66 +2269,6 @@ def build_hakodate_projected_sheet(order_id: str, body: dict | None = None, expe
     return data
 
 
-@router.post("/{order_id}/ocr-apply", dependencies=[Depends(require_role("operator"))])
-def apply_ocr_markdown(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("ocr-apply")
-
-
-@router.post("/{order_id}/ocr-sheet-save", dependencies=[Depends(require_role("operator"))])
-def save_ocr_sheet(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("ocr-sheet-save")
-
-
-@router.post("/{order_id}/draft-sheet", dependencies=[Depends(require_role("operator"))])
-def save_draft_sheet(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("draft-sheet")
-
-
-@router.post("/{order_id}/draft-sheet/switch-evidence", dependencies=[Depends(require_role("operator"))])
-def switch_draft_sheet_evidence(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("draft-sheet/switch-evidence")
-
-
-@router.post("/{order_id}/draft-sheet/keep-current", dependencies=[Depends(require_role("operator"))])
-def keep_current_draft_sheet(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("draft-sheet/keep-current")
-
-
-@router.get("/{order_id}/draft-sheet/candidate-preview", dependencies=[Depends(require_role("operator"))])
-def get_candidate_draft_sheet_preview(order_id: str):
-    _ = order_id
-    _raise_legacy_order_workflow_gone("draft-sheet/candidate-preview")
-
-
-@router.post("/{order_id}/draft-sheet/force-weekly-menu", dependencies=[Depends(require_role("operator"))])
-def force_draft_sheet_weekly_menu(order_id: str, body: dict | None = None):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("draft-sheet/force-weekly-menu")
-
-
-@router.post("/{order_id}/draft-sheet/force-facility-schema", dependencies=[Depends(require_role("operator"))])
-def force_draft_sheet_facility_schema(order_id: str, body: dict | None = None):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("draft-sheet/force-facility-schema")
-
-
-@router.post("/{order_id}/draft-sheet/apply-patch-candidate", dependencies=[Depends(require_role("operator"))])
-def apply_patch_candidate(order_id: str, body: dict | None = None):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("draft-sheet/apply-patch-candidate")
-
-
-@router.post("/{order_id}/ocr-review", dependencies=[Depends(require_role("operator"))])
-def review_ocr_sheet(order_id: str, body: dict | None = None):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("ocr-review")
-
-
 @router.delete(
     "/by-message-prefix/{prefix}",
     dependencies=[Depends(require_role("admin"))],
@@ -2407,69 +2278,9 @@ def delete_orders_by_message_prefix(prefix: str):
     return {"removed": removed}
 
 
-@router.post("/{order_id}/facility", status_code=status.HTTP_200_OK, dependencies=[Depends(require_role("operator"))])
-def set_facility(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("facility")
-
-
 @router.get("/{order_id}/week-options", dependencies=[Depends(require_role("operator"))])
 def get_week_options(order_id: str):
     options, error = order_service.get_order_week_options(order_id)
     if error == "order_not_found":
         raise HTTPException(status_code=404, detail="order not found")
     return {"options": options or []}
-
-
-@router.post("/{order_id}/week", status_code=status.HTTP_200_OK, dependencies=[Depends(require_role("operator"))])
-def set_week(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("week")
-
-
-@router.put("/{order_id}/facility-template-columns", dependencies=[Depends(require_role("operator"))])
-def save_facility_template_columns(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("facility-template-columns")
-
-
-@router.put("/{order_id}/lines", dependencies=[Depends(require_role("operator"))])
-def update_lines(order_id: str, body: dict):
-    _ = order_id, body
-    _raise_legacy_order_workflow_gone("lines")
-
-
-@router.post("/{order_id}/confirm", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_role("operator"))])
-def confirm_order(order_id: str, background_tasks: BackgroundTasks, body: dict | None = None):
-    _ = order_id, background_tasks, body
-    _raise_legacy_order_workflow_gone("confirm")
-
-
-@router.post(
-    "/{order_id}/reparse",
-    status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_role("operator"))],
-)
-async def reparse_order(order_id: str, background_tasks: BackgroundTasks, request: Request):
-    _ = order_id, background_tasks, request
-    _raise_legacy_order_workflow_gone("reparse")
-
-
-@router.post(
-    "/{order_id}/ocr-rerun",
-    status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_role("operator"))],
-)
-async def rerun_ocr_pipeline(order_id: str, background_tasks: BackgroundTasks, request: Request):
-    _ = order_id, background_tasks, request
-    _raise_legacy_order_workflow_gone("ocr-rerun")
-
-
-@router.post(
-    "/{order_id}/ocr-recover",
-    status_code=status.HTTP_202_ACCEPTED,
-    dependencies=[Depends(require_role("operator"))],
-)
-def recover_ocr(order_id: str, background_tasks: BackgroundTasks):
-    _ = order_id, background_tasks
-    _raise_legacy_order_workflow_gone("ocr-recover")

@@ -1,10 +1,9 @@
 import { normalizeDietLabel, formatWorkflowQuantity, formatWorkflowBagType, extractWorkflowBagRows, buildWorkflowBagSummaryRows, groupWorkflowBagRowsByDate, formatOutputPreviewCell } from "../../../features/orders/workflowBagView";
 
-import type { OrderWorkflowController, WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function BaggingTable({ controller, group }: WorkflowPanelProps & { group: OrderWorkflowController["bagSummaryGroups"][number] }) {
-  const {  } = controller;
+export function BaggingTable({ group }: { group: OrderWorkflowController["bagSummaryGroups"][number] }) {
   return (<table className="bag-summary-table">
                           <thead>
                             <tr>

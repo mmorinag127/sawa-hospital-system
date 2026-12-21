@@ -17,3 +17,6 @@ tmp
 **/.mypy_cache
 backend/tests
 backend/conftest.py
+# Agent checks mount their checkout read-only. Neither runtime needs the test suite.
+experiments/agent_assistant/tests
+experiments/agent_assistant/*.md

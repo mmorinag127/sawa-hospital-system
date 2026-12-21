@@ -622,7 +622,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      image: ${{ steps.build.outputs.image || steps.reuse.outputs.image }}
+      image: ${{ steps.inputs.outputs.reuse || steps.build.outputs.image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -649,13 +649,22 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
       - uses: google-github-actions/setup-gcloud@v3
-      - id: reuse
-        if: needs.source-gate.outputs.web_changed == 'false'
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          version: '0.13.4'
+      - id: inputs
+        name: Verify staging build inputs
         env:
           PREVIOUS_WEB_SOURCE: ${{ needs.source-gate.outputs.previous_web_source }}
-        run: python3 scripts/stg_serving_image.py frontend
+          PORTAL_AUTH_PROXY_TARGET: ${{ needs.deploy-portal-auth.outputs.url }}
+        run: |
+          set -euo pipefail
+          history=()
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then history+=(--unshallow); fi
+          git fetch origin '+refs/heads/develop:refs/remotes/origin/develop' --no-tags --filter=blob:none "${history[@]}"
+          uv run --project backend --extra dev --frozen python scripts/stg_web_build.py web >> "$GITHUB_OUTPUT"
       - id: prepare
-        if: needs.source-gate.outputs.web_changed != 'false'
+        if: steps.inputs.outputs.reuse == ''
         name: Prepare frontend deploy source
         run: |
           set -euo pipefail
@@ -663,7 +672,7 @@ jobs:
           ./scripts/validate_web_deploy_source.sh "$deploy_dir"
           echo "deploy_dir=$deploy_dir" >> "$GITHUB_OUTPUT"
       - id: build
-        if: needs.source-gate.outputs.web_changed != 'false'
+        if: steps.inputs.outputs.reuse == ''
         name: Build and push frontend image
         run: |
           set -euo pipefail
@@ -683,6 +692,7 @@ jobs:
             --build-arg NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=true \
             --build-arg "NEXT_PUBLIC_GIT_SHA=${GITHUB_SHA}" \
             --build-arg "NEXT_PUBLIC_DEPLOYED_AT=${deployed_at}" \
+            --label "sawa.build_inputs=${{ steps.inputs.outputs.build_inputs }}" \
             --label "sawa.git_sha=${GITHUB_SHA}" \
             -t "$image" \
             "$deploy_dir"
@@ -970,7 +980,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      image: ${{ steps.image.outputs.image || steps.reuse.outputs.image }}
+      image: ${{ steps.inputs.outputs.reuse || steps.image.outputs.image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -1000,15 +1010,27 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
       - uses: google-github-actions/setup-gcloud@v3
-      - id: reuse
-        if: needs.source-gate.outputs.agent_changed == 'false'
+      - id: inputs
+        name: Verify staging build inputs
         env:
           PREVIOUS_WEB_SOURCE: ${{ needs.source-gate.outputs.previous_web_source }}
-        run: python3 scripts/stg_serving_image.py agent-runtime
+        run: |
+          set -euo pipefail
+          history=()
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then history+=(--unshallow); fi
+          git fetch origin '+refs/heads/develop:refs/remotes/origin/develop' --no-tags --filter=blob:none "${history[@]}"
+          fingerprint="$(python3 backend/scripts/backend_base_fingerprint.py backend)"
+          base_image="$(python3 scripts/resolve_backend_base_image.py --fingerprint "$fingerprint")"
+          [[ "$base_image" =~ ^asia-northeast2-docker[.]pkg[.]dev/sawahospitalsystem/backend/backend@sha256:[0-9a-f]{64}$ ]] || {
+            echo "agent_verified_dependency_base_required" >&2; exit 1;
+          }
+          export VERIFIED_BASE="$base_image"
+          echo "base_image=$base_image" >> "$GITHUB_OUTPUT"
+          uv run --project backend --extra dev --frozen python scripts/stg_web_build.py agent >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
-        if: needs.source-gate.outputs.agent_changed != 'false'
+        if: steps.inputs.outputs.reuse == ''
       - name: Build immutable agent runtime
-        if: needs.source-gate.outputs.agent_changed != 'false'
+        if: steps.inputs.outputs.reuse == ''
         id: image
         run: |
           set -euo pipefail
@@ -1023,13 +1045,10 @@ jobs:
           fi
           # Agent sources are copied below the dependency layers. An application
           # image as parent invalidates every venv for unrelated backend edits.
-          fingerprint="$(python3 backend/scripts/backend_base_fingerprint.py backend)"
-          base_image="$(python3 scripts/resolve_backend_base_image.py --fingerprint "$fingerprint")"
-          [[ "$base_image" == asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend@sha256:* ]] || {
-            echo "agent_verified_dependency_base_required" >&2; exit 1;
-          }
+          base_image="${{ steps.inputs.outputs.base_image }}"
           docker buildx build --platform linux/amd64 --push --metadata-file /tmp/agent-build.json \
             "${cache_args[@]}" \
+            --label "sawa.build_inputs=${{ steps.inputs.outputs.build_inputs }}" \
             --label "sawa.git_sha=$GITHUB_SHA" --label sawa.component=agent-runtime \
             --build-arg "BASE_IMAGE=$base_image" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
             --file agent_runtime/Dockerfile --tag "$image" --tag "$cache_image" .

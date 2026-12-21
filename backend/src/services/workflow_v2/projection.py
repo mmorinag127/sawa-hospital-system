@@ -58,6 +58,7 @@ def _require_workflow_template_version_from_context(
     order: Order,
     workflow: OrderWorkflowState,
     meta: dict[str, Any],
+    require_confirmed_context: bool = False,
 ) -> tuple[str | None, str | None]:
     from src.services.initial_saved_import_service import get_binding
     imported = get_binding(session, order.id)
@@ -65,6 +66,10 @@ def _require_workflow_template_version_from_context(
         if imported["snapshot"]["template"] is None:
             return None, "template_version_required"
         return imported["snapshot"]["template"]["id"], None
+    if require_confirmed_context:
+        context_error = _workflow_v2_projection_context_error(meta)
+        if context_error:
+            return None, context_error
     template_version_id, identity_error = _workflow_template_version_identity(workflow, meta)
     if identity_error == "template_version_mismatch":
         return None, identity_error
@@ -110,44 +115,25 @@ def _ensure_ocr_job_lineage(
 
 
 
+_LINEAGE_ERRORS = {
+    "facility_template_unresolved": ("施設テンプレートが未登録または無効です", "register_facility_template"),
+    "template_version_required": ("施設テンプレートの版が未確定です。Step1で施設テンプレートを確定してください", "confirm_context"),
+    "template_version_mismatch": ("施設テンプレートが変更されています。OCRを再実行してください", "run_ocr"),
+    "ocr_job_not_found": ("OCRジョブが見つかりません。Step1から再実行してください", "run_ocr"),
+    "ocr_job_order_mismatch": ("OCRジョブの注文紐づけが一致しません。Step1から再実行してください", "run_ocr"),
+    "legacy_ocr_evidence_not_selectable": ("旧キャッシュ由来のOCR結果は正解にできません。OCRを再実行してください", "run_ocr"),
+    "facility_template_ambiguous": ("施設テンプレートが複数有効です。管理画面で一つに確定してください", "register_facility_template"),
+}
+
+
 def _apply_template_lineage_blocker(
     workflow: OrderWorkflowState, error: str | None, *, invalidate_sources: bool = True,
 ) -> None:
     normalized_error = _normalize_id(error)
     if not normalized_error:
         return
-    if normalized_error == "facility_template_unresolved":
-        workflow.state = "facility_template_unresolved"
-        workflow.headline = "施設テンプレートが未登録または無効です"
-        workflow.primary_action = "register_facility_template"
-    elif normalized_error == "template_version_required":
-        workflow.state = "template_version_required"
-        workflow.headline = "施設テンプレートの版が未確定です。Step1で施設テンプレートを確定してください"
-        workflow.primary_action = "confirm_context"
-    elif normalized_error == "template_version_mismatch":
-        workflow.state = "template_version_mismatch"
-        workflow.headline = "施設テンプレートが変更されています。OCRを再実行してください"
-        workflow.primary_action = "run_ocr"
-    elif normalized_error == "ocr_job_not_found":
-        workflow.state = "ocr_job_not_found"
-        workflow.headline = "OCRジョブが見つかりません。Step1から再実行してください"
-        workflow.primary_action = "run_ocr"
-    elif normalized_error == "ocr_job_order_mismatch":
-        workflow.state = "ocr_job_order_mismatch"
-        workflow.headline = "OCRジョブの注文紐づけが一致しません。Step1から再実行してください"
-        workflow.primary_action = "run_ocr"
-    elif normalized_error == "legacy_ocr_evidence_not_selectable":
-        workflow.state = "legacy_ocr_evidence_not_selectable"
-        workflow.headline = "旧キャッシュ由来のOCR結果は正解にできません。OCRを再実行してください"
-        workflow.primary_action = "run_ocr"
-    elif normalized_error == "facility_template_ambiguous":
-        workflow.state = "facility_template_ambiguous"
-        workflow.headline = "施設テンプレートが複数有効です。管理画面で一つに確定してください"
-        workflow.primary_action = "register_facility_template"
-    else:
-        workflow.state = normalized_error
-        workflow.headline = normalized_error
-        workflow.primary_action = "confirm_context"
+    headline, action = _LINEAGE_ERRORS.get(normalized_error, (normalized_error, "confirm_context"))
+    state._set_step(workflow, normalized_error, headline, action)
     if invalidate_sources:
         workflow.evidence_run_id = None
         workflow.draft_id = None

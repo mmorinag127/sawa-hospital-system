@@ -17,7 +17,7 @@ from src.services.menu.piece_bagging_policy import (
 )
 from src.services.menu.reads import _readonly_monthly_items
 from src.services.menu_name_normalization import _normalize_menu_name
-from src.services.output import menu_projection
+from src.services.output import menu_projection, menu_sources
 from src.services.output.bagging import build_bag_rows_for_materialization
 from src.services.output.labels import _build_label_rows
 
@@ -48,7 +48,7 @@ def test_piece_bags_and_labels(session, monkeypatch, name, per, limit, total, ch
     session.add(master(name, **piece_menu_patch(name)))
     session.flush()
     monkeypatch.setattr(
-        menu_projection,
+        menu_sources,
         "_resolve_current_menu_defaults",
         lambda names, facility: resolve_menu_defaults_in_session(
             session, names, facility
@@ -506,7 +506,7 @@ def test_limit_unit_fallback_and_line_precedence(monkeypatch):
     from src.services.output.bagging import _max_servings_for_bag
 
     monkeypatch.setattr(
-        menu_projection,
+        menu_sources,
         "_resolve_current_menu_defaults",
         lambda *_: {"A": dict(unit_type="count", qty_per_serving=2, bag_max_qty=20)},
     )

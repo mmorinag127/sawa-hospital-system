@@ -14,7 +14,7 @@ import type { WorkflowPanelProps } from "../types";
 import { OcrResetDialog } from "./OcrResetDialog";
 import { RecognitionReviewDialog } from "./RecognitionReviewDialog";
 
-export function WorkflowStatusPanel({ controller }: WorkflowPanelProps) {
+export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflowStatusPanel">) {
   const { orderId, workflow, ocrResults, inspection, setVisibleStep, busy, setError, selectedOcr, navigation, workflowBlockers, commonJobStatus, quantityContentEditable, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewStep, geometryReviewPending, recognitionReviewPending, currentStateLabel, canReviewQuad, workflowFacilityLabel, refreshAll, loadOcrResultDetail, openRecognitionResume, currentFaxVersion, faxVersionLabel } = controller;
   return (<section className="panel state-panel">
         <div className="state-panel-main">
@@ -61,8 +61,28 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps) {
               </Button>
             ))}
           </div> : null}
-          <OcrResetDialog controller={controller} />
-          <RecognitionReviewDialog controller={controller} />
+          <OcrResetDialog
+          orderId={controller.orderId}
+          ocrResetPrompt={controller.ocrResetPrompt}
+          setOcrResetPrompt={controller.setOcrResetPrompt}
+          busy={controller.busy}
+          confirmOcrReset={controller.confirmOcrReset} />
+          <RecognitionReviewDialog
+          recognitionReview={controller.recognitionReview}
+          recognitionValues={controller.recognitionValues}
+          setRecognitionValues={controller.setRecognitionValues}
+          recognitionReviewMode={controller.recognitionReviewMode}
+          busy={controller.busy}
+          setError={controller.setError}
+          capturePageOwner={controller.capturePageOwner}
+          ownsPageInput={controller.ownsPageInput}
+          recognitionReviewOwnerRef={controller.recognitionReviewOwnerRef}
+          saveRecognitionReview={controller.saveRecognitionReview}
+          acceptRecognitionReview={controller.acceptRecognitionReview}
+          recognitionDisplayCells={controller.recognitionDisplayCells}
+          canEditRecognitionReview={controller.canEditRecognitionReview}
+          beginRecognitionEdit={controller.beginRecognitionEdit}
+          closeRecognitionReview={controller.closeRecognitionReview} />
           {selectedOcr?.selectable === true && selectedOcr.recognition_acceptance ? <p>読み取り結果は利用者確認済みです。以下は認識実行時のジョブ履歴です。</p> : null}
           {quantityContentEditable && !workflow?.saved_sheet_id ? <Button className="btn ghost workflow-ordinary-control" disabled={Boolean(busy)} onClick={() => setVisibleStep(2)}>Step2でシートを作成</Button> : null}
           {commonJobStatus ? recognitionReviewPending || quantityContentEditable || geometryReviewPending ? <details><summary>認識ジョブの履歴</summary><JobStatus job={commonJobStatus} showDetails /></details> : <JobStatus job={commonJobStatus} showDetails /> : <span>ジョブ記録未取得</span>}

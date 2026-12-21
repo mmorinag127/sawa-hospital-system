@@ -1,10 +1,10 @@
 import Link from "next/link";
 
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
+type Props = Pick<OrderWorkflowController, "orderId" | "workflow" | "rawInspection" | "rawInspectionJson" | "navigation" | "currentStateLabel" | "loadRawInspection">;
 
-export function LineagePanel({ controller }: WorkflowPanelProps) {
-  const { orderId, workflow, rawInspection, rawInspectionJson, navigation, currentStateLabel, loadRawInspection } = controller;
+export function LineagePanel({ orderId, workflow, rawInspection, rawInspectionJson, navigation, currentStateLabel, loadRawInspection }: Props) {
   return (<section className="panel">
         <p className="step-tag">Read Only Inspection</p>
         <h2>状態と lineage</h2>

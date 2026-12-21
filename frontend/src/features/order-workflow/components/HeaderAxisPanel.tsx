@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import { MIN_HEADER_AXIS_REQUEST_TIMEOUT_MS, MAX_HEADER_AXIS_REQUEST_TIMEOUT_MS } from "../constants";
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function HeaderAxisPanel({ controller }: WorkflowPanelProps) {
-  const { setVisibleStep, headerAxisLoading, headerAxisMessage, setHeaderAxisMessage, headerAxisXs, setDraggingHeaderAxisIndex, headerAxisTimeoutSeconds, setHeaderAxisTimeoutSeconds, selectedHeaderAxisIndex, setSelectedHeaderAxisIndex, headerAxisAddMode, setHeaderAxisAddMode, busy, message, headerAxisReview, loadHeaderAxisReview, saveHeaderAxisAndRerun, deleteSelectedHeaderAxis, resetHeaderAxisXs, handleHeaderAxisPointerMove, handleHeaderAxisCanvasClick, headerAxisImageSrc, headerAxisImageWidth, headerAxisImageHeight, headerAxisCropX0, headerAxisCropY0, headerAxisDisplayYLevels, headerAxisExpectedCount, headerAxisCountWarning } = controller;
+export function HeaderAxisPanel({ setVisibleStep, headerAxisLoading, headerAxisMessage, setHeaderAxisMessage, headerAxisXs, setDraggingHeaderAxisIndex, headerAxisTimeoutSeconds, setHeaderAxisTimeoutSeconds, selectedHeaderAxisIndex, setSelectedHeaderAxisIndex, headerAxisAddMode, setHeaderAxisAddMode, busy, message, headerAxisReview, loadHeaderAxisReview, saveHeaderAxisAndRerun, deleteSelectedHeaderAxis, resetHeaderAxisXs, handleHeaderAxisPointerMove, handleHeaderAxisCanvasClick, headerAxisImageSrc, headerAxisImageWidth, headerAxisImageHeight, headerAxisCropX0, headerAxisCropY0, headerAxisDisplayYLevels, headerAxisExpectedCount, headerAxisCountWarning }: Pick<OrderWorkflowController,
+  "setVisibleStep" | "headerAxisLoading" | "headerAxisMessage" | "setHeaderAxisMessage" | "headerAxisXs" | "setDraggingHeaderAxisIndex" | "headerAxisTimeoutSeconds" | "setHeaderAxisTimeoutSeconds" | "selectedHeaderAxisIndex" | "setSelectedHeaderAxisIndex" | "headerAxisAddMode" | "setHeaderAxisAddMode" | "busy" | "message" | "headerAxisReview" | "loadHeaderAxisReview" | "saveHeaderAxisAndRerun" | "deleteSelectedHeaderAxis" | "resetHeaderAxisXs" | "handleHeaderAxisPointerMove" | "handleHeaderAxisCanvasClick" | "headerAxisImageSrc" | "headerAxisImageWidth" | "headerAxisImageHeight" | "headerAxisCropX0" | "headerAxisCropY0" | "headerAxisDisplayYLevels" | "headerAxisExpectedCount" | "headerAxisCountWarning">) {
   return (<section className="panel header-axis-review-panel">
           <p className="step-tag">Step1.6</p>
           <header className="panel-header">

@@ -50,7 +50,7 @@ function probeFor() {
 }
 function fixture() {
   const t = transport();
-  const state = { workflow: { order_id: ORDER, revision: 7, state: 'sheet_saved',
+  const state = { workflow: { order_id: ORDER, revision: 7, state: 'sheet_saved', navigation: {step: 4, scope: 'output'},
     selected_ocr_result_id: SELECTED, saved_sheet_id: 'saved-A', output_bundle_id: 'output-A',
     facility_id: 'facility-A', week_start: '2026-03-02', week_end: '2026-03-08',
     template_id: 'template-A', template_version_id: 'template-version-A',

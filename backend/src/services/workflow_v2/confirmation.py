@@ -1,5 +1,7 @@
 """Confirmation implementation for order_workflow_v2_service."""
 from __future__ import annotations
+from src.services.order_snapshot import confirmation_payload
+from .commands import _required_draft
 from .commands import Any
 
 from . import commands as state
@@ -10,8 +12,6 @@ from .commands import (
     OrderSheetDraft,
     candidate_menu_amount_resolution,
     copy,
-    hashlib,
-    json,
     order_output_artifact_service,
     session_scope,
 )
@@ -39,7 +39,6 @@ from .materialization import (
     _canonical_payload_digest,
     _current_bagging_result,
     _order_line_digest,
-    _serialize_materialized_order_line,
 )
 
 
@@ -68,12 +67,7 @@ def _prepare_output_review(order_id: str) -> tuple[dict[str, Any] | None, str | 
         meta["output_bundle_id"] = output_bundle["output_bundle_id"]
         meta["output_bundle"] = None
         _write_workflow_meta(workflow, meta)
-        workflow.state = "output_review"
-        workflow.headline = "出力内容を確認してください"
-        workflow.primary_action = "final_confirm"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "output_review")
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return {"workflow": _serialize_workflow(workflow)}, revision_error
@@ -121,11 +115,9 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
         return None, "output_review_required"
     if _bagging_result_has_excluded_materialization_lines(bagging_result):
         return None, "bagging_result_stale_template_columns"
-    if not workflow.draft_id:
-        return None, "saved_sheet_required"
-    draft = session.get(OrderSheetDraft, workflow.draft_id)
-    if draft is None or draft.order_id != order.id:
-        return None, "saved_sheet_missing"
+    draft, draft_error = _required_draft(session, order, workflow)
+    if draft_error:
+        return None, draft_error
     workflow_template_version_id, template_error = _require_existing_workflow_template_version(
         session, order=order, workflow=workflow, meta=meta,
     )
@@ -195,21 +187,11 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
     invalidate_orders_cache = getattr(order_service_module, "_invalidate_orders_cache", None)
     if callable(invalidate_orders_cache):
         invalidate_orders_cache()
-    snapshot_json = {
-        "source": "workflow_v2",
-        "order_id": order.id,
-        "template_version_id": draft_template_version_id or workflow_template_version_id or None,
-        "selected_ocr_result_id": workflow.evidence_run_id,
-        "saved_sheet_id": draft.id,
-        "saved_sheet": draft.draft_sheet_json if isinstance(draft.draft_sheet_json, dict) else {},
-        "bagging_result": bagging_result,
-        "output_bundle": output_bundle,
-        "materialization_candidate": materialization_candidate,
-        "order_lines": [_serialize_materialized_order_line(line) for line in materialized_lines],
-    }
-    digest = hashlib.sha256(
-        json.dumps(snapshot_json, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    snapshot_json = confirmation_payload(
+        order, workflow, draft, draft_template_version_id or workflow_template_version_id or None,
+        bagging_result, output_bundle, materialization_candidate, materialized_lines,
+    )
+    digest = _canonical_payload_digest(snapshot_json)
     snapshot = OrderConfirmedSnapshot(
         id=_new_id("OCS"),
         order_id=order.id,
@@ -240,12 +222,7 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
     meta["output_bundle"] = None
     _write_workflow_meta(workflow, meta)
     workflow.confirmed_snapshot_id = snapshot.id
-    workflow.state = "confirmed"
-    workflow.headline = "注文が確定されました"
-    workflow.primary_action = None
-    workflow.blockers_json = []
-    workflow.warnings_json = []
-    workflow.last_transition_at = _now()
+    state._publish_completed_step(workflow, "confirmed")
     revision_error = _finalize_workflow_mutation(session, workflow)
     if revision_error:
         return _serialize_workflow(workflow), revision_error
