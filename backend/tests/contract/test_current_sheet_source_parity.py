@@ -235,19 +235,17 @@ def test_missing_or_changed_source_refuses_without_side_effects(april_projection
             state.template_version_id = None
     before, original_files = database_snapshot(), files(tmp_path)
     expected_error = {
-        "artifact": "synchronous_input_missing",
+        "artifact": "evidence_unusable",
         "artifact-bytes": "canonical_artifact_bytes_changed",
         "pdf-bytes": "selected_pdf_bytes_changed",
         "menu": "hakodate_original_expectation_required",
         "template": "template_version_required",
-        "authored-source": "template_version_mismatch",
+        "authored-source": "original_template_configured_source_mismatch",
     }[damage]
     assert workflow.build_sheet_from_selected_ocr(order_id) == (None, expected_error)
     record_property("source_error", expected_error)
     assert orders.get_ocr_sheet(order_id, use_saved_draft=False) == (None, expected_error)
-    # The saved/current boundary checks authored bytes before template projection.
-    current_error = "original_template_configured_source_mismatch" if damage == "authored-source" else expected_error
-    assert orders.build_recoverable_ocr_sheet_payload(order_id, "ocr_not_ready") == (None, current_error)
+    assert orders.build_recoverable_ocr_sheet_payload(order_id, "ocr_not_ready") == (None, expected_error)
     assert database_snapshot() == before
     assert files(tmp_path) == original_files
 

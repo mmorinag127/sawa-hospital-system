@@ -39,6 +39,22 @@ def test_disabled_template_registry_never_accesses_session(facility_id, template
     ) == ({"error": error}, error)
 
 
+def assert_projection_version_change(before, after, source, row_id, *, inserted):
+    import re
+    def versions(snapshot):
+        rows = snapshot["projection_input_versions"]
+        result = {(table, identity): token for table, identity, token in rows}
+        assert len(result) == len(rows)
+        return result
+    old, new = versions(before), versions(after)
+    key = (source, row_id)
+    assert (key not in old) == inserted
+    token = new.pop(key)
+    assert re.fullmatch("[0-9a-f]{32}", token)
+    assert token != old.pop(key, None)
+    assert old == new
+
+
 def _snapshot(engine):
     metadata = MetaData()
     metadata.reflect(bind=engine)

@@ -34,7 +34,7 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
     assert copy_worker_step["run"].count("AUTH_PROVIDER=local,") == 1
     phase4_worker_step = {
         **copy_worker_step,
-        "run": copy_worker_step["run"].replace(
+        "run": copy_worker_step["run"].replace("--task-timeout=7200s", "--task-timeout=14400s", 1).replace(
             "AUTH_PROVIDER=local,",
             "AUTH_PROVIDER=portal,PORTAL_AUTH_ME_URL=${PORTAL_AUTH_URL}/portal/auth/me,",
             1,

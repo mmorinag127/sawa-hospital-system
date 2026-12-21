@@ -1755,7 +1755,11 @@ def test_unselected_diagnostic_draft_does_not_override_owned_cells_or_add_stale_
     for previous in expected["order_workflow_states"]:
         if previous[list(workflow_table.c.keys()).index("order_id")] == case.id:
             previous[secondary_index]["legacy_workflow_state"]["last_transition_at"] = timestamp
-    assert _snapshot(engine) == expected
+    from tests.unit.test_disabled_facility_columns import assert_projection_version_change
+    after = _snapshot(engine)
+    assert_projection_version_change(before, after, "order_sheet_drafts", saved["id"], inserted=True)
+    expected["projection_input_versions"] = after["projection_input_versions"]
+    assert after == expected
 
 
 def test_foreign_facility_candidates_cannot_rebind_owned_six_column_source(selected_projection_case):

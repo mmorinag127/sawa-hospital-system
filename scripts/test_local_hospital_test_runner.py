@@ -639,7 +639,9 @@ class ReceiptContractTest(unittest.TestCase):
             if node != 'interrupted':
                 phases.append(('teardown', 'passed'))
             for when, outcome in phases:
-                plugin.pytest_runtest_logreport(SimpleNamespace(nodeid=node, when=when, outcome=outcome))
+                plugin.pytest_runtest_logreport(SimpleNamespace(
+                    nodeid=node, when=when, outcome=outcome,
+                    skipped=outcome == 'skipped', longrepr='fixture unavailable' if outcome == 'skipped' else None))
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
                 'SAWA_LOCAL_SOURCE_SHA': 'a' * 40,
                 'SAWA_SCOPED_BACKEND_REPORT': str(Path(directory) / 'results.json')}):
@@ -648,6 +650,9 @@ class ReceiptContractTest(unittest.TestCase):
         self.assertEqual(report['passed'], ['pass'])
         self.assertEqual(report['failed'], ['fail'])
         self.assertEqual(report['skipped'], ['skip'])
+        self.assertEqual(report['skip_reasons'], {'skip': 'fixture unavailable'})
+        self.assertEqual(report['executed'], ['pass', 'fail'])
+        self.assertEqual(report['unrun'], ['interrupted', 'unstarted'])
         self.assertEqual(report['incomplete'], ['interrupted'])
         self.assertEqual(report['not_started'], ['unstarted'])
         self.assertFalse(report['normal_completion'])
@@ -1021,6 +1026,16 @@ class ReceiptContractTest(unittest.TestCase):
                     self.assertEqual(child['NODE_OPTIONS'], parent['NODE_OPTIONS'])
                 self.assertEqual(dict(os.environ), parent)
 
+    def test_e2e_rejects_external_rewrites_before_startup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            workspace = Path(folder)
+            (workspace / ".next").mkdir()
+            manifest = workspace / ".next/routes-manifest.json"
+            for target in ("https://worker.invalid/:path*", "//worker.invalid/x"):
+                manifest.write_text(json.dumps({"rewrites": {"beforeFiles": [{"destination": target}]}}))
+                with self.assertRaisesRegex(ValueError, "external rewrite"):
+                    E2E_RUNNER.require_internal_rewrites(workspace)
+
     def test_e2e_copies_only_tracked_source_and_keeps_next_generated_changes_isolated(self):
         for modules in (None, ['tests/e2e/orders_index.spec.ts'], ['tests/e2e/api_proxy_stream.spec.ts']):
             self.check_e2e_isolation(modules)
@@ -1033,6 +1048,7 @@ class ReceiptContractTest(unittest.TestCase):
             original = frontend / 'next-env.d.ts'
             original.write_text('original source')
             (frontend / '.env.local').write_text('PRIVATE_VALUE=secret')
+            (frontend / '.env.production').write_text('API_PROXY_TARGET=https://worker.invalid')
             dependencies = frontend / 'node_modules'
             dependencies.mkdir()
             (dependencies / 'owned.js').write_text('installed dependency')
@@ -1052,7 +1068,10 @@ class ReceiptContractTest(unittest.TestCase):
                     self.assertTrue(check)
                     self.assertNotIn('API_PROXY_TARGET', env)
                     builds.append((env['E2E_BUILD_TARGET'], env['NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED']))
+                    self.assertFalse((cwd / '.env.production').exists())
                     (cwd / '.next').mkdir()
+                    (cwd / '.next/routes-manifest.json').write_text(json.dumps({
+                        'rewrites': {'beforeFiles': [{'destination': '/hospital-dashboard'}]}}))
                     (cwd / '.next/BUILD_ID').write_text(env['E2E_BUILD_TARGET'])
                     return subprocess.CompletedProcess(argv, 0)
                 stream = 'tests/e2e/api_proxy_stream.spec.ts'
@@ -1086,7 +1105,7 @@ class ReceiptContractTest(unittest.TestCase):
                  patch.object(E2E_RUNNER, 'frontend_scope', return_value=modules), \
                  patch.object(E2E_RUNNER, 'copy_dependencies', side_effect=shutil.copytree), \
                  patch.object(E2E_RUNNER.sys, 'argv', ['runner']), \
-                 patch.object(E2E_RUNNER.subprocess, 'check_output', return_value=b'frontend/next-env.d.ts\0'), \
+                 patch.object(E2E_RUNNER.subprocess, 'check_output', return_value=b'frontend/next-env.d.ts\0frontend/.env.production\0'), \
                  patch.object(E2E_RUNNER.subprocess, 'run', side_effect=next_run):
                 self.assertEqual(E2E_RUNNER.main(), 0)
             self.assertEqual(original.read_text(), 'original source')

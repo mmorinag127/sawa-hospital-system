@@ -176,7 +176,7 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
         'SAWA_OWNED_PG_ROOT': str(pg), 'SAWA_OWNED_PG_PORT': port,
         'SAWA_OWNED_PG_SOURCE': str(source),
         'SAWA_LOCAL_PG_EVIDENCE_DIR': str(evidence), 'SAWA_LOCAL_RUN_ID': run_id,
-        'PYTHONPATH': os.pathsep.join([str(source / 'scripts'), str(source / 'backend'), str(source / 'backend/tests/unit')]), 'PYTHONDONTWRITEBYTECODE': '1',
+        'PYTHONPATH': os.pathsep.join([str(source / 'scripts'), str(source / 'backend')]), 'PYTHONDONTWRITEBYTECODE': '1',
         'SAWA_PG_COMMAND_OWNED_ROOT': str(root), 'GIT_NO_REPLACE_OBJECTS': '1',
         'AUTH_DISABLED': 'true', 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1',
         'HF_DATASETS_OFFLINE': '1', 'ORDERS_OUTPUT_DIR': str(root / 'output'),
@@ -256,6 +256,10 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
             for key in databases:
                 env.pop(key, None)
             env.update(suite_profile(selected_suite))
+            paths = [source / 'scripts', source / 'backend']
+            if selected_suite == AUTHORITY:
+                paths.append(source / 'backend/tests/unit')
+            env['PYTHONPATH'] = os.pathsep.join(map(str, paths))
             env.update({key: uri for key in ('DB_URI', 'DATABASE_URL', 'ALEMBIC_DB_URI')})
             env.pop('OCR_HISTORY_PROJECTION_POSTGRES_URL', None)
             if selected_suite == 'output':

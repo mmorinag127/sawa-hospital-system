@@ -50,6 +50,7 @@ def test_explicit_suite_selects_whole_modules_and_distinct_owned_root(suite, pre
 
 def test_fixed_profiles_match_unchanged_fixture_paths_and_databases():
     assert runner.DATABASES == {
+        'hospital-authority': {'TEST_BOOTSTRAP_DB_URI': 'bootstrap_test', 'C2_FORMAL_PG_URI': 'postgres'},
         'readonly': {'C2_MENU_READONLY_PG_URI': 'postgres'},
         'c1': {'C1_POSTGRES_URI': 'c1_menu_master'},
         'c1-guards': {
@@ -245,7 +246,7 @@ def test_exact_environment_commands_failure_exit_and_shutdown(transport, monkeyp
                            '-U', 'mmorinag', '-d', 'c1_menu_master', '-v', 'ON_ERROR_STOP=1', '-At']
         assert sql[14] == '-c' and 'current_database()' in sql[15]
         metadata = json.loads((root / 'evidence/run.json').read_text())
-        assert metadata['source_sha'] == SOURCE_SHA and metadata['uris'][key] == env[key]
+        assert metadata['source_sha'] == SOURCE_SHA and metadata['databases'] == {suite: {key: 'c1_menu_master'}}
         assert metadata['modules'] == ['backend/tests/integration/test_menu_master_revision.py',
                                        'backend/tests/integration/test_menu_editor_revision_contract.py']
         assert metadata['argv'] == [args]
@@ -402,7 +403,7 @@ def test_fixed_profiles_check_every_database_before_whole_modules_and_preserve_f
     metadata = json.loads((evidence / 'run.json').read_text())
     assert metadata['source_sha'] == SOURCE_SHA and metadata['source'] == str(state.source)
     assert metadata['pg_root'] == str(pg) and metadata['argv'] == [args]
-    assert metadata['modules'] == args[7:-5] and metadata['uris'] == {key: env[key] for key in databases}
+    assert metadata['modules'] == args[7:-5] and metadata['databases'] == {suite: databases}
     lifecycle = json.loads((evidence / 'lifecycle.json').read_text())
     assert {'suite': suite, 'pytest_exit': exit_code} in lifecycle
     assert {'owned_postmaster_pid': 12345} in lifecycle

@@ -111,7 +111,7 @@ class AuthorityTests(unittest.TestCase):
     def test_runner_propagates_failure_and_dirty_socket(self):
         for dirty in (False, True):
             with tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp) / "run"
+                root = Path(tmp).resolve() / "run"
 
                 def fail(*args, **kwargs):
                     if dirty:

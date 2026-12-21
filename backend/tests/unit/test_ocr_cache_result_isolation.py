@@ -174,7 +174,11 @@ def test_valid_owned_cache_write_drops_injected_archive_and_retains_operator_nin
     assert saved["hakodate_ocr_evidence_records"] == records
     assert payload == original
     after = _snapshot(get_engine())
-    assert all(after[table] == before[table] for table in before if table != "order_ocr_cache")
+    from tests.unit.test_disabled_facility_columns import assert_projection_version_change
+    assert_projection_version_change(before, after, "order_ocr_cache", case.id, inserted=False)
+    assert before.keys() == after.keys()
+    assert all(after[table] == before[table] for table in before
+               if table not in {"order_ocr_cache", "projection_input_versions"})
     visible, error = order_service.get_ocr_sheet(case.id)
     assert error is None
     for key in ("fields", "header", "rows", "row_ids"):

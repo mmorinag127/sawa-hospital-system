@@ -60,7 +60,28 @@ def test_web_candidate_write_protection_is_preserved():
     assert updated['spec']['template']['spec']['containers'][0]['env']==value['spec']['template']['spec']['containers'][0]['env']
 
 
-def test_recovery_recipe_old_business_byte_identity(tmp_path):
+def test_recovery_recipe_old_business_byte_identity(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+
+    # A changed producer or lock file must keep blocking the real release recipe.
+    protected = ["ocr_pipeline", "backend/pyproject.toml", "backend/uv.lock", "backend/Dockerfile"]
+    diff = subprocess.run(["git", "diff", "--quiet", recovery.BASE, "HEAD", "--", *protected], cwd=ROOT)
+    assert diff.returncode in (0, 1)
+    if diff.returncode:
+        with pytest.raises(subprocess.CalledProcessError) as failure:
+            recovery.prepare(tmp_path / "incompatible")
+        assert failure.value.cmd == ["git", "diff", "--quiet", recovery.BASE, "HEAD", "--", *protected]
+        assert not (tmp_path / "incompatible").exists()
+
+    # Exercise the successful recipe against the actual pinned Git objects.
+    fixture = tmp_path / "pinned"
+    subprocess.run(["git", "clone", "--shared", "--no-checkout", str(ROOT), str(fixture)], check=True)
+    subprocess.run(["git", "update-ref", "--no-deref", "HEAD", recovery.BASE], cwd=fixture, check=True)
+    for name in (*recovery.OVERLAYS, "scripts/prepare_hakodate_backend_deploy_source.sh"):
+        (fixture / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, fixture / name)
+    monkeypatch.setattr(recovery, "ROOT", fixture)
     result=recovery.prepare(tmp_path/'recovery')
     assert (result.parent/'recovery-source.json').is_file()
     generated=(result/'src/maintenance/formal_migration_schema.py').read_text()

@@ -80,6 +80,17 @@ def portal(env):
                     process.wait()
 
 
+def require_internal_rewrites(workspace):
+    manifest = json.loads((workspace / ".next/routes-manifest.json").read_text())
+    rewrites = manifest["rewrites"]
+    groups = rewrites.values() if isinstance(rewrites, dict) else [rewrites]
+    for group in groups:
+        for rule in group:
+            destination = rule["destination"]
+            if not destination.startswith("/") or destination.startswith("//") or chr(92) in destination:
+                raise ValueError("E2E build contains an external rewrite")
+
+
 def run_variant(evidence, source, modules, target, flag):
     workspace = evidence / "source/frontend"
     workspace.mkdir(parents=True, exist_ok=False)
@@ -88,6 +99,9 @@ def run_variant(evidence, source, modules, target, flag):
     ], cwd=ROOT).decode().split("\0")
     hashes = {}
     for name in filter(None, tracked):
+        # Match Next's dotenv lookup. Tracked production defaults include a live upstream.
+        if Path(name).parent == Path("frontend") and Path(name).name.split(".")[:2] == ["", "env"]:
+            continue
         original = ROOT / name
         copied = workspace / original.relative_to(ROOT / "frontend")
         if original.is_symlink() or not original.is_file():
@@ -119,6 +133,7 @@ def run_variant(evidence, source, modules, target, flag):
         # Resolve the upstream at Next startup, never bake a test server into rewrites.
         build_env = {k: v for k, v in env.items() if k != "API_PROXY_TARGET"}
         subprocess.run(["npm", "run", "build"], cwd=workspace, env=build_env, check=True)
+        require_internal_rewrites(workspace)
         build_id = (workspace / ".next/BUILD_ID").read_text().strip()
         if not build_id:
             raise ValueError("Missing Next build ID")
