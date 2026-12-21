@@ -4,14 +4,18 @@ import os
 import json
 from pathlib import Path
 
-from local_hospital_test_runner import ROOT, focused_staging, reject_hosted_runner
-from run_readonly_pg_tests import owned_root, run, require_authority_results
+from local_hospital_test_runner import ROOT, focused_staging, git, reject_hosted_runner, staging_scope_base
+from run_readonly_pg_tests import MODULES, owned_root, run, require_authority_results
 
 
 def main():
     reject_hosted_runner()
     suites = ['readonly', 'c1', 'c1-guards', 'menu-identity', 'output']
-    if not focused_staging():
+    if not focused_staging() or git(
+            'diff', '--name-only', staging_scope_base(), 'HEAD', '--',
+            'backend/src/services/monthly_menu_identity_schema.py',
+            'backend/src/maintenance/formal_migration_schema.py', 'backend/migrations',
+            *MODULES['formal']):
         suites.append('formal')
     suites.extend(['online-projection', 'hospital-authority'])
     run_id = os.environ['SAWA_LOCAL_RUN_ID']

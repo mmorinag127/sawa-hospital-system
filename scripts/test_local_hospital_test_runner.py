@@ -412,6 +412,42 @@ class ReceiptContractTest(unittest.TestCase):
                     AGENT_RUNNER.main()
                 execute.assert_not_called()
 
+    def test_staging_only_ingest_and_identity_do_not_extend_release_allowlist(self):
+        from backend_test_scope import select_modules
+        config = json.loads((RUNNER.ROOT / 'infra/ci/staging_backend_scope.json').read_text())
+        for path in ('backend/src/services/orders/ingest.py',
+                     'backend/src/services/ingest_delivery_successor_service.py',
+                     'backend/src/services/monthly_menu_identity_schema.py'):
+            self.assertNotIn(path, config['sources'])
+            modules = select_modules(RUNNER.ROOT, [path])['modules']
+            if 'identity' in path:
+                self.assertTrue(set(BACKEND_RUNNER.MODULES['formal']) <= set(modules))
+                self.assertTrue(set(BACKEND_RUNNER.MODULES['menu-identity']) <= set(modules))
+            else:
+                self.assertIn('backend/tests/integration/test_hospital_flush_order.py', modules)
+                self.assertIn('backend/tests/integration/test_delivery_admission_hardening.py', modules)
+
+    def test_no_backend_diff_preserves_smoke_and_failed_cases(self):
+        from backend_test_scope import select_modules
+        prior = 'backend/tests/integration/test_ocr_quality_service.py'
+        scope = select_modules(RUNNER.ROOT, [], [prior])
+        self.assertIn(prior, scope['modules'])
+        for name in ('test_auth_default_fails_closed_when_env_missing',
+                     'test_saved_operator_values_are_exact_and_selected_preview_stays_separate',
+                     'test_missing_or_changed_source_refuses_without_side_effects'):
+            self.assertTrue(any(m.endswith('::' + name) for m in scope['modules']))
+        self.assertEqual(len(scope['modules']), 4)
+
+    def test_focused_schema_changes_include_formal_pg(self):
+        import run_local_pg_batch as pg
+        for changed in ('', 'backend/src/services/monthly_menu_identity_schema.py'):
+            with patch.object(pg, 'focused_staging', return_value=True), patch.object(
+                    pg, 'staging_scope_base', return_value='base'), patch.object(
+                    pg, 'git', return_value=changed), patch.object(pg, 'run', return_value=1) as execute, patch.dict(
+                    os.environ, {'SAWA_LOCAL_RUN_ID': '123'}):
+                self.assertEqual(pg.main(), 1)
+                self.assertEqual('formal' in execute.call_args.kwargs['suites'], bool(changed))
+
     def test_auth_and_quality_changes_select_owned_regressions_without_unknown_fallback(self):
         from backend_test_scope import select_modules
         scope = select_modules(RUNNER.ROOT, ["backend/src/api/auth.py",

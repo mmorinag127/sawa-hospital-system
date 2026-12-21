@@ -371,7 +371,7 @@ def main():
             raise ValueError('Retained dedicated PostgreSQL failure must use its owned runner')
         from backend_test_scope import select_modules
         base = staging_scope_base()
-        changed = git('diff', '--name-only', base, 'HEAD', '--', 'backend').splitlines()
+        changed = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--', 'backend').split('\0')[:-1]
         scope = select_modules(ROOT, changed, retained)
         scope['retained_online_projection_cases'] = owned_pg
         scope['base_sha'] = base

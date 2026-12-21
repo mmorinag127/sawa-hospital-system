@@ -9,14 +9,20 @@ def select_modules(root, changed, retained=()):
     if config.get('version') != 2:
         raise ValueError('Unsupported staging backend scope')
     groups, sources = config['groups'], config['sources']
+    staging = config.get('staging_only_sources', {})
+    if sources.keys() & staging.keys():
+        raise ValueError('Ambiguous staging source')
+    sources = {**sources, **staging}
     source_targets = config.get('targets_by_source', {})
     if (not isinstance(source_targets, dict) or not source_targets.keys() <= sources.keys()
             or any(sources[path] == ['*'] or not isinstance(targets, list) or not targets
                    or any(not isinstance(target, str) for target in targets)
                    for path, targets in source_targets.items())):
         raise ValueError('Invalid reviewed source-specific targets')
-    names = set(config['always'])
-    direct_targets = set()
+    changed = tuple(changed)
+    smoke = config.get('no_backend_changes') if not changed else None
+    names = set() if smoke else set(config['always'])
+    direct_targets = set(smoke or [])
     unknown = []
     changed_tests = set()
     for path in changed:

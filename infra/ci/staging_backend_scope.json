@@ -2,6 +2,16 @@
   "version": 2,
   "scope": "staging-core-and-page-repair",
   "always": ["authentication-and-session", "ocr-original-targets-artifacts-and-operator-values"],
+  "no_backend_changes": [
+    "backend/tests/contract/test_auth_guardrails.py::test_auth_default_fails_closed_when_env_missing",
+    "backend/tests/contract/test_current_sheet_source_parity.py::test_saved_operator_values_are_exact_and_selected_preview_stays_separate",
+    "backend/tests/contract/test_current_sheet_source_parity.py::test_missing_or_changed_source_refuses_without_side_effects"
+  ],
+  "staging_only_sources": {
+    "backend/src/services/orders/ingest.py": ["upload-route-contracts", "ingest-persistence"],
+    "backend/src/services/ingest_delivery_successor_service.py": ["upload-route-contracts", "ingest-persistence"],
+    "backend/src/services/monthly_menu_identity_schema.py": ["monthly-menu-schema"]
+  },
   "targets_by_source": {
     "backend/src/services/menu_upload_archive_service.py": ["backend/tests/unit/test_modernization_real_monthly_import_download.py", "backend/tests/unit/test_monthly_menu_saved_import.py"],
     "backend/scripts/portal_prod_db_bootstrap.py": ["backend/tests/unit/test_portal_prod_db_bootstrap_script.py", "backend/tests/contract/test_prod_portal_db_bootstrap_gate.py"],
@@ -169,6 +179,19 @@
     "backend/src/services/template_field_schema_service.py": ["ocr-original-targets-artifacts-and-operator-values"]
   },
   "groups": {
+    "ingest-persistence": [
+      "backend/tests/integration/test_hospital_flush_order.py",
+      "backend/tests/contract/test_ingest.py",
+      "backend/tests/unit/test_ingest_delivery_contract.py",
+      "backend/tests/integration/test_delivery_admission_hardening.py",
+      "backend/tests/unit/test_ingest_facility_selection_capture.py",
+      "backend/tests/unit/test_ingest_explicit_period_dates.py",
+      "backend/tests/unit/test_ingest_recognizer_input_contract.py"
+    ],
+    "monthly-menu-schema": [
+      "backend/tests/integration/test_monthly_menu_identity_migration.py",
+      "backend/tests/integration/test_formal_alembic_fresh_chain.py"
+    ],
     "staging-replay-ocr": [
       "backend/tests/unit/test_staging_database_sessions.py",
       "backend/tests/unit/test_staging_dataset_boundary.py",
