@@ -453,7 +453,13 @@ def test_pdfminer_actual_owned_aes_pdf_passwords(tmp_path):
     "agent_runtime/native/school-lunch/worker/Dockerfile",
 ])
 def test_python_image_bootstraps_do_not_inherit_old_setuptools(relative):
-    assert "--upgrade --no-deps setuptools==84.2.1" in (ROOT / relative).read_text()
+    source = (ROOT / relative).read_text()
+    if relative == "agent_runtime/Dockerfile":
+        assert "COPY agent_runtime/create-environment.sh /tmp/create-environment.sh" in source
+        for environment in ("hospital", "gateway", "shift", "school-lunch"):
+            assert f"RUN sh /tmp/create-environment.sh {environment}" in source
+        source = (ROOT / "agent_runtime/create-environment.sh").read_text()
+    assert "--upgrade --no-deps setuptools==84.2.1" in source
 
 
 def test_producer_http_and_protobuf_source_security_floor():

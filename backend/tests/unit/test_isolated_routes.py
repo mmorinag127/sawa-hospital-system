@@ -4,7 +4,7 @@ import re
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from src.api import auth, retired_order_routes, retired_ocr_routes
+from src.api import retired_order_routes, retired_ocr_routes
 
 
 def test_retired_routes_keep_role_and_gone_response(monkeypatch):
@@ -17,8 +17,14 @@ def test_retired_routes_keep_role_and_gone_response(monkeypatch):
         app.include_router(router, prefix=prefix)
         assert len(router.routes) == expected
         client = TestClient(app)
-        dependency = auth.get_current_admin if role == "admin" else auth.get_current_operator
         for route in router.routes:
+            # Other auth tests reload the module. Override the dependency actually
+            # bound by FastAPI at route registration, and verify the required role.
+            guard, = route.dependant.dependencies
+            user, = guard.dependencies
+            dependency = user.call
+            assert dependency.__module__ == "src.api.auth"
+            assert dependency.__name__ == f"get_current_{role}"
             url = prefix + re.sub(r"{[^}]+}", "sample", route.path)
             body = {}
             if url.endswith("/templates/auto"):

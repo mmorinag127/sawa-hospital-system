@@ -46,12 +46,15 @@ fi
 
 test('agent base resolution uses registry bytes under existing deploy permissions', () => {
   const job = yaml.load(read('.github/workflows/deploy-stg.yml')).jobs['build-agent'];
-  const step = job.steps.find(step => step.id === 'image');
-  assert.equal(step.env, undefined);
+  const step = job.steps.find(step => step.id === 'inputs');
+  const image = job.steps.find(step => step.id === 'image');
+  assert.equal(image.env, undefined);
+  assert.ok(image.run.includes('base_image="${{ steps.inputs.outputs.base_image }}"'));
+  assert.ok(step.run.includes('echo "base_image=$base_image" >> "$GITHUB_OUTPUT"'));
   assert.ok(step.run.includes('backend/scripts/backend_base_fingerprint.py backend'));
   assert.ok(step.run.includes('scripts/resolve_backend_base_image.py --fingerprint "$fingerprint"'));
   assert.doesNotMatch(step.run, /BUILT_BACKEND_IMAGE|BACKEND_CHANGED|run services describe worker-stg/);
-  const script = step.run.split('docker buildx build')[0] + '\nprintf "%s" "$base_image"\n';
+  const script = step.run.slice(step.run.indexOf('fingerprint="$('), step.run.indexOf('export VERIFIED_BASE')) + '\nprintf "%s" "$base_image"\n';
   const prefix = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/';
   const digest = prefix + 'backend@sha256:' + 'a'.repeat(64);
   for (const [resolved, resolverStatus, success] of [
@@ -171,7 +174,7 @@ test("deploy verification uses ephemeral Google OIDC and keeps positive safety g
     step.run === "uv run --project backend --extra dev --frozen python scripts/run_stg_schema_adoption.py"));
   assert.ok(jobs["menu-master-migration"].steps.some(step =>
     step.run === "uv run --project backend --extra dev --frozen python scripts/run_stg_runtime_schema_preflight.py"));
-  assert.deepEqual(jobs["build-backend"].needs, ["source-gate", "automation-bootstrap"]);
+  assert.deepEqual(jobs["build-backend"].needs, ["source-gate"]);
   assert.equal(jobs["build-backend"].if, backendChanged);
   assert.deepEqual(jobs["deploy-backend"].needs, ["deploy-portal-auth", "source-gate", "build-backend", "menu-master-migration"]);
   assert.equal(jobs["deploy-backend"].if, backendChanged);

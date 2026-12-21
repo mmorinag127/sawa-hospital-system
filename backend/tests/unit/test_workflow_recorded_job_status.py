@@ -57,6 +57,9 @@ def test_workflow_serializer_preserves_approved_receipt_and_recorded_job_project
     )
     original_result = next(node for node in original.body if isinstance(node, ast.Return)).value
     result = next(node for node in current.body if isinstance(node, ast.Return)).value
+    assert isinstance(result, ast.Call) and ast.unparse(result.func) == "present"
+    result, = result.args
+    assert isinstance(result, ast.Dict)
     old_keys = {key.value for key in original_result.keys if isinstance(key, ast.Constant)}
     current_keys = [key.value for key in result.keys if isinstance(key, ast.Constant)]
     assert old_keys <= set(current_keys)

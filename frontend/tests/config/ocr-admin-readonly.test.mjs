@@ -71,8 +71,12 @@ test('empty result monitor is compared with actual empty orders and canonical fa
 
 test('retired facilities/templates are excluded on explicit API410 proof; active routes and GET gates remain', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-  const api = read('../../../backend/src/api/ocr_registry.py');
-  for (const name of ['list_templates', 'list_facilities', 'list_unclassified', 'get_unclassified']) assert.match(api, new RegExp(`def ${name}[^\\n]*\\n    _legacy_ocr_registry_disabled\\(\\)`));
+  const api = read('../../../backend/src/api/retired_ocr_routes.py');
+  assert.match(read('../../../backend/src/main.py'), /include_router\(retired_ocr_routes\.router/);
+  const facilities = '@router.get("/ocr/facilities", dependencies=[Depends(require_role("admin"))], name="list_facilities")';
+  assert.ok(api.includes(facilities));
+  assert.match(api.split(facilities)[1], /^\n@router\.get\("\/ocr\/templates"[^\n]*\ndef list_templates[^\n]*\n    _legacy_ocr_registry_disabled\(\)/);
+  for (const name of ['list_templates', 'list_unclassified', 'get_unclassified']) assert.match(api, new RegExp(`def ${name}[^\\n]*\\n    _legacy_ocr_registry_disabled\\(\\)`));
   assert.match(api, /status_code=410, detail="legacy_ocr_registry_disabled"/);
   for (const route of ['queue', 'results', 'training-data']) {
     assert.ok(read('../../src/pages/admin/index.tsx').includes(`"/hospital/ocr-${route}"`));

@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.append(str(ROOT))
 
 import src.api.orders as orders_api  # noqa: E402
+from src.api import retired_order_routes  # noqa: E402
 from src.db import session_scope  # noqa: E402
 from src.models.facility_template_version import FacilityTemplateVersion  # noqa: E402
 from src.models.order import Order  # noqa: E402
@@ -23,6 +24,7 @@ from tests.contract.test_orders_ocr_sheet_history_api import history_case  # noq
 
 app = FastAPI()
 app.include_router(orders_api.router, prefix="/orders")
+app.include_router(retired_order_routes.router, prefix="/orders")
 
 pytestmark = pytest.mark.usefixtures("isolated_formal_schema")
 

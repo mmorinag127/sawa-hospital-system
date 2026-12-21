@@ -51,9 +51,9 @@ function fixture() {
   t.on('get', `/orders/${order}/document`, () => ({ data: new Blob(['synthetic-not-a-real-pdf']) }));
   for (const kind of ['quad', 'header', 'row']) {
     t.on('get', endpoint(kind), () => ({ data: copy(reviews[kind]) }));
-    t.on('put', endpoint(kind), () => ({ data: { workflow: { order_id: order, revision: ++state.revision, state: 'output_review' } } }));
+    t.on('put', endpoint(kind), () => ({ data: { workflow: { order_id: order, revision: ++state.revision, state: 'output_review', navigation: {step:4, scope:'output'} } } }));
   }
-  t.on('post', rerun, () => ({ data: { workflow: { order_id: order, revision: ++state.revision, state: 'output_review' } } }));
+  t.on('post', rerun, () => ({ data: { workflow: { order_id: order, revision: ++state.revision, state: 'output_review', navigation: {step:4, scope:'output'} } } }));
   return { t, state, receipt, reviews };
 }
 async function setup() {

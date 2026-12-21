@@ -29,12 +29,12 @@ test('failed template read is never classified as unregistered', () => {
 });
 test('upside-down option is in Step1 and is sent without loading quad review', async () => {
   const sent = [];
-  const run = value('runOcr', {
+  const run = value('runOcr', {ocrRunMode:'hakodate', runtime: {
     runAction: (_label, action) => action({adopt: fn => fn()}),
     contextFacilityResolution: {status:'ready'}, effectiveSelectedDocumentId:'PDF-A',
-    ocrRunMode:'hakodate', effectiveFaxRotation:180, orderId:'ORDER-A',
+    effectiveFaxRotation:180, orderId:'ORDER-A',
     executeWorkflowMutation: (_editor, request) => request({headers:{'If-Match':'"7"'}}),
-    apiClient: {post: async (...args) => {sent.push(args); return {data:{}};}},
+    }, apiClient: {post: async (...args) => {sent.push(args); return {data:{}};}},
   });
   await run();
   assert.equal(sent.length, 1);

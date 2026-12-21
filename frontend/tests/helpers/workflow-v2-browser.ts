@@ -55,7 +55,13 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       ...(field.startsWith("qty.") ? { diet_type: field.slice(4) } : {}),
     })) },
   };
+  function navigationFor(state: string) {
+    const scope = state === "ocr_completed" ? "ocr"
+      : state === "ocr_selected" ? "sheet" : ["sheet_saved", "bagging_ready", "bagging_confirmed", "output_review", "confirmed"].includes(state) ? "output" : "summary";
+    return {step: ["summary","ocr","sheet","output"].indexOf(scope)+1, scope};
+  }
   const workflowPayload = {
+    get navigation() { return navigationFor(this.state); },
     order_id: orderId,
     revision: options.workflowRevision ?? 7,
     source: options.workflowSource ?? "workflow_v2",
@@ -183,10 +189,8 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       await options.beforeInspectionRead?.();
       const requestedScope = url.searchParams.get("scope") || "inspection";
       const state = currentWorkflow().state;
-      const initialScope = state === "ocr_completed" ? "ocr"
-        : state === "ocr_selected" ? "sheet" : ["sheet_saved", "bagging_ready", "bagging_confirmed", "output_review", "confirmed"].includes(state) ? "output" : "summary";
-      const scope = requestedScope === "initial" ? initialScope : requestedScope;
-      const navigation = {step: ["summary","ocr","sheet","output"].indexOf(initialScope)+1, scope: initialScope};
+      const navigation = navigationFor(state);
+      const scope = requestedScope === "initial" ? navigation.scope : requestedScope;
       await route.fulfill({
         status: 200,
         json: {
