@@ -407,7 +407,6 @@ function refreshHarness(){
     faxHistoryRequestRef:{current:0},faxHistoryAbortRef:{current:null},setFaxHistoryLoading:()=>{},
     ocrHistoryRequestRef:{current:0},ocrHistoryAbortRef:{current:null},setOcrHistoryLoading:()=>{},setOcrHistoryBeforeId:()=>{},
     transitionReadRef:{current:null},initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
-    stepIndexForState:actual('stepIndexForState',{}),
     displayReadyRef:{current:''},setDisplayEpoch:()=>{},
     ocrDetailRequestRef:{current:0},ocrDetailAbortRef:{current:null},rawInspectionRequestRef:{current:0},
     rawInspectionAbortRef:{current:null},rawInspectionOpenRef:{current:false},ocrCompletionRefreshRef:{current:null},setRawInspection:()=>{},
@@ -419,7 +418,8 @@ function refreshHarness(){
   h.response=url=>{
     const workflow={order_id:'order-A',revision:8,state:'ocr_running',ocr_job:{ocr_job_id:'recorded-job',workflow_attempt_id:'recorded-attempt',status:'queued',attempt_count:0}};
     const requested = new URL(url,'https://fixture.invalid').searchParams.get('scope');
-    const step = h.context.stepIndexForState(workflow.state);
+    workflow.navigation={step:1,scope:'summary'};
+    const step = workflow.navigation.step;
     const scope = requested === 'initial' ? ({2:'ocr',3:'sheet',4:'output'}[step] || 'summary') : requested;
     return {data:url.endsWith('/ocr-progress')?{...workflow,workflow_revision:8}:
       url.includes('/display?')?{display_scope:scope,loaded_sections:scope==='summary'?[]:[scope],order_header:{id:'order-A'},workflow,saved_sheet:null,
@@ -563,7 +563,7 @@ test('initial display uses server navigation and rejects a contradictory scope b
   const h=refreshHarness();
   const response=h.response('/display?scope=initial');
   response.data.workflow.navigation={step:1,scope:'summary'};
-  h.context.stepIndexForState=()=>{throw Error('unexpected legacy state mapping');};
+
   h.context.apiClient.get=async()=>response;
   await h.context.refreshAll(undefined,null,undefined,'initial');
   assert.equal(h.state.workflow.revision,8);
@@ -571,6 +571,9 @@ test('initial display uses server navigation and rejects a contradictory scope b
   changed.data.workflow.revision=9;
   changed.data.workflow.navigation.scope='sheet';
   h.context.apiClient.get=async()=>changed;
+  await assert.rejects(h.context.refreshAll(undefined,null,undefined,'initial'),/表示手順が一致しません/);
+  assert.equal(h.state.workflow.revision,8);
+  delete changed.data.workflow.navigation;
   await assert.rejects(h.context.refreshAll(undefined,null,undefined,'initial'),/表示手順が一致しません/);
   assert.equal(h.state.workflow.revision,8);
 });

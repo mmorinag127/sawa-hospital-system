@@ -183,8 +183,10 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       await options.beforeInspectionRead?.();
       const requestedScope = url.searchParams.get("scope") || "inspection";
       const state = currentWorkflow().state;
-      const scope = requestedScope !== "initial" ? requestedScope : state === "ocr_completed" ? "ocr"
+      const initialScope = state === "ocr_completed" ? "ocr"
         : state === "ocr_selected" ? "sheet" : ["sheet_saved", "bagging_ready", "bagging_confirmed", "output_review", "confirmed"].includes(state) ? "output" : "summary";
+      const scope = requestedScope === "initial" ? initialScope : requestedScope;
+      const navigation = {step: ["summary","ocr","sheet","output"].indexOf(initialScope)+1, scope: initialScope};
       await route.fulfill({
         status: 200,
         json: {
@@ -197,7 +199,7 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
             current_version: { document_id: documentId, is_current: true },
             versions: [{ document_id: documentId, is_current: true }],
           },
-          workflow: currentWorkflow(),
+          workflow: {...currentWorkflow(), navigation},
           ocr_candidates: scope === "summary" || scope === "output" ? undefined : {
             order_id: orderId, workflow_state: currentWorkflow().state,
             blockers: [], selected_ocr_result_id: currentWorkflow().selected_ocr_result_id,

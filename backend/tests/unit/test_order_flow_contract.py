@@ -64,3 +64,16 @@ def test_snapshot_is_the_source_after_confirmation_and_mismatch_stops():
 def test_no_substitute_for_missing_processing_rules(bad):
     with pytest.raises(ValueError, match="missing"):
         ProcessingRules.captured(bad, error="missing")
+
+
+def test_daily_profiles_keep_independent_template_names_and_csv_staff_rule():
+    from src.services.output.state import (
+        DAILY_DELIVERY_SHEET_BY_FACILITY_ID as delivery,
+        DAILY_LABEL_SHEET_BY_FACILITY_ID as labels,
+        STAFF_SEPARATED_CSV,
+    )
+    assert delivery["FAC00014"] == "さくら"
+    assert labels["FAC00014"] == "湘南さくら病院"
+    assert STAFF_SEPARATED_CSV == {"FAC00014"}
+    assert delivery["FAC00008"] == "佐古"
+    assert labels["FAC00008"] == "佐古グループホーム"

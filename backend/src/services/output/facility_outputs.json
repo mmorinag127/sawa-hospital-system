@@ -1,0 +1,85 @@
+{
+  "FAC00001": {
+    "delivery_sheet": "大和なでしこ",
+    "label_sheet": "大和なでしこ",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00002": {
+    "delivery_sheet": "なごみ",
+    "label_sheet": "なごみ",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00003": {
+    "delivery_sheet": "春日苑",
+    "label_sheet": "春日苑",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00004": {
+    "delivery_sheet": "ふれあいの丘",
+    "label_sheet": "ふれあいの丘",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00005": {
+    "delivery_sheet": "池袋病院",
+    "label_sheet": "池袋病院",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00006": {
+    "delivery_sheet": "アイテラス",
+    "label_sheet": "藍TERRACE",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00007": {
+    "delivery_sheet": "百々家",
+    "label_sheet": "百々家",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00008": {
+    "delivery_sheet": "佐古",
+    "label_sheet": "佐古グループホーム",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00009": {
+    "delivery_sheet": "そよかぜ",
+    "label_sheet": "そよかぜ",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00010": {
+    "delivery_sheet": "山城",
+    "label_sheet": "山城グループホーム",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00011": {
+    "delivery_sheet": "四万十ピア",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00012": {
+    "delivery_sheet": "グランフォレスト",
+    "label_sheet": "グランフォレスト",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00013": {
+    "delivery_sheet": "いこいの森",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00014": {
+    "delivery_sheet": "さくら",
+    "label_sheet": "湘南さくら病院",
+    "separate_regular_staff_csv": true
+  },
+  "FAC00015": {
+    "delivery_sheet": "四万十ピア",
+    "label_sheet": "四万十ピア",
+    "separate_regular_staff_csv": false
+  },
+  "FAC00016": {
+    "delivery_sheet": "いこいの森",
+    "label_sheet": "いこいの森",
+    "separate_regular_staff_csv": false
+  },
+  "FAC636208": {
+    "delivery_sheet": "長生苑",
+    "label_sheet": "ケアホーム長生苑",
+    "separate_regular_staff_csv": false
+  }
+}

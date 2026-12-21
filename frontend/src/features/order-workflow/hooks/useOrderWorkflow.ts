@@ -4,7 +4,7 @@ import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiv
 import { nativeOcrOwner, type NativeOcrOwner } from "../../../features/orders/nativeOcrOwner";
 import { apiClient, hasActiveSessionAuthHeader } from "../../../services/apiClient";
 import { emptyContext, defaultSheet, DEFAULT_HEADER_AXIS_REQUEST_TIMEOUT_MS, WORKFLOW_READ_PENDING_MESSAGE, CANONICAL_SOURCE_READ_TIMEOUT_MS, MAX_HEADER_AXIS_REQUEST_TIMEOUT_MS, MIN_HEADER_AXIS_REQUEST_TIMEOUT_MS, baseStepLabels, HAKODATE_REVIEW_CANVAS, AI_REVIEW_REQUEST_TIMEOUT_MS, recognitionReviewReason } from "../constants";
-import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, stepIndexForState, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
+import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
 import { isLockedSheetField, classificationVisible, normalizeSheetPayload } from "../helpers/sheet";
 import { editableQuantities, isNumericQuantity, isQuantityField, pendingQuantities, quantityReview } from "../../../features/orders/sheetQuantities";
 import {
@@ -190,9 +190,9 @@ const { orderId } = runtime;
     if (!workflowRes.data) throw new Error("workflow 読取応答が不正です。");
     const initial = displayScope === "initial";
     const navigation = workflowRes.data.navigation;
-    const initialStep = navigation ? navigation.step : stepIndexForState(workflowRes.data.state);
-    const scopeForStep = (["summary", "ocr", "sheet", "output"] as const)[initialStep - 1];
-    if (!scopeForStep || (navigation && navigation.scope !== scopeForStep)) {
+    const initialStep = navigation?.step;
+    const scopeForStep = initialStep && (["summary", "ocr", "sheet", "output"] as const)[initialStep - 1];
+    if (!scopeForStep || navigation?.scope !== scopeForStep) {
       throw new Error("注文の表示手順が一致しません。注文画面を再読込してください。");
     }
     const expectedScope = initial ? scopeForStep : displayScope;
@@ -915,8 +915,8 @@ export function useOrderWorkflowEffect33(runtime: WorkflowRuntime) {
 export function useOrderWorkflowEffect34(runtime: WorkflowRuntime) {
   const { workflow, setVisibleStep, setVisibleStepReady, geometryReviewStep, geometryReviewPending } = runtime;
   useEffect(() => {
-    if (workflow?.state) {
-      setVisibleStep(geometryReviewPending ? geometryReviewStep : (workflow.navigation?.step ?? stepIndexForState(workflow.state)));
+    if (workflow?.state && workflow.navigation) {
+      setVisibleStep(geometryReviewPending ? geometryReviewStep : workflow.navigation.step);
       setVisibleStepReady(true);
     }
   }, [workflow?.state, workflow?.navigation?.step, geometryReviewPending, geometryReviewStep]);

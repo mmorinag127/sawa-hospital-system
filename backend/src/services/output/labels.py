@@ -11,6 +11,7 @@ from .state import (
     BytesIO,
     DAILY_LABEL_MENU_ROWS,
     DAILY_LABEL_SHEET_BY_FACILITY_ID,
+    STAFF_SEPARATED_CSV,
     DAILY_LABEL_SHEET_MAX_ROWS,
     DAILY_LABEL_SHEET_ORDER,
     DEFAULT_LABEL_FIELDS,
@@ -767,7 +768,7 @@ def _create_daily_label_csv_bytes(
         group["bags"],
         group["label_profile"],
         group["facility_config"].get("facility_name"),
-        separate_regular_staff=group.get("facility_code") == "FAC00014",
+        separate_regular_staff=group.get("facility_code") in STAFF_SEPARATED_CSV,
     )
     if not labels:
         raise ValueError("label rows not found for target date")

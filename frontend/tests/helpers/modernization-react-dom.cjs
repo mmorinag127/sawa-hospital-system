@@ -34,12 +34,14 @@ function transport() {
       const fixture = async (call, requestedScope) => {
         const response = await handler(call);
         const state = response.data.workflow?.state;
-        const scope = requestedScope !== 'initial' ? requestedScope : state === 'ocr_completed' ? 'ocr'
+        const initialScope = state === 'ocr_completed' ? 'ocr'
           : state === 'ocr_selected' ? 'sheet' : ['sheet_saved', 'bagging_ready', 'bagging_confirmed', 'output_review', 'confirmed'].includes(state) ? 'output' : 'summary';
+      const scope = requestedScope === "initial" ? initialScope : requestedScope;
+      const navigation = {step: ["summary","ocr","sheet","output"].indexOf(initialScope)+1, scope: initialScope};
         const headerFixture = handlers.get(`get ${orderUrl}`);
         assert.equal(typeof headerFixture, 'function', `header fixture ${orderUrl}`);
         const header = await headerFixture({method: 'get', url: orderUrl, config: call.config});
-        const data = {...response.data, order_header: header.data, display_scope: scope,
+        const data = {...response.data, workflow: {...response.data.workflow, navigation}, order_header: header.data, display_scope: scope,
           ocr_result_count: response.data.ocr_candidates?.results?.length ?? 0,
           loaded_sections: scope === 'summary' ? [] : scope === 'sheet' ? ['ocr', 'sheet'] : [scope]};
         if (scope === 'summary' || scope === 'output') delete data.ocr_candidates;

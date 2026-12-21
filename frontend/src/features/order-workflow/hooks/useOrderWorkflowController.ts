@@ -8,7 +8,7 @@ import {
   normalizeConcreteWeekValue,
   normalizeWeekValue,
 } from "../../../features/orders/orderDetailUtils";
-import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, stepIndexForState, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
+import { formatJson, weekValueFromRange, weekRangeFromValue, describeWorkflowBlocker, stateLabel, formatFacilityLabel, contextSuggestionWeekValue, normalizeExpandedCellCopyMode, formatApiError } from "../helpers/formatting";
 import { nativeOcrOwner, type NativeOcrOwner } from "../../../features/orders/nativeOcrOwner";
 import { emptyContext, defaultSheet, DEFAULT_HEADER_AXIS_REQUEST_TIMEOUT_MS, WORKFLOW_READ_PENDING_MESSAGE, CANONICAL_SOURCE_READ_TIMEOUT_MS, MAX_HEADER_AXIS_REQUEST_TIMEOUT_MS, MIN_HEADER_AXIS_REQUEST_TIMEOUT_MS, baseStepLabels, HAKODATE_REVIEW_CANVAS, AI_REVIEW_REQUEST_TIMEOUT_MS, recognitionReviewReason } from "../constants";
 import { isQuantityRole, defaultHeaderForFacilityTemplateColumn, normalizeFacilityTemplateColumns, normalizeDietTypeToken, normalizeFacilityAreaToken, defaultNameForFacilityTemplateColumn, swapFacilityTemplateColumns, reindexFacilityTemplateColumns, createEmptyFacilityTemplateColumn, removeFacilityTemplateColumn, buildFacilityTemplateColumnsPayload } from "../helpers/facilityTemplate";

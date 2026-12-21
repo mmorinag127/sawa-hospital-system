@@ -44,7 +44,7 @@ for (const mode of ["unresolved", "resolved", "post-error"]) {
           display_scope: requestUrl.searchParams.get("scope") === "initial" ? "output" : requestUrl.searchParams.get("scope"), loaded_sections: ["output"],
           order_header: { id: orderId, versions: [], menu_amount_resolution: resolution(!latestResolved) },
           workflow: { order_id: orderId, revision: baggingDone ? 8 : 7, source: "workflow_v2",
-            state: "output_review", headline: "Owned recovery loaded", blockers: [],
+            state: "output_review", navigation: {step: 4, scope: "output"}, headline: "Owned recovery loaded", blockers: [],
             saved_sheet_id: "owned-draft", output_bundle_id: "owned-bundle",
             menu_amount_resolution: mode === "post-error" ? (resolvedAfterFix ? resolution(true) : undefined) : resolution(latestResolved) },
           ocr_candidates: { order_id: orderId, results: [], workflow_state: "output_review", blockers: [],
