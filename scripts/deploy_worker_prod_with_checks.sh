@@ -160,23 +160,41 @@ if [[ -n "${WORKER_EXTRA_ENV_VARS}" ]]; then
   WORKER_ENV_ARGS+=("--update-env-vars=${WORKER_EXTRA_ENV_VARS}")
 fi
 WORKER_ENV_ARGS+=("${CANONICAL_FACILITY_ENV_ARG}")
-set +e
-DEPLOY_OUTPUT="$(
-  gcloud run deploy "${SERVICE}" \
-  --project="${PROJECT_ID}" \
-  --region="${REGION}" \
-  --image="${IMAGE}" \
-  "${WORKER_ENV_ARGS[@]}" \
-  --memory="${WORKER_MEMORY}" \
-  --cpu="${WORKER_CPU}" \
-  --timeout="${WORKER_TIMEOUT}" \
-  --concurrency="${WORKER_CONCURRENCY}" \
-  --quiet 2>&1
-)"
-DEPLOY_EXIT=$?
-set -e
+REUSED_WORKER=""
+if [[ "$SERVICE" == worker-stg && "$PROJECT_ID" == sawahospitalsystem && "$REGION" == asia-northeast2 && "${GITHUB_REF:-}" == refs/heads/develop ]] &&
+   REUSED_WORKER="$(printf '%s\0' "${WORKER_ENV_ARGS[@]}" | uv run --project "$WORKSPACE_DIR/backend" --extra dev --frozen python \
+     "$SCRIPT_DIR/stg_worker_retry.py" "$IMAGE" "$WORKER_CPU" "$WORKER_MEMORY" "$WORKER_TIMEOUT" "$WORKER_CONCURRENCY")" &&
+   [[ -n "$REUSED_WORKER" && "$REUSED_WORKER" == "$CURRENT_REVISION" ]]; then
+  DEPLOY_EXIT=0
+  DEPLOY_OUTPUT="Verified unchanged worker-stg revision $REUSED_WORKER"
+else
+  if [[ "$SERVICE" == worker-stg && "${STG_RETAIN_WORKER:-}" == true ]]; then
+    echo "Retained worker no longer matches the verified runtime" >&2
+    exit 1
+  fi
+  REUSED_WORKER=""
+  set +e
+  DEPLOY_OUTPUT="$(
+    gcloud run deploy "${SERVICE}" \
+    --project="${PROJECT_ID}" \
+    --region="${REGION}" \
+    --image="${IMAGE}" \
+    "${WORKER_ENV_ARGS[@]}" \
+    --memory="${WORKER_MEMORY}" \
+    --cpu="${WORKER_CPU}" \
+    --timeout="${WORKER_TIMEOUT}" \
+    --concurrency="${WORKER_CONCURRENCY}" \
+    --quiet 2>&1
+  )"
+  DEPLOY_EXIT=$?
+  set -e
+fi
 printf '%s\n' "${DEPLOY_OUTPUT}"
 DEPLOYED_REVISION="$(gcloud run services describe "${SERVICE}" --project="${PROJECT_ID}" --region="${REGION}" --format='value(status.latestCreatedRevisionName)')"
+if [[ -n "$REUSED_WORKER" && "$DEPLOYED_REVISION" != "$REUSED_WORKER" ]]; then
+  echo "worker changed during retry" >&2
+  exit 1
+fi
 if [[ -z "${DEPLOYED_REVISION}" ]]; then
   echo "deploy failed: latestCreatedRevisionName is empty"
   exit 1
@@ -227,6 +245,10 @@ TRAFFIC_REVISION="$(
     | python3 -c 'import json, sys; data=json.load(sys.stdin); traffic=data.get("status",{}).get("traffic") or []; matches=[item.get("revisionName") for item in traffic if item.get("percent")==100 and item.get("revisionName")]; print(matches[0] if matches else "")'
 )"
 VERIFY_REVISION="${TRAFFIC_REVISION:-${LATEST_REVISION}}"
+if [[ -n "$REUSED_WORKER" && "$TRAFFIC_REVISION" != "$REUSED_WORKER" ]]; then
+  echo "worker traffic changed during retry" >&2
+  exit 1
+fi
 LATEST_IMAGE="$(gcloud run revisions describe "${VERIFY_REVISION}" --project="${PROJECT_ID}" --region="${REGION}" --format='value(spec.containers[0].image)')"
 EXPECTED_REPO="${IMAGE%:*}"
 if [[ "${LATEST_IMAGE}" != "${IMAGE}" && "${LATEST_IMAGE}" != "${EXPECTED_REPO}@sha256:"* ]]; then

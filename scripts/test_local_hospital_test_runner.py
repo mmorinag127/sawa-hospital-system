@@ -1071,6 +1071,28 @@ class ReceiptContractTest(unittest.TestCase):
                 self.assertIsNone(RUNNER.frontend_scope('config'))
                 self.assertFalse(RUNNER.focused_staging())
 
+    def test_monthly_menu_scope_and_isolated_contracts(self):
+        for page in ('index', '[monthId]'):
+            path = f'frontend/src/pages/menus/{page}.tsx'
+            specs = RUNNER.page_tests([path])
+            for name in ('monthly_menu', 'monthly_menu_editor', 'monthly_menu_saved_import',
+                         'menu_amount_recovery', 'menu_masters', 'admin_users'):
+                self.assertIn(f'tests/e2e/{name}.spec.ts', specs)
+            self.assertIsNone(RUNNER.page_tests([path, 'frontend/src/pages/_app.tsx']))
+        manifest = json.loads(RUNNER.MANIFEST.read_text())
+        for path in DEPLOY_SURFACES.ISOLATED_CONTRACTS:
+            self.assertIn(path, manifest['python_contract_modules'])
+            self.assertEqual(DEPLOY_SURFACES.units([path]), set())
+            plan = RUNNER.staging_path_plan([path], 'a'*40)
+            self.assertIn('modernization-pg-output', plan['omitted'])
+            self.assertIn('frontend-e2e', plan['omitted'])
+            self.assertEqual(plan['contract_modules'], [path])
+            kept = [item for item in manifest['commands'] if item['command'].endswith(' --contracts')
+                    and item['name'] not in plan['omitted']]
+            self.assertEqual(len(kept), 1)
+            for other in ('unknown', 'backend/migrations/0040.py', 'frontend/src/pages/login.tsx'):
+                self.assertIsNone(RUNNER.staging_path_plan([path, other], 'a'*40))
+
     def test_page_selection_requires_signed_scope_and_retains_common_browser_protection(self):
         with tempfile.TemporaryDirectory() as tmp:
             baseline = Path(tmp)/"receipt.json"
@@ -1570,6 +1592,53 @@ class ReceiptContractTest(unittest.TestCase):
                 "source_sha_end": "a" * 40,
                 "clean_before": True, "clean_after": True, "definition_sha256": "b" * 64, "commands": commands}
 
+    def test_signed_contract_diff_executes_selected_module_and_rejects_substitution(self):
+        module = 'scripts/test_resolve_backend_base_image.py'
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {
+                'SAWA_LOCAL_TEST_SIGNING_KEY': str(self.key), 'SAWA_LOCAL_TEST_PUBLIC_KEY': self.public_key}):
+            root = Path(d)
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=Fixture', '-c',
+                    'user.email=fixture@example.invalid', *args], cwd=root, text=True).strip()
+            git('init', '-q')
+            (root/'infra/ci').mkdir(parents=True)
+            for plugin in (RUNNER.ROOT/'infra/ci').glob('*.py'):
+                shutil.copyfile(plugin, root/'infra/ci'/plugin.name)
+            for name in json.loads(RUNNER.MANIFEST.read_text())['python_contract_modules']:
+                if name != module:
+                    (root/name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(RUNNER.ROOT/name, root/name)
+            shutil.copyfile(RUNNER.ROOT/'scripts/local_receipt_signing.py', root/'scripts/local_receipt_signing.py')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            (root/'scripts').mkdir(exist_ok=True)
+            (root/module).write_text("def test_changed_contract():\n    from pathlib import Path\n    Path('.git/executed').write_text('changed contract')\n")
+            git('add', module)
+            git('commit', '-qm', 'contract')
+            head = git('rev-parse', 'HEAD')
+            receipt = self.receipt()
+            receipt.update(receipt_version=2, source_sha_start=base, source_sha_end=base,
+                definition_sha256=RUNNER.digest(RUNNER.MANIFEST), backend_selection={
+                    'source_sha':base, 'mode':'full','executed':20,'reused':0,'report_sha256':'e'*64})
+            proof = root/'.git/fixture.json'
+            proof.write_text(json.dumps(sign(receipt)))
+            modules = json.loads(RUNNER.MANIFEST.read_text())['python_contract_modules']
+            with patch('local_hospital_test_runner.ROOT', root), patch.dict(os.environ, {
+                    'SAWA_LOCAL_TEST_BASELINE_RECEIPT':str(proof), 'SAWA_CONTRACT_MODULES':json.dumps([module])}):
+                selected = BACKEND_RUNNER.signed_contract_modules(modules, head)
+                self.assertEqual(selected, [module])
+                os.environ['SAWA_CONTRACT_MODULES'] = json.dumps(['scripts/test_tls_trust.py'])
+                with self.assertRaisesRegex(ValueError, 'differ from signed'):
+                    BACKEND_RUNNER.signed_contract_modules(modules, head)
+            with patch('local_hospital_test_runner.ROOT', root), patch.object(BACKEND_RUNNER, 'ROOT', root), \
+                 patch.object(BACKEND_RUNNER, 'DEDICATED_MODULES', {}), patch.object(sys, 'argv', ['runner', '--contracts']), \
+                 patch.dict(os.environ, {'SAWA_LOCAL_TEST_BASELINE_RECEIPT':str(proof),
+                     'SAWA_CONTRACT_MODULES':json.dumps(selected), 'SAWA_LOCAL_TEST_MODE':'focused',
+                     'SAWA_LOCAL_EVIDENCE_DIR':str(root/'.git'), 'PYTHONDONTWRITEBYTECODE':'1'}):
+                self.assertEqual(BACKEND_RUNNER.main(), 0)
+            self.assertEqual((root/'.git/executed').read_text(), 'changed contract')
+
     def test_staging_plan_shares_deploy_units_and_refuses_uncovered_changes(self):
         baseline = self.receipt()
         baseline.update(receipt_version=2, backend_selection={"source_sha":"a"*40,
@@ -1855,7 +1924,18 @@ class StagingUnitsTest(unittest.TestCase):
                 output = Path(d)/failure.replace("/","-")
                 env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA="a"*40, PROJECT_ID="test",
                            GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", FAIL=failure)
-                stub = """docker() {
+                stub = """python3() {
+                    test "$1" = scripts/stg_backend_cache.py || return 8
+                    echo "fixture/$2@sha256:abc"
+                }
+                docker() {
+                    if [[ "$1" == build ]]; then
+                        if [[ "$*" == *backend/backend:* ]]; then
+                            [[ "$*" == *"ref=fixture/backend@sha256:abc"* ]] || return 9
+                        else
+                            [[ "$*" == *"ref=fixture/ocr-pipeline@sha256:abc"* ]] || return 9
+                        fi
+                    fi
                     if [[ "$*" == *"$FAIL"* ]]; then return 7; fi
                     if [[ "$1" == image ]]; then echo test-digest; fi
                     return 0
@@ -1934,3 +2014,124 @@ def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inpu
         assert not reusable([*web, shared])
     assert candidate("web", ref, ["agent_runtime/release.json"], status, descriptor, labels, key)
     assert not candidate("web", ref, ["frontend/public/assistant-workflow.css"], status, descriptor, labels, key)
+
+
+def test_reviewed_ocr_paths_preserve_embedded_consumers_and_unknown_fallback():
+    from detect_stg_surfaces import WORKER_BUILD, OCR_BUILD, affected_units, units
+    from stg_web_build import candidate
+    source = 'a' * 40
+    revision = 'web-stg-00001-abc'
+    status = dict(latestReadyRevisionName=revision, latestCreatedRevisionName=revision,
+                  traffic=[dict(revisionName=revision, percent=100)])
+    descriptor = dict(metadata=dict(name=revision))
+    labels = {'sawa.git_sha':source, 'sawa.build_inputs':'same'}
+    for path in WORKER_BUILD | OCR_BUILD:
+        assert set(affected_units(path)) == ({'worker','agent'} if path in WORKER_BUILD
+                                             else {'worker','agent','producer'})
+        assert units([path]) == {'agent','backend'}
+        assert candidate('web', source, [path], status, descriptor, labels, 'same')
+        assert not candidate('web', source, [path], status, descriptor, labels, 'changed')
+        assert not candidate('web', source, [path,'frontend/src/pages/login.tsx'], status, descriptor, labels, 'same')
+        assert not candidate('agent', source, [path], status, descriptor, labels, 'same')
+        assert RUNNER.staging_path_plan([path], source) is None
+    for path in ('ocr_pipeline/scripts/unknown.py','backend/scripts/onnx_ocr/new.py'):
+        assert set(affected_units(path)) == {'worker','agent','web','producer'}
+
+
+def test_independent_image_selection_and_cumulative_sources():
+    import pytest
+    import stg_independent_build as builds
+    previous, built, head = 'a'*40, 'b'*40, 'c'*40
+    labels = {'sawa.git_sha':built, 'sawa.release_branch':'develop'}
+    worker = 'backend/src/services/orders/daily_outputs.py'
+    producer = 'ocr_pipeline/Dockerfile'
+    base = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend@sha256:' + 'd'*64
+    assert builds.reuse_candidate([worker,'docs/notes.md']) == 'ocr-pipeline'
+    assert builds.reuse_candidate([producer]) == 'backend'
+    for other in ('unknown', 'ocr_pipeline/app/main.py', 'backend/migrations/db.py', producer,
+                  'backend/src/services/orders/pipeline_payload.py'):
+        assert not builds.reuse_candidate([worker, other])
+    with patch.object(builds, 'source_delta', return_value=[worker]):
+        assert builds.check_labels('ocr-pipeline', labels, previous, head, '') == built
+        with pytest.raises(ValueError):
+            builds.check_labels('backend', labels, previous, head, base)
+    with patch.object(builds, 'source_delta', side_effect=lambda a,b: [worker] if a == previous else ['unknown']):
+        with pytest.raises(ValueError):
+            builds.check_labels('ocr-pipeline', labels, previous, head, '')
+    labels.update({'sawa.backend_base_image':base,'sawa.worker_context':'without-producer-dockerfile-v1'})
+    with patch.object(builds, 'source_delta', return_value=[producer]):
+        assert builds.check_labels('backend', labels, previous, head, base) == built
+        with pytest.raises(ValueError):
+            builds.check_labels('backend', labels, previous, head, base[:-1]+'e')
+    with patch.dict(os.environ, REUSE_CANDIDATE='backend', REUSE_IMAGE='expected', REUSE_PROOF='expected'), \
+         patch.object(sys, 'argv', ['script','check']), patch.object(builds, 'verify', return_value=('expected','changed')):
+        assert builds.main() == 1
+
+
+def test_independent_workflow_runs_only_the_missing_build(tmp_path):
+    import re
+    jobs = yaml.safe_load((RUNNER.ROOT / '.github/workflows/deploy-stg.yml').read_text())['jobs']
+    build = next(s['run'] for s in jobs['build-backend']['steps'] if s.get('id') == 'build')
+    script = re.sub(r'\$\{\{[^}]+\}\}', 'fixture', build)
+    stub = """python3() { return 0; }
+docker() {
+  if [[ "$1" == build ]]; then echo "$*" >> "$BUILDS"; fi
+  if [[ "$1" == image ]]; then echo new-digest; fi
+  return 0
+}
+"""
+    for component, expected in [('backend','ocr-pipeline:'), ('ocr-pipeline','backend/backend:')]:
+        output = tmp_path/component
+        calls = tmp_path/(component+'.calls')
+        env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA='a'*40, PROJECT_ID='test', BUILDS=str(calls),
+                   GITHUB_RUN_ID='2', GITHUB_RUN_ATTEMPT='1', REUSED=component, REUSE_IMAGE='pinned')
+        subprocess.run(['bash','-c',stub+script],env=env,check=True)
+        assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()
+        outputs = dict(line.split('=',1) for line in output.read_text().splitlines())
+        assert outputs['image' if component == 'backend' else 'producer_image'] == 'pinned'
+    steps = jobs['deploy-backend']['steps']
+    recheck = next(i for i,s in enumerate(steps) if 'stg_independent_build.py check' in s.get('run',''))
+    deploy = next(i for i,s in enumerate(steps) if 'stg_ocr_producer_deploy.py' in s.get('run',''))
+    assert recheck < deploy and steps[deploy]['if'] == "needs.build-backend.outputs.reused != 'ocr-pipeline'"
+
+
+def test_page_and_postgres_scope_keeps_dependencies():
+    from run_readonly_pg_tests import MODULES
+    for page, expected in [('orders/index','orders_index'),('orders/[id]','order_confirm'),
+                           ('orders/[id]/workflow-v2','workflow_v2_sheet_edit'),('admin/users','admin_users')]:
+        path = 'frontend/src/pages/'+page+'.tsx'
+        assert 'tests/e2e/'+expected+'.spec.ts' in RUNNER.page_tests([path])
+        assert RUNNER.page_tests([path, 'frontend/src/pages/_app.tsx']) is None
+    for group, modules in MODULES.items():
+        plan = RUNNER.staging_path_plan(modules, 'a'*40)
+        if group == 'formal':
+            assert plan is None
+            continue
+        assert {group,'hospital-authority','readonly','online-projection'} <= set(plan['pg_suites'])
+        assert ('output' in plan['pg_suites']) == (group == 'output')
+        assert ('hospital-c1-pg' in plan['omitted']) == ('c1' not in plan['pg_suites'])
+        assert RUNNER.staging_path_plan(modules + ['backend/src/db.py'], 'a'*40) is None
+
+
+def test_reuse_falls_back_before_build_and_stops_after_selection(tmp_path):
+    import stg_independent_build as builds
+    output = tmp_path/'outputs'
+    with patch.dict(os.environ, REUSE_CANDIDATE='backend', REUSE_IMAGE='digest', REUSE_PROOF='proof',
+                    GITHUB_OUTPUT=str(output)), patch.object(builds, 'verify') as verify:
+        verify.side_effect = ValueError('runtime differs')
+        with patch.object(sys,'argv',['script','plan']):
+            assert builds.main() == 0
+            assert not output.exists()
+        with patch.object(sys,'argv',['script','check']):
+            assert builds.main() == 1
+            verify.side_effect = None
+            for result, code in [(('digest','proof'),0), (('other','proof'),1), (('digest','changed-settings'),1)]:
+                verify.return_value = result
+                assert builds.main() == code
+        with patch.object(sys,'argv',['script','plan']):
+            verify.return_value = ('digest','proof')
+            assert builds.main() == 0
+            assert output.read_text().splitlines() == ['component=backend','image=digest','proof=proof']
+    worker = (RUNNER.ROOT/'scripts/deploy_worker_prod_with_checks.sh').read_text()
+    guard = worker.index('Retained worker no longer matches')
+    assert guard < worker.index('exit 1', guard) < worker.index('gcloud run deploy', guard)

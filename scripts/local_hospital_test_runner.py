@@ -84,21 +84,29 @@ def staging_scope_base():
 def page_tests(paths):
     """Return extra browser specs only for reviewed, page-local changes."""
     pages = {
+        "admin/users": ("admin_users",),
+        "orders/index": ("orders_index", "order_confirm", "shipping_visibility", "shipping_status_manual"),
+        "orders/[id]": ("orders_index", "order_confirm", "workflow_v2_sheet_edit", "shipping_history"),
+        "orders/[id]/workflow-v2": ("orders_index", "order_confirm", "workflow_v2_sheet_edit",
+                                   "menu_amount_recovery", "shipping_status_manual"),
         "shipping": ("shipping_history", "shipping_status_manual", "shipping_visibility"),
         "shipping-history": ("shipping_history", "shipping_visibility"),
         "menu-masters": ("menu_masters", "menu_amount_recovery"),
         "daily-delivery-notes": ("daily_delivery_notes",),
         "pdf-upload": ("pdf_upload",),
     }
+    monthly = ("monthly_menu", "monthly_menu_editor", "monthly_menu_saved_import",
+               "menu_amount_recovery", "menu_masters")
+    pages.update({"menus/index": monthly, "menus/[monthId]": monthly})
     selected = {"admin_users"}
     local = False
     for path in paths:
         if path.startswith("docs/"):
             continue
-        page = Path(path)
-        if page.parent.as_posix() != "frontend/src/pages" or page.suffix != ".tsx" or page.stem not in pages:
+        key = path.removeprefix("frontend/src/pages/").removesuffix(".tsx")
+        if key not in pages or path != f"frontend/src/pages/{key}.tsx":
             return None
-        selected.update(pages[page.stem])
+        selected.update(pages[key])
         local = True
     return sorted("tests/e2e/" + name + ".spec.ts" for name in selected) if local else None
 
@@ -247,12 +255,44 @@ def staging_test_plan(envelope, target, definition):
     return staging_path_plan(paths, source)
 
 
+def pg_test_plan(paths, source):
+    """Only dedicated test edits may narrow the database batch."""
+    from run_readonly_pg_tests import MODULES
+    files = {p for p in paths if not p.startswith('docs/')}
+    if not files or not files <= {p for group in MODULES.values() for p in group}:
+        return None
+    groups = {name for name, members in MODULES.items() if files.intersection(members)}
+    # Startup, authority checks and retained projection failures remain mandatory.
+    groups.update({'hospital-authority', 'online-projection', 'readonly'})
+    if groups.intersection({'c1', 'c1-guards', 'menu-identity'}):
+        groups.update({'c1', 'c1-guards', 'menu-identity'})
+    if 'formal' in groups:
+        return None
+    order = ['readonly', 'c1', 'c1-guards', 'menu-identity', 'output', 'online-projection', 'hospital-authority']
+    optional = {'c1':'hospital-c1-pg', 'c1-guards':'hospital-c1-guard-pg',
+                'menu-identity':'hospital-menu-identity-pg'}
+    # The output command also owns online-projection. The signed suite list
+    # distinguishes that check from the output migration and history tests.
+    omitted = {cmd for group, cmd in optional.items() if group not in groups}
+    omitted.update({'frontend-config','frontend-inspection-read','frontend-e2e',
+                    'copy-refresh-owned-postgres','producer-tests','agent-assistant-tests'})
+    return dict(base_sha=source, units=[], omitted=sorted(omitted),
+                pg_suites=[g for g in order if g in groups])
+
+
 def staging_path_plan(paths, source):
-    from detect_stg_surfaces import units
+    from detect_stg_surfaces import ISOLATED_CONTRACTS, units
     affected = units(paths)
+    pg = pg_test_plan(paths, source)
+    if pg:
+        return pg
+    # These test modules run in the retained Python contract batch. A signed
+    # baseline covers unchanged business code, browser suites and PG inputs.
+    contract_only = bool(ISOLATED_CONTRACTS.intersection(paths)) and all(
+        path in ISOLATED_CONTRACTS or path.startswith("docs/") for path in paths)
     # A test-only change may have no deploy target but still needs its own tests.
     # Native agent code includes other systems' schema contracts used by PG tests.
-    if (affected - {"web", "agent"} or "frontend/public/assistant-workflow.css" in paths
+    if not contract_only and (affected - {"web", "agent"} or "frontend/public/assistant-workflow.css" in paths
             or any(not path.startswith(("frontend/", "docs/", "experiments/agent_assistant/"))
                    for path in paths)):
         return None
@@ -261,11 +301,21 @@ def staging_path_plan(paths, source):
         "live-schema-adoption", "hospital-readonly-pg", "hospital-c1-pg",
         "hospital-c1-guard-pg", "hospital-menu-identity-pg",
     }
-    if "agent" not in affected and not any("assistant" in path.lower() for path in paths):
+    if contract_only or "agent" not in affected and not any("assistant" in path.lower() for path in paths):
         omitted.add("agent-assistant-tests")
-    if all(path.startswith("docs/") for path in paths):
+    if contract_only or all(path.startswith("docs/") for path in paths):
         omitted.update({"frontend-config", "frontend-inspection-read", "frontend-e2e"})
     plan = {"base_sha": source, "units": sorted(affected), "omitted": sorted(omitted)}
+    if contract_only:
+        targets = {"scripts/test_resolve_backend_base_image.py": "image-source-contracts",
+                   "scripts/test_tls_trust.py": "tls-trust-contracts",
+                   "scripts/test_tls_workflows.py": "tls-workflow-contracts",
+                   "scripts/test_local_runtime_audits.py": "runtime-audit-contracts"}
+        plan["contract_modules"] = sorted(ISOLATED_CONTRACTS.intersection(paths))
+        keep = {targets[path] for path in plan["contract_modules"]}
+        plan["omitted"] = sorted(omitted | {item["name"] for item in json.loads(MANIFEST.read_text())["commands"]
+                                            if item["command"] == "python3 scripts/run_local_backend_tests.py --contracts"
+                                            and item["name"] not in keep})
     specs = page_tests(paths)
     if specs:
         plan["page_tests"] = specs
@@ -483,15 +533,22 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
             shutil.copyfile(previous_log, log)
             reused_in_batch = True
         else:
-            reuse = evidence.reuse(command, log) if environment['SAWA_LOCAL_TEST_MODE'] == 'focused' and scope is None else None
+            contract_subset = bool(plan and plan.get("contract_modules") and command.endswith(" --contracts"))
+            pg_subset = bool(plan and plan.get("pg_suites") and command == "python3 scripts/run_local_pg_batch.py")
+            narrow = contract_subset or pg_subset
+            reuse = evidence.reuse(command, log) if not narrow and environment['SAWA_LOCAL_TEST_MODE'] == 'focused' and scope is None else None
             if reuse is not None:
                 result = subprocess.CompletedProcess(command, 0)
             else:
                 child = environment.copy()
+                if pg_subset:
+                    child["SAWA_PG_SELECTED_SUITES"] = json.dumps(plan["pg_suites"])
+                if contract_subset:
+                    child["SAWA_CONTRACT_MODULES"] = json.dumps(plan["contract_modules"])
                 if 'run_local_backend_tests.py' in command and 'SAWA_LOCAL_TEST_SIGNING_KEY' in os.environ:
                     child['SAWA_LOCAL_TEST_SIGNING_KEY'] = os.environ['SAWA_LOCAL_TEST_SIGNING_KEY']
                 result = execute_command(name, command, log, child)
-                if result.returncode == 0:
+                if result.returncode == 0 and not narrow:
                     new_baselines.append((command, log))
             executed_commands[command] = (log, result, reuse)
             reused_in_batch = False

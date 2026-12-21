@@ -82,6 +82,26 @@ class BackendBaseResolutionTest(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 resolver.resolve(self.fingerprint)
 
+    def test_cache_is_bound_to_the_single_serving_revision_and_repository(self):
+        from stg_backend_cache import SERVICES, PREFIX, cache_image
+        for component, service in SERVICES.items():
+            name = service + '-001'
+            image = PREFIX + component + '@' + self.digest
+            status = dict(latestReadyRevisionName=name, latestCreatedRevisionName=name,
+                          traffic=[dict(revisionName=name, percent=100)])
+            live = dict(metadata=dict(name=service), status=status)
+            revision = dict(metadata=dict(name=name), status=dict(imageDigest=image),
+                            spec=dict(containers=[dict(image=image)]))
+            self.assertEqual(cache_image(component, live, revision), image)
+            for other in set(SERVICES) - {component}:
+                self.assertIsNone(cache_image(other, live, revision))
+            for key, value in [('latestCreatedRevisionName', name+'x'),
+                               ('traffic', [dict(revisionName=name, percent=99)])]:
+                with patch.dict(status, {key: value}):
+                    self.assertIsNone(cache_image(component, live, revision))
+            revision['status']['imageDigest'] = image+'x'
+            self.assertIsNone(cache_image(component, live, revision))
+
     def test_every_private_base_pull_authenticates_in_its_own_step(self):
         workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
         for environment in ('stg', 'prod'):
@@ -116,3 +136,66 @@ class BackendBaseResolutionTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_worker_retry_requires_immutable_configuration():
+    import pytest
+    from copy import deepcopy
+    from stg_worker_retry import matches
+    from stg_serving_image import PREFIX
+    name = 'worker-stg-001'
+    image = PREFIX + 'backend@sha256:' + 'b'*64
+    sha = 'a'*40
+    status = dict(latestReadyRevisionName=name, latestCreatedRevisionName=name,
+                  conditions=[dict(type='Ready', status='True')],
+                  traffic=[dict(revisionName=name, percent=100)])
+    live = dict(metadata=dict(name='worker-stg'), status=status)
+    env = dict(FACILITY_MASTER_URI='gs://bucket/file', TEMPLATE_BUCKET='templates',
+               PORTAL_AUTH_ME_URL='https://portal/auth/me', DB_NAME='orders')
+    args = ['--update-env-vars=TEMPLATE_BUCKET=templates',
+            '--update-env-vars=DB_NAME=orders,PORTAL_AUTH_ME_URL=https://portal/auth/me',
+            '--update-env-vars=^|^FACILITY_MASTER_URI=gs://bucket/file']
+    container = dict(image=image, resources=dict(limits=dict(memory='8Gi', cpu='2000m')),
+                     env=[dict(name=k, value=v) for k,v in env.items()])
+    rev = dict(metadata=dict(name=name), status=dict(imageDigest=image),
+               spec=dict(containers=[container], timeoutSeconds=1800, containerConcurrency=2))
+    live['metadata']['generation'] = status['observedGeneration'] = 4
+    rev['metadata'].update(annotations={'network':'internal'}, labels={'env':'stg'})
+    rev['spec']['serviceAccountName'] = 'worker'
+    live['spec'] = dict(template=deepcopy(rev))
+    live['metadata']['annotations'] = {'serving.knative.dev/lastModifier':'deploy'}
+    rev['metadata']['annotations']['serving.knative.dev/creator'] = 'deploy'
+    container['name'] = 'backend-1'
+    tags = {'sawa.git_sha':sha, 'sawa.release_branch':'develop'}
+    limits = ['2','8Gi','1800','2']
+    def check():
+        return matches(live, rev, image, tags, sha, limits, args)
+    assert check()
+    for target, change in [(status, dict(observedGeneration=3)),
+                           (rev['metadata']['annotations'], {'serving.knative.dev/creator':'other'}),
+                           (rev['metadata']['annotations'], dict(network='external')),
+                           (rev['metadata']['annotations'], dict(unexpected='extra')),
+                           (rev['metadata']['labels'], dict(unexpected='extra')),
+                           (rev['metadata']['labels'], dict(env='other')),
+                           (rev['spec'], dict(serviceAccountName='other')),
+                           (rev['spec'], dict(volumes=[{'name':'new'}])),
+                           (status, dict(latestCreatedRevisionName='other')),
+                           (status, dict(traffic=[dict(revisionName=name, percent=80)])),
+                           (status, dict(conditions=[])), (rev['status'], dict(imageDigest=image+'x')),
+                           (tags, {'sawa.git_sha':'b'*40}), (tags, {'sawa.release_branch':'main'}),
+                           (rev['spec'], dict(timeoutSeconds=300)), (rev['spec'], dict(containerConcurrency=4)),
+                           (container['resources']['limits'], dict(memory='4Gi')),
+                           (container['resources']['limits'], dict(cpu='1000m'))]:
+        with patch.dict(target, change):
+            assert not check()
+    # Even a consistent service/revision must match the requested update.
+    with patch.dict(live['spec']['template'], spec=rev['spec']):
+        with patch.dict(container['resources']['limits'], memory='4Gi'):
+            assert not check()
+        with patch.dict(container['env'][0], value='changed'):
+            assert not check()
+    for entry in container['env']:
+        with patch.dict(entry, value='changed'):
+            assert not check()
+    with pytest.raises(ValueError):
+        matches(live, rev, image, tags, sha, limits, args + args[:1])

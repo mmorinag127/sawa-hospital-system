@@ -47,6 +47,19 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
         for step in baseline['jobs'][name]['steps']:
             if step.get('id') in ('auth-backend', 'auth-frontend') or step.get('name', '').startswith('Deploy '):
                 expected = phase4_worker_step if step.get('name') == 'Deploy worker-stg' else step
+                if step.get('name') == 'Deploy and verify same-source OCR producer before worker':
+                    expected = {**expected, 'if': "needs.build-backend.outputs.reused != 'ocr-pipeline'"}
+                    steps = current['jobs'][name]['steps']
+                    guard = next(s for s in steps if 'stg_independent_build.py check' in s.get('run', ''))
+                    assert guard['if'] == "needs.build-backend.outputs.reused != ''"
+                    assert guard['env']['REUSE_PROOF'] == '${{ needs.build-backend.outputs.reuse_proof }}'
+                    assert steps.index(guard) < steps.index(expected)
+                if step.get('name') == 'Deploy worker-stg':
+                    expected = {**expected, 'env': {**expected['env'],
+                        'STG_RETAIN_WORKER': "${{ needs.build-backend.outputs.reused == 'backend' }}",
+                        'PREVIOUS_BACKEND_SOURCE': '${{ needs.source-gate.outputs.previous_backend_source }}',
+                        'VERIFIED_BASE': '${{ needs.build-backend.outputs.verified_base }}',
+                        'REUSE_PROOF': '${{ needs.build-backend.outputs.reuse_proof }}'}}
                 if step.get("name") == "Deploy web-stg":
                     actual = next(item for item in current["jobs"][name]["steps"] if item.get("id") == "deploy-web")
                     assert {**actual, "run": expected["run"]} == expected
