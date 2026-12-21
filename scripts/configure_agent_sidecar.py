@@ -64,6 +64,7 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
     for name,text in {'SAWA_ASSISTANT_TRIAL_ENABLED':'true','SAWA_ASSISTANT_TRIAL_URL':'http://127.0.0.1:8128',
         'SAWA_TRIAL_WEB_TOKEN':token,'SAWA_TRIAL_OPERATOR_ACCOUNT':config['operator_account']}.items():
         front_env[name]=value(name,text)
+    front_env.pop("SAWA_ASSISTANT_IAM", None)
     front['env']=list(front_env.values())
     env=[backend_env[k] for k in required]
     school_spec=school['spec']['template']
@@ -137,6 +138,54 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
     for key in ('run.googleapis.com/operation-id','run.googleapis.com/urls'):
         clean['metadata']['annotations'].pop(key,None)
     return clean
+
+
+def independent_services(configured, private_agent, invoker_policy):
+    """Render offline against an existing private service. Never provision IAM or traffic."""
+    from copy import deepcopy
+
+    web, agent = deepcopy(configured), deepcopy(private_agent)
+    environment = web["metadata"]["name"].removeprefix("web-")
+    if environment not in ("stg", "prod") or web["metadata"]["name"] != "web-" + environment:
+        raise ValueError("invalid web environment")
+    name = "agent-" + environment
+    target = f"https://{name}-avlnzjjrca-dt.a.run.app"
+    metadata = agent["metadata"]
+    if (metadata["name"] != name or metadata["namespace"] != web["metadata"]["namespace"]
+            or agent["status"]["url"] != target
+            or metadata.get("annotations", {}).get("run.googleapis.com/invoker-iam-disabled", "false") != "false"):
+        raise ValueError("unverified agent destination")
+    web_template = web["spec"]["template"]
+    agent_template = agent["spec"]["template"]
+    front, sidecar = web_template["spec"]["containers"]
+    if (sidecar["name"] != "agent-runtime" or len(agent_template["spec"]["containers"]) != 1
+            or not web_template["spec"].get("serviceAccountName")
+            or web_template["spec"]["serviceAccountName"] != agent_template["spec"]["serviceAccountName"]):
+        raise ValueError("unexpected service topology")
+    invoker = "serviceAccount:" + web_template["spec"]["serviceAccountName"]
+    bindings = invoker_policy["bindings"]
+    if (any(member in {"allUsers", "allAuthenticatedUsers"}
+            for binding in bindings for member in binding["members"])
+            or not any(binding["role"] == "roles/run.invoker" and "condition" not in binding
+                       and invoker in binding["members"] for binding in bindings)):
+        raise ValueError("private invocation is not verified")
+    settings = envmap(front)
+    if settings["API_PROXY_TARGET"]["value"] != f"https://worker-{environment}-avlnzjjrca-dt.a.run.app":
+        raise ValueError("unexpected worker destination")
+    for key, text in (("SAWA_ASSISTANT_TRIAL_URL", target), ("SAWA_ASSISTANT_IAM", "1")):
+        settings[key] = value(key, text)
+    front["env"] = list(settings.values())
+    web_template["spec"]["containers"] = [front]
+    sidecar["ports"] = [{"containerPort": 8128}]
+    agent_template["spec"]["containers"] = [sidecar]
+    agent_template["metadata"].pop("name", None)
+    annotations = agent_template["metadata"].setdefault("annotations", {})
+    for key in ("run.googleapis.com/cloudsql-instances", "run.googleapis.com/cpu-throttling",
+                "autoscaling.knative.dev/minScale", "autoscaling.knative.dev/maxScale"):
+        if key in web_template["metadata"]["annotations"]:
+            annotations[key] = web_template["metadata"]["annotations"][key]
+    agent.pop("status")
+    return web, agent
 
 
 def main():

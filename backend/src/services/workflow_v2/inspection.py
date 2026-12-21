@@ -5,7 +5,7 @@ from .commands import Any
 from . import commands as state
 from .commands import (
     OrderOcrEvidenceRun,
-    OrderSheetDraft,
+    _selected_draft,
     ocr_evidence_service,
     read_history,
     read_history_summary,
@@ -76,8 +76,8 @@ def get_inspection(order_id: str, *, include_ocr_results: bool = False, history_
         saved_sheet = None
         saved_sheet_hash = ""
         if workflow is not None and workflow.draft_id:
-            draft = session.get(OrderSheetDraft, workflow.draft_id)
-            if draft is not None and draft.order_id == order.id:
+            draft = _selected_draft(session, order, workflow)
+            if draft is not None:
                 evidence_payload = None
                 evidence_id = _normalize_id(draft.base_evidence_run_id)
                 if evidence_id:

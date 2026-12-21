@@ -1507,7 +1507,11 @@ def test_deploy_surface_input_units_cover_shared_files_and_unknowns():
     assert units("experiments/agent_assistant/README.md") == ()
     assert "experiments/agent_assistant/*.md" in (RUNNER.ROOT / ".dockerignore").read_text().splitlines()
     assert units("agent_runtime/release.json") == ("agent",)
-    for path in ("unknown", "ocr_pipeline/main.py", "backend/migrations/001.sql"):
+    for path in ("backend/migrations/001.sql", "backend/alembic/env.py", "backend/pyproject.toml"):
+        assert set(units(path)) == {"worker", "agent", "producer"}
+    assert units("agent_runtime/standalone.sh") == ()
+    assert units("agent_runtime/create-environment.sh") == ("agent",)
+    for path in ("unknown", "ocr_pipeline/main.py"):
         assert set(units(path)) == {"worker", "producer", "agent", "web"}
 
 

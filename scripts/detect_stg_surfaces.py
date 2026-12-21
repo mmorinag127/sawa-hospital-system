@@ -19,6 +19,12 @@ def affected_units(path):
         return ()
     if re.fullmatch(r"experiments/agent_assistant/[^/]+[.]md", path):
         return ()
+    if path in {"agent_runtime/standalone.sh", "agent_runtime/README.md"}:
+        return ()
+    if path.startswith(("backend/migrations/", "backend/alembic/")) or path in {
+        "backend/alembic.ini", "backend/pyproject.toml",
+    }:
+        return ("worker", "agent", "producer")
     if path == "frontend/public/assistant-workflow.css":
         return ("web", "agent")
     if path.startswith("frontend/"):

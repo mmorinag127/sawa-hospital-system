@@ -1,5 +1,6 @@
 """Confirmation implementation for order_workflow_v2_service."""
 from __future__ import annotations
+from .commands import _selected_draft
 from .commands import Any
 
 from . import commands as state
@@ -118,8 +119,8 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
         return None, "bagging_result_stale_template_columns"
     if not workflow.draft_id:
         return None, "saved_sheet_required"
-    draft = session.get(OrderSheetDraft, workflow.draft_id)
-    if draft is None or draft.order_id != order.id:
+    draft = _selected_draft(session, order, workflow)
+    if draft is None:
         return None, "saved_sheet_missing"
     workflow_template_version_id, template_error = _require_existing_workflow_template_version(
         session, order=order, workflow=workflow, meta=meta,

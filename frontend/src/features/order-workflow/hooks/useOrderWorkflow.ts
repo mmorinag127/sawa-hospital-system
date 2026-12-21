@@ -160,7 +160,7 @@ const { orderId } = runtime;
     signal?: AbortSignal,
     transition = false,
   ) => {
-    const { orderId, selectedDocumentId, activeOrderIdRef, orderDetail, setOrderDetail, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setInspection, setRawInspection, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
+    const { orderId, selectedDocumentId, activeOrderIdRef, orderDetail, setOrderDetail, setOcrHistoryBeforeId, setInspection, setRawInspection, rawInspectionRequestRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
     if (!orderId) return;
     const own=capturePageOwner();
     if (!ownsPageInput(own) || !callerCurrent()) return;
@@ -171,16 +171,7 @@ const { orderId } = runtime;
     }
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
-    faxHistoryRequestRef.current += 1;
-    faxHistoryAbortRef.current?.abort();
-    setFaxHistoryLoading(false);
-    ocrHistoryRequestRef.current += 1;
-    ocrHistoryAbortRef.current?.abort();
-    setOcrHistoryLoading(false);
-    ocrDetailRequestRef.current += 1;
-    ocrDetailAbortRef.current?.abort();
-    rawInspectionRequestRef.current += 1;
-    rawInspectionAbortRef.current?.abort();
+    cancelHistoryRequests(runtime);
     const requestedRevision = workflowRevisionRef.current?.revision;
     const displayParams = new URLSearchParams({scope: displayScope});
     if (selectedDocumentId && orderDetail?.id === orderId) displayParams.set("selected_document_id", selectedDocumentId);
@@ -535,7 +526,7 @@ export function useOrderWorkflowEffect19(runtime: WorkflowRuntime) {
 }
 
 export function useOrderWorkflowEffect20(runtime: WorkflowRuntime) {
-  const { orderId, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrResults, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setRawInspection, ocrCompletionRefreshRef, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setSheetJson, setSheetJsonStale, setVisibleStepReady, displayRequestRef, displayReadyRef, initialDisplayReadRef, setSheetConflict, setQuantityOutputBlocked, quantityJumpRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, refreshGenerationRef, workflowEditorVersionsRef, setSheetDirty, setSheetAutoEditResult, setLocalAnomalyReview, setSelectedAutoEditIndex, setSelectedAnomalyIndex, sheetAutoEditJobInputRef } = runtime;
+  const { orderId, setOcrResults, setOcrHistoryBeforeId, setRawInspection, ocrCompletionRefreshRef, rawInspectionOpenRef, setSheetJson, setSheetJsonStale, setVisibleStepReady, displayRequestRef, displayReadyRef, initialDisplayReadRef, setSheetConflict, setQuantityOutputBlocked, quantityJumpRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, refreshGenerationRef, workflowEditorVersionsRef, setSheetDirty, setSheetAutoEditResult, setLocalAnomalyReview, setSelectedAutoEditIndex, setSelectedAnomalyIndex, sheetAutoEditJobInputRef } = runtime;
   useEffect(() => {
     refreshGenerationRef.current += 1;
     setVisibleStepReady(false);
@@ -543,13 +534,8 @@ export function useOrderWorkflowEffect20(runtime: WorkflowRuntime) {
     initialDisplayReadRef.current = null;
     displayRequestRef.current += 1;
     setOcrResults([]);
-    faxHistoryRequestRef.current += 1;
-    faxHistoryAbortRef.current?.abort();
-    setFaxHistoryLoading(false);
+    cancelHistoryRequests(runtime);
     setOcrHistoryBeforeId(null);
-    setOcrHistoryLoading(false);
-    ocrHistoryRequestRef.current += 1;
-    ocrHistoryAbortRef.current?.abort();
     sheetEditGenerationRef.current += 1;
     sheetDirtyRef.current = false;
     workflowEditorVersionsRef.current = {};
@@ -559,10 +545,6 @@ export function useOrderWorkflowEffect20(runtime: WorkflowRuntime) {
     setSheetConflict(null);
     pendingSheetCellEditsRef.current.clear();
     ocrCompletionRefreshRef.current = null;
-    ocrDetailRequestRef.current += 1;
-    ocrDetailAbortRef.current?.abort();
-    rawInspectionRequestRef.current += 1;
-    rawInspectionAbortRef.current?.abort();
     rawInspectionOpenRef.current = false;
     setRawInspection(null);
     setSheetDirty(false);
@@ -576,18 +558,24 @@ export function useOrderWorkflowEffect20(runtime: WorkflowRuntime) {
   }, [orderId]);
 }
 
+function cancelHistoryRequests(runtime: WorkflowRuntime, resetLoading = true) {
+  for (const [request, controller] of [
+    [runtime.faxHistoryRequestRef, runtime.faxHistoryAbortRef],
+    [runtime.ocrHistoryRequestRef, runtime.ocrHistoryAbortRef],
+    [runtime.ocrDetailRequestRef, runtime.ocrDetailAbortRef],
+    [runtime.rawInspectionRequestRef, runtime.rawInspectionAbortRef],
+  ] as const) {
+    request.current += 1;
+    controller.current?.abort();
+  }
+  if (resetLoading) {
+    runtime.setFaxHistoryLoading(false);
+    runtime.setOcrHistoryLoading(false);
+  }
+}
+
 export function useOrderWorkflowEffect21(runtime: WorkflowRuntime) {
-  const { faxHistoryRequestRef, faxHistoryAbortRef, ocrHistoryRequestRef, ocrHistoryAbortRef, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef } = runtime;
-  useEffect(() => () => {
-    faxHistoryRequestRef.current += 1;
-    faxHistoryAbortRef.current?.abort();
-    ocrHistoryRequestRef.current += 1;
-    ocrHistoryAbortRef.current?.abort();
-    ocrDetailRequestRef.current += 1;
-    ocrDetailAbortRef.current?.abort();
-    rawInspectionRequestRef.current += 1;
-    rawInspectionAbortRef.current?.abort();
-  }, []);
+  useEffect(() => () => cancelHistoryRequests(runtime, false), []);
 }
 
 export function useOrderWorkflowEffect22(runtime: WorkflowRuntime) {

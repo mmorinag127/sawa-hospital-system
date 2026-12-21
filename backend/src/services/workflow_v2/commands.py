@@ -1285,8 +1285,8 @@ def _workflow_lineage_error(
     if _workflow_state_requires_saved_sheet(state):
         if not workflow.draft_id:
             return "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
+        draft = _selected_draft(session, order, workflow)
+        if draft is None:
             return "saved_sheet_missing"
         if template_version_id and _normalize_id(draft.template_version_id) != template_version_id:
             return "saved_sheet_template_mismatch"
@@ -1391,6 +1391,14 @@ def _serialize_workflow_checked(
     )
     return serialized
 
+
+
+def _selected_draft(session, order: Order, workflow: OrderWorkflowState) -> OrderSheetDraft | None:
+    """Only the workflow pointer selects a draft. Never substitute order history."""
+    if not workflow.draft_id:
+        return None
+    draft = session.get(OrderSheetDraft, workflow.draft_id)
+    return draft if draft is not None and draft.order_id == order.id else None
 
 
 def _get_order_or_error(session: Any, order_id: str) -> tuple[Order | None, str | None]:
@@ -1682,8 +1690,8 @@ def _workflow_menu_amount_resolution(session, order, workflow, *, _analysis=None
             return {"status": "unresolved", "blocker": error, "message": error, "affected_lines": []}
     if not workflow.draft_id:
         return menu_amount_resolution(order)
-    draft = session.get(OrderSheetDraft, workflow.draft_id)
-    if draft is None or draft.order_id != order.id:
+    draft = _selected_draft(session, order, workflow)
+    if draft is None:
         error = "saved_sheet_missing"
     else:
         # For a pending context a missing draft takes precedence over a version error.

@@ -1,5 +1,6 @@
 """Ocr selection implementation for order_workflow_v2_service."""
 from __future__ import annotations
+from .commands import _selected_draft
 from .commands import Any
 
 from . import commands as state
@@ -426,8 +427,8 @@ def select_ocr_result(
         selected_draft = None
         mismatched_saved_template = False
         if workflow.evidence_run_id == normalized_ocr_result_id and workflow.draft_id:
-            draft = session.get(OrderSheetDraft, workflow.draft_id)
-            if draft is None or draft.order_id != order.id or draft.base_evidence_run_id != ocr_result.id:
+            draft = _selected_draft(session, order, workflow)
+            if draft is None or draft.base_evidence_run_id != ocr_result.id:
                 return None, "saved_sheet_evidence_lineage_mismatch"
             if _normalize_id(draft.template_version_id) == workflow_template_version_id:
                 selected_draft = draft

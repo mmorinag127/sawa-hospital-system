@@ -3,6 +3,7 @@ from __future__ import annotations
 from src.services.order_snapshot import (
     _canonical_payload_json, _canonical_payload_digest, _serialize_materialized_order_line,
 )
+from .commands import _selected_draft
 from .commands import Any
 from .commands import Order
 from .commands import OrderLine
@@ -243,8 +244,8 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
         workflow = _get_workflow(session, order.id)
         if workflow is None or not workflow.draft_id:
             return None, "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
+        draft = _selected_draft(session, order, workflow)
+        if draft is None:
             return None, "saved_sheet_missing"
         workflow_template_version_id, template_error = _require_existing_workflow_template_version(
             session, order=order, workflow=workflow, meta=_workflow_meta(workflow),

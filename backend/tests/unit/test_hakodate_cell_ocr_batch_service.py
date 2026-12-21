@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from test_modernization_owned_ocr_workflow import owned_producer  # noqa: F401
 
-from src.services import hakodate_cell_ocr_batch_service
+from src.services import config_service, hakodate_cell_ocr_batch_service
 from src.services.hakodate_cell_ocr_batch_service import (
     _accepted_header_intersection_points,
     _analysis_to_yomitoku_words,
@@ -407,19 +407,15 @@ def _component_captured_config(template_id):
     }}
 
 
-def test_fax_template_for_manifest_item_uses_captured_selected_template(monkeypatch) -> None:
-    calls = []
+@pytest.fixture
+def forbid_template_lookup(monkeypatch):
+    def fail_lookup(*args, **kwargs):
+        pytest.fail("captured template validation must not consult the current master")
 
-    def fake_get_facility_config_for_template(facility_id, template_id):
-        calls.append((facility_id, template_id))
-        raise AssertionError("captured input must not consult the current master")
+    monkeypatch.setattr(config_service, "get_facility_config_for_template", fail_lookup)
 
-    monkeypatch.setattr(
-        hakodate_cell_ocr_batch_service.config_service,
-        "get_facility_config_for_template",
-        fake_get_facility_config_for_template,
-    )
 
+def test_fax_template_for_manifest_item_uses_captured_selected_template(forbid_template_lookup) -> None:
     captured = _component_captured_config("fax_layout_floor_2f3f_v1")
     template = hakodate_cell_ocr_batch_service._fax_template_for_manifest_item(  # noqa: SLF001
         {
@@ -430,22 +426,12 @@ def test_fax_template_for_manifest_item_uses_captured_selected_template(monkeypa
         "FAC00010",
     )
 
-    assert calls == []
     assert template == captured["facility"]["fax_template"]
     assert template["template_id"] == "fax_layout_floor_2f3f_v1"
     assert template["columns"][0]["source_index"] == 4
 
 
-def test_fax_template_for_manifest_item_ignores_competing_embedded_template(monkeypatch) -> None:
-    def fail_get_facility_config_for_template(_facility_id, _template_id):  # pragma: no cover
-        raise AssertionError("captured fax_template should not hit config lookup")
-
-    monkeypatch.setattr(
-        hakodate_cell_ocr_batch_service.config_service,
-        "get_facility_config_for_template",
-        fail_get_facility_config_for_template,
-    )
-
+def test_fax_template_for_manifest_item_ignores_competing_embedded_template(forbid_template_lookup) -> None:
     captured = _component_captured_config("embedded")
     template = hakodate_cell_ocr_batch_service._fax_template_for_manifest_item(  # noqa: SLF001
         {"fax_template": {"template_id": "competing-legacy"}, "configured_input": captured},
@@ -457,12 +443,7 @@ def test_fax_template_for_manifest_item_ignores_competing_embedded_template(monk
 
 
 @pytest.mark.parametrize("invalid", ["missing", "policy", "template_id"])
-def test_fax_template_for_manifest_item_refuses_invalid_capture_without_fallback(monkeypatch, invalid):
-    def fail_lookup(*args):
-        raise AssertionError("invalid capture must not fall back to the current master")
-
-    monkeypatch.setattr(hakodate_cell_ocr_batch_service.config_service,
-                        "get_facility_config_for_template", fail_lookup)
+def test_fax_template_for_manifest_item_refuses_invalid_capture_without_fallback(forbid_template_lookup, invalid):
     captured = _component_captured_config("embedded")
     item = {"fax_template_id": "embedded", "fax_template": captured["facility"]["fax_template"],
             "configured_input": captured}

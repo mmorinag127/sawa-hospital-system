@@ -5,6 +5,7 @@ import hashlib
 from collections import OrderedDict
 from threading import Lock
 
+from .commands import _selected_draft
 from .commands import Any
 from .commands import Order
 from .commands import OrderWorkflowState
@@ -284,8 +285,8 @@ def propose_sheet_auto_edit(
         workflow = _get_workflow(session, order.id)
         review_sheet = sheet if isinstance(sheet, dict) else None
         if review_sheet is None and workflow is not None and workflow.draft_id:
-            draft = session.get(OrderSheetDraft, workflow.draft_id)
-            if draft is not None and draft.order_id == order.id and isinstance(draft.draft_sheet_json, dict):
+            draft = _selected_draft(session, order, workflow)
+            if draft is not None and isinstance(draft.draft_sheet_json, dict):
                 review_sheet = dict(draft.draft_sheet_json)
         if review_sheet is None:
             return None, "sheet_required"
@@ -694,8 +695,8 @@ def get_saved_sheet(order_id: str) -> tuple[dict[str, Any] | None, str | None]:
             return None, "workflow_not_initialized"
         if not workflow.draft_id:
             return None, "saved_sheet_missing"
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order.id:
+        draft = _selected_draft(session, order, workflow)
+        if draft is None:
             return None, "saved_sheet_missing"
         workflow_template_version_id, template_error = _require_existing_workflow_template_version(
             session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
@@ -1199,10 +1200,10 @@ def run_sheet_anomaly_review(
         review_sheet = sheet if isinstance(sheet, dict) else None
         if review_sheet is None and not workflow.draft_id:
             return None, "saved_sheet_required"
-        draft = session.get(OrderSheetDraft, workflow.draft_id) if workflow.draft_id else None
         source_saved_sheet_id = None
         if review_sheet is None:
-            if draft is None or draft.order_id != order.id:
+            draft = _selected_draft(session, order, workflow)
+            if draft is None:
                 return None, "saved_sheet_missing"
             workflow_template_version_id, template_error = _require_existing_workflow_template_version(
                 session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
@@ -1231,12 +1232,8 @@ def run_sheet_anomaly_review(
         anomaly_review["sheet_hash"] = sheet_hash
         anomaly_review['quantity_value_version'] = 1
         meta = _workflow_meta(workflow)
-        if sheet is None:
-            meta["anomaly_review_id"] = anomaly_review_id
-            meta["anomaly_review"] = anomaly_review
-        else:
-            meta["anomaly_review_id"] = anomaly_review_id
-            meta["anomaly_review"] = anomaly_review
+        meta["anomaly_review_id"] = anomaly_review_id
+        meta["anomaly_review"] = anomaly_review
         _set_pre_save_check(
             meta,
             "anomaly_review",

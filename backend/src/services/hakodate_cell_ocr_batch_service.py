@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .hakodate_word_conversion import _analysis_to_yomitoku_words, _serialize_yomitoku_results
 from .hakodate_cell_preparation import (
     _dark_horizontal_band_score,
     _reject_destructive_row_dewarp,
@@ -39,7 +40,12 @@ import numpy as np
 from openpyxl.utils import get_column_letter
 from PIL import Image, ImageDraw, ImageFont
 
-from src.services import config_service, hakodate_assignment_service, hakodate_physical_menu_row_service
+from src.services import hakodate_assignment_service
+from src.services.hakodate_template_input import captured_fax_template as _fax_template_for_manifest_item
+from src.services.hakodate_physical_menu_row_service import (
+    physical_row_count_from_sheet,
+    resolve_fax_menu_row_indexes as _validate_menu_day_boundaries,
+)
 from src.services import hakodate_ocr_evidence_service
 from src.services.storage_service import load_bytes_from_uri
 from src.services.hakodate_fixed_quad_registration_service import (
@@ -194,137 +200,6 @@ def _load_yomitoku_ocr_words():
         if exc.name not in {"app", "app.yomitoku_runner"}:
             raise
     return _local_yomitoku_ocr_words
-
-
-def _coerce_jsonable(value: object) -> Any:
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(key): _coerce_jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_coerce_jsonable(item) for item in value]
-    if hasattr(value, "tolist"):
-        try:
-            return _coerce_jsonable(value.tolist())
-        except Exception:
-            pass
-    if hasattr(value, "item"):
-        try:
-            return value.item()
-        except Exception:
-            pass
-    return str(value)
-
-
-def _serialize_yomitoku_results(results: object) -> dict[str, Any] | None:
-    if isinstance(results, dict):
-        return _coerce_jsonable(results)
-    for method_name, kwargs in (
-        ("model_dump", {"mode": "python"}),
-        ("model_dump", {}),
-        ("to_dict", {}),
-        ("dict", {}),
-        ("to_json", {}),
-        ("json", {}),
-    ):
-        method = getattr(results, method_name, None)
-        if not callable(method):
-            continue
-        try:
-            serialized = method(**kwargs)
-        except TypeError:
-            try:
-                serialized = method()
-            except Exception:
-                continue
-        except Exception:
-            continue
-        if isinstance(serialized, str):
-            try:
-                serialized = json.loads(serialized)
-            except Exception:
-                continue
-        if isinstance(serialized, dict):
-            return _coerce_jsonable(serialized)
-    return None
-
-
-def _normalize_yomitoku_box(box: object, *, width: int, height: int) -> list[float] | None:
-    if not isinstance(box, (list, tuple)) or len(box) != 4:
-        return None
-    try:
-        x0, y0, x1, y1 = [float(item) for item in box]
-    except Exception:
-        return None
-    if max(abs(x0), abs(y0), abs(x1), abs(y1)) > 1.0:
-        if width <= 0 or height <= 0:
-            return None
-        x0 /= float(width)
-        x1 /= float(width)
-        y0 /= float(height)
-        y1 /= float(height)
-    x0 = max(0.0, min(1.0, x0))
-    x1 = max(0.0, min(1.0, x1))
-    y0 = max(0.0, min(1.0, y0))
-    y1 = max(0.0, min(1.0, y1))
-    return [x0, y0, x1, y1]
-
-
-def _center_from_yomitoku_points(points: object) -> tuple[float, float] | None:
-    if not isinstance(points, list) or not points:
-        return None
-    xs: list[float] = []
-    ys: list[float] = []
-    for point in points:
-        if not isinstance(point, (list, tuple)) or len(point) < 2:
-            continue
-        try:
-            xs.append(float(point[0]))
-            ys.append(float(point[1]))
-        except Exception:
-            continue
-    if not xs or not ys:
-        return None
-    return sum(xs) / len(xs), sum(ys) / len(ys)
-
-
-def _analysis_to_yomitoku_words(
-    analysis: dict[str, Any] | None,
-    *,
-    width: int,
-    height: int,
-) -> list[dict[str, Any]]:
-    if not isinstance(analysis, dict):
-        return []
-    raw_words = analysis.get("words")
-    if not isinstance(raw_words, list):
-        return []
-    words: list[dict[str, Any]] = []
-    for raw_word in raw_words:
-        if not isinstance(raw_word, dict):
-            continue
-        text = str(raw_word.get("content") or raw_word.get("contents") or "").strip()
-        if not text:
-            continue
-        box = _normalize_yomitoku_box(raw_word.get("box"), width=width, height=height)
-        if box is not None:
-            x_center = (box[0] + box[2]) / 2.0
-            y_center = (box[1] + box[3]) / 2.0
-        else:
-            center = _center_from_yomitoku_points(raw_word.get("points"))
-            if center is None or width <= 0 or height <= 0:
-                continue
-            x_center = center[0] / float(width)
-            y_center = center[1] / float(height)
-        words.append(
-            {
-                "text": text,
-                "x": max(0.0, min(1.0, float(x_center))),
-                "y": max(0.0, min(1.0, float(y_center))),
-                "box": box,
-            }
-        )
-    return words
 
 
 def _get_local_yomitoku_analyzer(device: str, visualize: bool):
@@ -778,45 +653,6 @@ def _materialize_best_method_item_paths(*, item: dict[str, Any], output_dir: Pat
     return resolved
 
 
-def _fax_template_for_manifest_item(item: dict[str, Any], facility_code: str) -> dict[str, Any] | None:
-    template_id = (
-        str(
-            item.get("fax_template_id")
-            or item.get("template_id")
-            or item.get("resolved_template_id")
-            or ""
-        ).strip()
-        or None
-    )
-    captured = item.get("configured_input")
-    if not isinstance(captured, dict) or not isinstance(captured.get("facility"), dict) or not isinstance(captured.get("policy"), dict):
-        raise ValueError("hakodate_captured_config_required")
-    facility_config = dict(captured["facility"])
-    if facility_config.get("facility_id") != facility_code:
-        raise ValueError("hakodate_captured_facility_mismatch")
-    config_service._validate_authored_facility_config(facility_config, template_id)
-    page = facility_config["fax_template"].get("page")
-    if type(page) is not int or page <= 0:
-        raise ValueError("geometry_template_page_required")
-    return facility_config["fax_template"]
-
-
-def _draft_sheet_body_row_count(draft_sheet: dict[str, Any] | None) -> int:
-    count, _source = hakodate_physical_menu_row_service.physical_row_count_from_sheet(draft_sheet)
-    return count
-
-
-def _draft_sheet_body_row_count_source(draft_sheet: dict[str, Any] | None) -> str:
-    _count, source = hakodate_physical_menu_row_service.physical_row_count_from_sheet(draft_sheet)
-    return source
-
-
-def _validate_menu_day_boundaries(sheet: dict[str, Any], row_match: dict[str, Any]) -> list[int]:
-    return hakodate_physical_menu_row_service.resolve_fax_menu_row_indexes(sheet, row_match)
-
-
-
-
 @reuse_line_masks()
 def _build_preprocess_for_ocr(
     *,
@@ -856,7 +692,7 @@ def _build_preprocess_for_ocr(
         manifest_template_bbox=item["template_bbox"],
     )
     del template
-    target_body_count = _draft_sheet_body_row_count(draft_sheet)
+    target_body_count, body_count_source = physical_row_count_from_sheet(draft_sheet)
     if target_body_count <= 0:
         raise ValueError("physical_menu_rows_unresolved")
     row_axis_ys = [float(value) for value in template_ys]
@@ -938,7 +774,7 @@ def _build_preprocess_for_ocr(
         "reason": "observed_fax_boundaries_including_blank_bands",
         "row_axis_source": "fax_intersections",
         "draft_body_row_count": target_body_count,
-        "draft_body_row_count_source": _draft_sheet_body_row_count_source(draft_sheet),
+        "draft_body_row_count_source": body_count_source,
         "detected_body_band_count": detected_body_count,
         "non_target_band_count": detected_body_count - target_body_count,
         "menu_body_row_indexes": menu_row_indexes,
