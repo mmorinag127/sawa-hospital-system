@@ -1944,7 +1944,11 @@ def test_real_final_confirm_fixture_producer_rejects_invalid_source(accepted_out
                 for item in session.query(model).filter(model.name == "own-1").all():
                     item.qty_per_serving = None
     result, error = workflow.run_bagging(order_id, expected_revision=revision)
-    assert result is None
+    if fault == "malformed_quantity":
+        assert result is None
+    else:
+        assert result["status"] == "unresolved"
+        assert result["affected_lines"]
     assert error == ("sheet_quantity_review_required" if fault == "malformed_quantity" else "menu_amount_unresolved")
     with session_scope() as session:
         state = session.get(OrderWorkflowState, order_id)

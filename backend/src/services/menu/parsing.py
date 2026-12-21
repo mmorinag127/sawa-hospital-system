@@ -1,5 +1,6 @@
 """Parsing implementation for menu_service."""
 from typing import TYPE_CHECKING
+from .piece_bagging_policy import piece_menu_patch
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -418,6 +419,10 @@ def _apply_rule_payloads_to_items(items: list[dict], rules: list[dict]) -> list[
     for item in items:
         updated = dict(item)
         explicit_fields = set(_extract_master_patch(item, _MASTER_FIELDS))
+        suggestion = piece_menu_patch(item.get("name"), item.get("category"), item.get("unit_type"), item.get("qty_per_serving"))
+        for field, value in suggestion.items():
+            if field not in explicit_fields:
+                updated[field] = value
         if rules:
             matches = [rule for rule in rules if _rule_applies_to_item(rule, item)]
             if matches:

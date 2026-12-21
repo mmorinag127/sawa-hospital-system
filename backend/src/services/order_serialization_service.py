@@ -341,6 +341,8 @@ def _resolve_menu_amounts(order: Order) -> tuple[dict, dict]:
                             "date": menu_date.isoformat() if menu_date else None,
                             "daypart": daypart,
                             "menu_name": garnish_name,
+                            "parent_menu_name": str(line.menu_name).strip(),
+                            "is_garnish": True,
                             "diet_type": diet,
                             "area_id": getattr(line, "area_id", None),
                             "unresolved_fields": garnish_fields,

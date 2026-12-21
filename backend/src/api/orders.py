@@ -1301,6 +1301,14 @@ def _workflow_v2_or_404(result: tuple[dict | None, str | None]) -> dict:
     payload, error = result
     if error == "order_not_found":
         raise HTTPException(status_code=404, detail=error)
+    if error == order_workflow_v2_service.MENU_AMOUNT_UNRESOLVED:
+        from src.services.order_serialization_service import MENU_AMOUNT_MESSAGE
+
+        raise HTTPException(status_code=400, detail={
+            "error": error,
+            "message": (payload or {}).get("message") or MENU_AMOUNT_MESSAGE,
+            "menu_amount_resolution": payload or {},
+        })
     if error == "validation_error":
         detail = dict(payload or {})
         detail.setdefault("error", "validation_error")

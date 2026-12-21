@@ -210,6 +210,9 @@ def _build_bags(order: dict, packaging_policy: dict, quantity_rules: dict) -> li
                 key_parts.append(line.get("source_diet_type"))
                 continue
             key_parts.append(line.get(part))
+        if line.get("_separate_sauce_source"):
+            key_parts.extend((line["menu_name"], line.get("source_diet_type") or line.get("diet_type"),
+                              line.get("area_id"), line.get("_derived_accessory_kind")))
         key = tuple(key_parts)
         if key not in grouped:
             grouped[key] = {
@@ -278,7 +281,7 @@ def _max_servings_for_bag(bag: dict) -> int | None:
         per_value = float(per_serving)
     except Exception:
         return None
-    if bag_max_value <= 0 or per_value <= 0:
+    if not (0 < bag_max_value < math.inf and 0 < per_value < math.inf):
         return None
     unit = _normalize_unit_type(bag.get("menu_unit_type"))
     bag_unit = _normalize_unit_type(bag.get("menu_bag_max_unit")) or unit

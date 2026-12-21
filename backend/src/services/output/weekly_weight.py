@@ -97,7 +97,9 @@ def _weekly_weight_slot_for_line(line: dict) -> str:
     daypart = {"朝": "朝", "朝食": "朝", "昼": "昼", "昼食": "昼", "夕": "夕", "夕食": "夕"}.get(raw_daypart)
     if daypart is None:
         raise ValueError("weekly_weight_daypart_unresolved")
-    slot = _normalize_weekly_weight_slot(line.get("menu_category"))
+    category = (line.get("parent_menu_category") if line.get("_derived_accessory_kind") == "separate_sauce"
+                else line.get("menu_category"))
+    slot = _normalize_weekly_weight_slot(category)
     if slot == "主":
         slot = {"朝": "副①", "昼": "主Ａ", "夕": "主"}[daypart]
     if slot not in dict(_WEEKLY_WEIGHT_DAYPART_SLOTS)[daypart]:
@@ -129,7 +131,8 @@ def _weekly_weight_format_amount(amounts: dict[str, float]) -> Any:
             return f"{main}{separator}{garnish_label}{_format_number(display_value)}"
         return main
     parts: list[str] = []
-    for unit, raw_value in sorted(amounts.items(), key=lambda item: item[0]):
+    separate = amounts.get("__separate_sauce__")
+    for unit, raw_value in sorted(amounts.items(), key=lambda item: (bool(separate and item[0] == "g"), item[0])):
         if str(unit).startswith("__"):
             continue
         try:
@@ -139,7 +142,7 @@ def _weekly_weight_format_amount(amounts: dict[str, float]) -> Any:
         if not math.isfinite(value):
             continue
         if unit == "g":
-            parts.append(round(value / 1000, 1))
+            parts.append(round(value / 1000, 4 if separate else 1))
         else:
             parts.append(f"{_format_number(value)}{unit}")
     if not parts:
@@ -163,6 +166,8 @@ def _weekly_weight_rule_garnish_label(menu_name: str, diet: str) -> tuple[str, s
 
 
 def _weekly_weight_add_amount(target: dict[str, float], line: dict, quantity: float) -> None:
+    if line.get("_derived_accessory_kind") == "separate_sauce":
+        target["__separate_sauce__"] = True
     literal = line.get("actual_amount_label") or line.get("weekly_weight_amount_label")
     if literal not in (None, ""):
         target["__literal__"] = str(literal)
@@ -397,14 +402,15 @@ def _weekly_weight_collect_rows(
                     },
                 )
                 diet = _normalize_diet_key(line.get("diet_type")) or ""
-                menu_name = str(line.get("menu_name") or "").strip()
+                menu_name = str(line.get("_separate_sauce_source") or line.get("menu_name") or "").strip()
+                servings = 0 if line.get("_derived_accessory_kind") == "separate_sauce" else quantity_value
                 if diet in _WEEKLY_WEIGHT_SOFT_MIXER_DIETS:
                     row["soft_mixer_menu"] = row["soft_mixer_menu"] or menu_name
-                    row["soft_mixer_quantity"] = round(row["soft_mixer_quantity"] + quantity_value, 4)
+                    row["soft_mixer_quantity"] = round(row["soft_mixer_quantity"] + servings, 4)
                     _weekly_weight_add_amount(row["soft_mixer_amounts"], line, quantity_value)
                 elif diet in _WEEKLY_WEIGHT_REGULAR_DIETS or not diet:
                     row["regular_menu"] = row["regular_menu"] or menu_name
-                    row["regular_quantity"] = round(row["regular_quantity"] + quantity_value, 4)
+                    row["regular_quantity"] = round(row["regular_quantity"] + servings, 4)
                     _weekly_weight_add_amount(row["regular_amounts"], line, quantity_value)
     return rows
 
