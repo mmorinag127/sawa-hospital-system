@@ -15,5 +15,7 @@ deploy_units:
     test_command: task backend_test_us_all
   agent-runtime:
     context: .
-    dockerfile: agent_runtime/Dockerfile
+    dockerfile:
+      stg: agent_runtime/Dockerfile.direct
+      prod: agent_runtime/Dockerfile
     test_command: task agent_test
