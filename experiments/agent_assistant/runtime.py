@@ -25,7 +25,7 @@ def verify_source(root, manifest):
 
 
 def configuration(root):
-    from .ledger_namespace import DIRECT_CLOUD
+    from .ledger_namespace import DIRECT_AUTH_URL, DIRECT_CLOUD
     if os.environ.get('SAWA_ASSISTANT_LEDGER') and not DIRECT_CLOUD:
         raise RuntimeError('直接接続の台帳と実行環境が一致しません')
     root = Path(root)
@@ -40,7 +40,7 @@ def configuration(root):
         if DIRECT_CLOUD:
             expected = {domain: f'https://{service}-stg-avlnzjjrca-dt.a.run.app'
                         for domain, service in [('hospital','worker'), ('shift','shift-api'), ('school-lunch','price-api')]}
-            if endpoints != expected or os.environ.get('PORTAL_AUTH_ME_URL') != expected['hospital'] + '/portal/auth/me':
+            if endpoints != expected or os.environ.get('PORTAL_AUTH_ME_URL') != DIRECT_AUTH_URL:
                 raise RuntimeError('stg通常業務の接続先が一致しません')
         return {'initial_provider': 'gemini', 'run_cap_cents': 300, 'direct_api': endpoints,
                 'durability': 'cloud-sql-direct' if DIRECT_CLOUD else 'local',

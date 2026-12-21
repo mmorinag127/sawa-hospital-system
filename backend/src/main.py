@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from src.api.auth import AUTH_PROVIDER
 from src.api import (
     auth_config,
     health,
@@ -22,7 +23,6 @@ from src.api import (
     totals,
     base_menus,
     system,
-    portal,
 )
 from src.services import facility_service, facility_template_version_service, menu_service
 from src.services.ocr_evidence_service import SelectedEvidenceRejected
@@ -64,7 +64,9 @@ app.include_router(retired_ocr_routes.router)
 app.include_router(ocr_registry.router, prefix="")
 app.include_router(base_menus.router, prefix="")
 app.include_router(system.router, prefix="")
-app.include_router(portal.router, prefix="")
+if AUTH_PROVIDER != "portal":
+    from src.api import portal
+    app.include_router(portal.router)
 app.include_router(staging_datasets.router)
 
 

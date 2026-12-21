@@ -4,10 +4,10 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(require('node:path').resol
 test('authenticated drawing proxy preserves question identity and source response protections',async()=>{
  const source=fs.readFileSync(require('node:path').resolve(__dirname,'../src/pages/api/assistant-trial/[[...path]].ts'),'utf8');const exports={},seen=[];
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'synthetic-web-token',API_PROXY_TARGET:'http://127.0.0.1:9000',SAWA_TRIAL_OPERATOR_ACCOUNT:'synthetic-operator'}},Buffer,URL,URLSearchParams,AbortSignal,fetch:async(url)=>{seen.push(url);return seen.length===1?new Response(JSON.stringify({account:'synthetic-operator'})):new Response('<svg/>',{headers:{'content-type':'image/svg+xml','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"sandbox; default-src 'none'"}});}});
+ vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'synthetic-web-token',API_PROXY_TARGET:'https://worker-stg-avlnzjjrca-dt.a.run.app',PORTAL_AUTH_PROXY_TARGET:'https://portal-auth-stg-avlnzjjrca-dt.a.run.app',SAWA_TRIAL_OPERATOR_ACCOUNT:'synthetic-operator'}},Buffer,URL,URLSearchParams,AbortSignal,fetch:async(url)=>{seen.push(url);return seen.length===1?new Response(JSON.stringify({account:'synthetic-operator'})):new Response('<svg/>',{headers:{'content-type':'image/svg+xml','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"sandbox; default-src 'none'"}});}});
  const headers={},res={status(n){this.code=n;return this},setHeader(k,v){headers[k]=v},send(v){this.body=v},json(v){this.body=v},end(){}};
  await exports.default({method:'GET',headers:{authorization:'Bearer synthetic-user-token'},query:{path:['runs','r1','question-drawings','a'.repeat(64)],question_id:'question-3'},async *[Symbol.asyncIterator](){}},res);
- assert.equal(res.code,200);assert.equal(new URL(seen[1]).searchParams.get('question_id'),'question-3');assert.equal(res.body.toString(),'<svg/>');assert.equal(headers['cache-control'],'no-store');assert.equal(headers['x-content-type-options'],'nosniff');assert.match(headers['content-security-policy'],/sandbox/);
+ assert.equal(seen[0],'https://portal-auth-stg-avlnzjjrca-dt.a.run.app/portal/auth/me');assert.equal(res.code,200);assert.equal(new URL(seen[1]).searchParams.get('question_id'),'question-3');assert.equal(res.body.toString(),'<svg/>');assert.equal(headers['cache-control'],'no-store');assert.equal(headers['x-content-type-options'],'nosniff');assert.match(headers['content-security-policy'],/sandbox/);
 });
 
 test('business mutations and artifact reads share a deadline while authentication stays bounded',async()=>{
@@ -20,7 +20,7 @@ test('business mutations and artifact reads share a deadline while authenticatio
   const exports={},timeouts=[],seen=[];
   const source=fs.readFileSync(require('node:path').resolve(__dirname,'../src/pages/api/assistant-trial/[[...path]].ts'),'utf8');
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-  vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'synthetic-web-token',API_PROXY_TARGET:'http://127.0.0.1:9000',SAWA_TRIAL_OPERATOR_ACCOUNT:'synthetic-operator'}},Buffer,URL,URLSearchParams,AbortSignal:{timeout(ms){timeouts.push(ms);return undefined}},fetch:async(url)=>{seen.push(url);return seen.length===1?new Response(JSON.stringify({account:'synthetic-operator'})):new Response('{}',{headers:{'content-type':'application/json'}});}});
+  vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'synthetic-web-token',API_PROXY_TARGET:'https://worker-stg-avlnzjjrca-dt.a.run.app',PORTAL_AUTH_PROXY_TARGET:'https://portal-auth-stg-avlnzjjrca-dt.a.run.app',SAWA_TRIAL_OPERATOR_ACCOUNT:'synthetic-operator'}},Buffer,URL,URLSearchParams,AbortSignal:{timeout(ms){timeouts.push(ms);return undefined}},fetch:async(url)=>{seen.push(url);return seen.length===1?new Response(JSON.stringify({account:'synthetic-operator'})):new Response('{}',{headers:{'content-type':'application/json'}});}});
   const res={status(n){this.code=n;return this},setHeader(){},send(){},json(){},end(){}};
   await exports.default({method,headers:{authorization:'Bearer synthetic-user-token'},query:{path:segments},async *[Symbol.asyncIterator](){}},res);
   assert.equal(res.code,200);assert.deepEqual(timeouts,[10000,expected]);
@@ -32,7 +32,7 @@ for (const mode of ['cookie', 'bad-origin', 'missing-csrf', 'wrong-operator', 'r
  const source=fs.readFileSync(require('node:path').resolve(__dirname,'../src/pages/api/assistant-trial/[[...path]].ts'),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{
   exports,require:()=>helper.exports,Headers,Buffer,URL,URLSearchParams,AbortSignal,
-  process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'server-only',API_PROXY_TARGET:'https://worker.invalid',SAWA_TRIAL_OPERATOR_ACCOUNT:'operator',PORTAL_PUBLIC_ORIGIN:origin}},
+  process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'server-only',API_PROXY_TARGET:'https://worker-stg-avlnzjjrca-dt.a.run.app',PORTAL_AUTH_PROXY_TARGET:'https://portal-auth-stg-avlnzjjrca-dt.a.run.app',SAWA_TRIAL_OPERATOR_ACCOUNT:'operator',PORTAL_PUBLIC_ORIGIN:origin}},
   fetch:async(url,options)=>{seen.push({url,options});return seen.length===1?new Response(JSON.stringify({account:mode==='wrong-operator'?'other':'operator'}),{status:mode==='revoked'?401:200}):new Response('safe-output');},
  });
  const res={headers:{},status(code){this.code=code;return this;},setHeader(key,value){this.headers[key]=value;},json(body){this.body=body;},send(body){this.body=body;},end(){}};
@@ -48,7 +48,7 @@ test('hospital permission exposes only the scoped service, ignoring caller ident
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  for(const [systems,path,status,enabled] of [[['hospital'],'tasks',200,true],[['shift'],'tasks',403,false],[['shift'],'access',200,false],[['hospital'],'access',200,true]]){
   const exports={}, seen=[];
-  vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,URL,URLSearchParams,Buffer,AbortSignal,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'test',API_PROXY_TARGET:'http://127.0.0.1:9000',SAWA_TRIAL_OPERATOR_ACCOUNT:'operator'}},fetch:async(url,init)=>{seen.push({url,init});return new Response(JSON.stringify({account:'staff',systems}));}});
+  vm.runInNewContext(code,{exports,require:()=>helper.exports,Headers,URL,URLSearchParams,Buffer,AbortSignal,process:{env:{SAWA_ASSISTANT_TRIAL_ENABLED:'true',SAWA_TRIAL_WEB_TOKEN:'test',API_PROXY_TARGET:'https://worker-stg-avlnzjjrca-dt.a.run.app',PORTAL_AUTH_PROXY_TARGET:'https://portal-auth-stg-avlnzjjrca-dt.a.run.app',SAWA_TRIAL_OPERATOR_ACCOUNT:'operator'}},fetch:async(url,init)=>{seen.push({url,init});return new Response(JSON.stringify({account:'staff',systems}));}});
   const res={status(n){this.code=n;return this},setHeader(){},send(){},json(v){this.data=v},end(){}};
   await exports.default({method:'GET',headers:{authorization:'Bearer staff','x-owner':'operator'},query:{path:[path]},async *[Symbol.asyncIterator](){}},res);
   assert.equal(res.code,status);

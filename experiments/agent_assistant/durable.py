@@ -571,7 +571,7 @@ class _ConnectionLease:
 
 def cloud_store(root, *, direct=False):
     import os
-    from .ledger_namespace import DIRECT_CLOUD
+    from .ledger_namespace import DIRECT_AUTH_URL, DIRECT_CLOUD
     if direct != DIRECT_CLOUD or (direct and os.environ.get('DB_HOST') != '/cloudsql/sawahospitalsystem:asia-northeast2:orders-stg'):
         raise RuntimeError('実行モードと履歴の保存先が一致しません')
     required = ('DB_HOST','DB_NAME','DB_USER','DB_PASSWORD')
@@ -583,7 +583,7 @@ def cloud_store(root, *, direct=False):
         '/cloudsql/sawahospitalsystem:asia-northeast2:orders-prod':
             'https://worker-prod-avlnzjjrca-dt.a.run.app/portal/auth/me',
     }
-    auth_url = targets.get(os.environ['DB_HOST'])
+    auth_url = DIRECT_AUTH_URL if direct else targets.get(os.environ['DB_HOST'])
     if (not auth_url or os.environ.get('PORTAL_AUTH_ME_URL') != auth_url
             or os.environ['DB_NAME'] != 'orders' or os.environ['DB_USER'] != 'orders_app'):
         raise RuntimeError('試用エージェントの認証先と永続化先の環境が一致しません')

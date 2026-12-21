@@ -1,4 +1,4 @@
-import { agentIdentity, workerIdentity } from "../../../services/workerIdentity";
+import { agentIdentity } from "../../../services/workerIdentity";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { portalProxyHeaders } from "../../../services/portalProxySession";
 
@@ -23,7 +23,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!token?.startsWith("Bearer ") || !process.env.API_PROXY_TARGET) {
     res.status(401).json({ detail: "SAWAへログインしてください" }); return;
   }
-  const auth = await fetch(`${process.env.API_PROXY_TARGET.replace(/\/$/, "")}/portal/auth/me`, { headers: { Authorization: token, ...(process.env.SAWA_WORKER_IAM === "1" ? await workerIdentity(process.env.API_PROXY_TARGET) : {}) }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
+  const environment = /^https:\/\/worker-(stg|prod)-avlnzjjrca-dt\.a\.run\.app$/.exec(process.env.API_PROXY_TARGET)?.[1];
+  const authority = process.env.PORTAL_AUTH_PROXY_TARGET;
+  if (!environment || authority !== `https://portal-auth-${environment}-avlnzjjrca-dt.a.run.app`) {
+    res.status(503).json({ detail: "認証サービスの接続先を確認できません" }); return;
+  }
+  const auth = await fetch(`${authority}/portal/auth/me`, {
+    headers: { Authorization: token }, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+  });
   if (!auth.ok) { res.status(auth.status).json({ detail: "SAWAの利用権限を確認できません" }); return; }
   const identity = await auth.json();
   const operator = process.env.SAWA_TRIAL_OPERATOR_ACCOUNT;
