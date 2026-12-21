@@ -148,16 +148,29 @@ def deploy(image, source_sha):
     # Detect revision or configuration changes after capture, before replacing.
     if ready_revision(service(environment)) != revision or exported(environment) != before:
         raise Blocked('Producer changed during capture')
-    with tempfile.TemporaryDirectory(prefix='stg-ocr-spec-', dir=os.environ.get('RUNNER_TEMP')) as directory:
-        path = Path(directory) / 'service.json'
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, 'w') as handle:
-            json.dump(desired, handle)
-        PHASE = 'replace_service'
-        cloud('run', 'services', 'replace', str(path), f'--region={REGION}')
+    # A retry may already be serving this exact source. Keep source, identity,
+    # dataset and post-deploy checks even when no replacement is necessary.
+    unchanged = False
+    if environment == 'stg' and comparable(before) == desired:
+        # context() has already matched the candidate manifest labels to the
+        # checked-out SHA. Bind that same digest to the live revision as well.
+        serving = cloud('run', 'revisions', 'describe', revision, f'--region={REGION}')
+        if serving.get('status', {}).get('imageDigest') != image:
+            raise Blocked('Serving producer digest differs from verified source')
+        unchanged = True
+    if not unchanged:
+        with tempfile.TemporaryDirectory(prefix='stg-ocr-spec-', dir=os.environ.get('RUNNER_TEMP')) as directory:
+            path = Path(directory) / 'service.json'
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, 'w') as handle:
+                json.dump(desired, handle)
+            PHASE = 'replace_service'
+            cloud('run', 'services', 'replace', str(path), f'--region={REGION}')
     PHASE = 'verify_ready_settings_iam_digest'
     current = service(environment)
     ready = ready_revision(current)
+    if unchanged and ready != revision:
+        raise Blocked('Producer changed during retry')
     if comparable(exported(environment)) != desired:
         raise Blocked('Producer settings changed during deployment')
     if cloud('run', 'services', 'get-iam-policy', target, f'--region={REGION}') != iam:

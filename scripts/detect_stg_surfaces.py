@@ -16,8 +16,24 @@ ISOLATED_CONTRACTS = frozenset({
 })
 
 
+# These two copies share a source in the platform catalog, but are separate
+# build inputs. The agent inherits the worker base and copies ocr_pipeline.
+OCR_BUILD_FILES = frozenset({
+    "onnx_ocr/" + name for name in (
+        "build-requirements.txt", "build.py", "core.py", "export_models.py",
+        "fuse.py", "generate.py", "pins.json", "split.py", "verify.py",
+    )
+} | {"prewarm_yomitoku_models.py"})
+WORKER_BUILD = {"backend/scripts/" + name for name in OCR_BUILD_FILES}
+OCR_BUILD = {"ocr_pipeline/scripts/" + name for name in OCR_BUILD_FILES} | {"ocr_pipeline/app/pdf_render.py"}
+
+
 def affected_units(path):
     """Report build inputs only. Deployment still requires verified compatible revisions."""
+    if path in WORKER_BUILD:
+        return ("worker", "agent")
+    if path in OCR_BUILD:
+        return ("producer", "worker", "agent")
     if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
                             "infra/ci/tests/", "experiments/agent_assistant/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
         *ISOLATED_CONTRACTS,
@@ -50,7 +66,7 @@ def units(paths):
         selected.update(set(targets) & {"web", "agent"})
         if "worker" in targets or "producer" in targets:
             selected.add("backend")
-            if not path.startswith(("backend/src/api/orders/", "backend/src/services/orders/", "ocr_pipeline/")):
+            if path not in WORKER_BUILD and not path.startswith(("backend/src/api/orders/", "backend/src/services/orders/", "ocr_pipeline/")):
                 selected.add("portal")
     return selected
 

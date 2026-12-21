@@ -2014,3 +2014,25 @@ def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inpu
         assert not reusable([*web, shared])
     assert candidate("web", ref, ["agent_runtime/release.json"], status, descriptor, labels, key)
     assert not candidate("web", ref, ["frontend/public/assistant-workflow.css"], status, descriptor, labels, key)
+
+
+def test_reviewed_ocr_paths_preserve_embedded_consumers_and_unknown_fallback():
+    from detect_stg_surfaces import WORKER_BUILD, OCR_BUILD, affected_units, units
+    from stg_web_build import candidate
+    source = 'a' * 40
+    revision = 'web-stg-00001-abc'
+    status = dict(latestReadyRevisionName=revision, latestCreatedRevisionName=revision,
+                  traffic=[dict(revisionName=revision, percent=100)])
+    descriptor = dict(metadata=dict(name=revision))
+    labels = {'sawa.git_sha':source, 'sawa.build_inputs':'same'}
+    for path in WORKER_BUILD | OCR_BUILD:
+        assert set(affected_units(path)) == ({'worker','agent'} if path in WORKER_BUILD
+                                             else {'worker','agent','producer'})
+        assert units([path]) == {'agent','backend'}
+        assert candidate('web', source, [path], status, descriptor, labels, 'same')
+        assert not candidate('web', source, [path], status, descriptor, labels, 'changed')
+        assert not candidate('web', source, [path,'frontend/src/pages/login.tsx'], status, descriptor, labels, 'same')
+        assert not candidate('agent', source, [path], status, descriptor, labels, 'same')
+        assert RUNNER.staging_path_plan([path], source) is None
+    for path in ('ocr_pipeline/scripts/unknown.py','backend/scripts/onnx_ocr/new.py'):
+        assert set(affected_units(path)) == {'worker','agent','web','producer'}

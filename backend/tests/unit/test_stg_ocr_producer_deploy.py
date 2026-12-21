@@ -262,3 +262,37 @@ def test_deploy_runner_configures_docker_with_existing_wif_before_producer():
         'gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet',
         'uv run --project backend --extra dev --frozen python scripts/stg_ocr_producer_deploy.py --image "$PRODUCER_IMAGE" --source-sha "$GITHUB_SHA"',
     ]
+
+
+@pytest.mark.parametrize('drift', [None, 'revision', 'iam', 'digest', 'settings'])
+def test_unchanged_retry_keeps_all_post_checks(environment, monkeypatch, drift):
+    before = mod.replacement(exported(), IMAGE)
+    checks = []
+    monkeypatch.setattr(mod, 'context', lambda image, sha: checks.append((image,sha)) or 'stg')
+    def cloud(*args, output='json'):
+        if args[:2] == ('projects', 'describe'):
+            return {'projectNumber':'167795504375'}
+        if args[:3] == ('run', 'services', 'describe'):
+            checks.append(output)
+            if output == 'export':
+                result = copy.deepcopy(before)
+                if drift == 'settings' and checks.count('export') == 3:
+                    result['spec']['template']['spec']['timeoutSeconds'] = 1
+                return result
+            return ready('new' if drift == 'revision' and checks.count('json') == 3 else 'old')
+        if args[:3] == ('run', 'services', 'get-iam-policy'):
+            checks.append('iam')
+            return {'bindings':[drift == 'iam' and checks.count('iam') > 1]}
+        if args[:3] == ('run', 'revisions', 'describe'):
+            checks.append('digest')
+            return {'status':{'imageDigest':'wrong' if drift == 'digest' else IMAGE}}
+        pytest.fail('identical retry attempted a write')
+    monkeypatch.setattr(mod, 'cloud', cloud)
+    if drift:
+        with pytest.raises(mod.Blocked):
+            mod.deploy(IMAGE, SHA)
+    else:
+        assert mod.deploy(IMAGE, SHA)['ready_revision'] == 'old'
+        assert checks.count('iam') == 2 and checks.count('digest') == 2
+        assert checks.index('digest') < len(checks) - 1
+    assert checks[0] == (IMAGE,SHA)
