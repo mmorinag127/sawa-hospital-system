@@ -1,11 +1,11 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import { formatDateTime, formatApiError } from "../helpers/formatting";
 import { recognitionReviewReason } from "../constants";
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function OcrSelectionPanel({ controller }: WorkflowPanelProps) {
-  const { ocrResults, ocrHistoryBeforeId, ocrHistoryLoading, setVisibleStep, displayLoading, displayReadyRef, pdfError, busy, setError, ocrPreviewMode, setOcrPreviewMode, selectedOcr, pdfUrl, canReviewQuad, loadOcrHistoryPage, loadOcrResultDetail, openRecognitionResume, loadRecognitionAcceptance, selectOcr, deleteOcr } = controller;
+export function OcrSelectionPanel({ ocrResults, ocrHistoryBeforeId, ocrHistoryLoading, setVisibleStep, displayLoading, displayReadyRef, pdfError, busy, setError, ocrPreviewMode, setOcrPreviewMode, selectedOcr, pdfUrl, canReviewQuad, loadOcrHistoryPage, loadOcrResultDetail, openRecognitionResume, loadRecognitionAcceptance, selectOcr, deleteOcr }: Pick<OrderWorkflowController,
+  "ocrResults" | "ocrHistoryBeforeId" | "ocrHistoryLoading" | "setVisibleStep" | "displayLoading" | "displayReadyRef" | "pdfError" | "busy" | "setError" | "ocrPreviewMode" | "setOcrPreviewMode" | "selectedOcr" | "pdfUrl" | "canReviewQuad" | "loadOcrHistoryPage" | "loadOcrResultDetail" | "openRecognitionResume" | "loadRecognitionAcceptance" | "selectOcr" | "deleteOcr">) {
   return (<section className="panel">
           <p className="step-tag">Step2</p>
           <header className="panel-header">

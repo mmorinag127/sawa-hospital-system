@@ -104,17 +104,12 @@ def save_sheet(
         workflow_meta = _workflow_meta(workflow)
         if require_pre_save_checks and not _pre_save_checks_completed(workflow_meta):
             return None, "sheet_pre_save_checks_required"
-        from src.services.initial_saved_import_service import get_binding
-        imported = get_binding(session, order.id)
-        context_error = None if imported is not None else _workflow_v2_projection_context_error(workflow_meta)
-        if context_error:
-            revision_error = _finalize_workflow_blocker(session, workflow, context_error)
-            return _serialize_workflow(workflow), revision_error or context_error
         workflow_template_version_id, template_error = _require_workflow_template_version_from_context(
             session,
             order=order,
             workflow=workflow,
             meta=workflow_meta,
+            require_confirmed_context=True,
         )
         if template_error:
             revision_error = _finalize_workflow_blocker(session, workflow, template_error)
@@ -153,18 +148,8 @@ def save_sheet(
         workflow.draft_id = draft.id
         workflow.template_version_id = draft.template_version_id
         workflow.confirmed_snapshot_id = None
-        workflow.state = "sheet_saved"
-        workflow.headline = "シートが保存されました"
-        workflow.primary_action = "run_bagging"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
-        meta = _workflow_meta(workflow)
-        meta["template_version_id"] = draft.template_version_id
-        meta["bagging_result_id"] = None
-        meta["output_bundle_id"] = None
-        _clear_pre_save_checks(meta)
-        _write_workflow_meta(workflow, meta)
+        state._publish_completed_step(workflow, "sheet_saved")
+        meta = state._retire_sheet_outputs(workflow, template_version_id=draft.template_version_id, clear_checks=True)
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return _serialize_workflow(workflow), revision_error

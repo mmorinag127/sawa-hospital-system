@@ -10,19 +10,32 @@ import urllib.request
 REPOSITORY = "mmorinag127/sawa-hospital-system"
 
 
-def surfaces(paths):
-    backend = frontend = False
-    for path in paths:
-        if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
+def affected_units(path):
+    """Report build inputs only. Deployment still requires verified compatible revisions."""
+    if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
                             "infra/ci/tests/", "experiments/agent_assistant/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
             "AGENTS.md", "infra/ci/staging_backend_scope.json", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
         }:
-            continue
-        if path.startswith(("frontend/", "agent_runtime/", "experiments/agent_assistant/")):
-            frontend = True
-        else:
-            # Backend changes also affect the Hospital code packaged in the agent.
-            backend = frontend = True
+        return ()
+    if re.fullmatch(r"experiments/agent_assistant/[^/]+[.]md", path):
+        return ()
+    if path == "frontend/public/assistant-workflow.css":
+        return ("web", "agent")
+    if path.startswith("frontend/"):
+        return ("web",)
+    if path.startswith(("agent_runtime/", "experiments/agent_assistant/")):
+        return ("agent",)
+    if path.startswith("backend/src/"):
+        return ("worker", "agent")
+    return ("web", "worker", "agent", "producer")
+
+
+def surfaces(paths):
+    backend = frontend = False
+    for path in paths:
+        units = affected_units(path)
+        backend |= "worker" in units or "producer" in units
+        frontend |= "web" in units or "agent" in units
     return backend, frontend
 
 

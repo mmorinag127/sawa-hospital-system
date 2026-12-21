@@ -427,7 +427,11 @@ export function ContextPanel({ controller }: WorkflowPanelProps) {
                       </Button>
                     </div>
                     <div className="facility-template-table-wrap">
-                      <FacilityTemplateEditor controller={controller} />
+                      <FacilityTemplateEditor
+          facilityTemplateColumnDraft={controller.facilityTemplateColumnDraft}
+          updateFacilityTemplateColumn={controller.updateFacilityTemplateColumn}
+          applyFacilityTemplateColumnSwap={controller.applyFacilityTemplateColumnSwap}
+          deleteFacilityTemplateColumn={controller.deleteFacilityTemplateColumn} />
                     </div>
                   </div>
                 ) : null}

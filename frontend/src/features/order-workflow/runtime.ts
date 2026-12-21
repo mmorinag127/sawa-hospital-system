@@ -334,8 +334,7 @@ export interface WorkflowRuntime {
   step3PreviewImageUrl: any;
   step3PreviewPdfUrl: any;
   canRenderSheetReviewValues: any;
-  effectiveAnomalyReviewConfirmed: boolean;
-  effectiveSheetReviewConfirmed: boolean;
+  sheetChecksReady: boolean;
   canSaveSheet: boolean;
   getHeaderAxisTimeoutMs: () => any;
   getHeaderAxisExpectedCount: () => any;

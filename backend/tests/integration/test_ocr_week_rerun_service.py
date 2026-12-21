@@ -102,7 +102,7 @@ def test_fetch_order_backup_bundle_captures_success_and_error_artifacts(tmp_path
     client.queue_get("/orders/ORD1/history", ApiJsonResult(status_code=200, ok=True, data={"items": []}), params={"limit": 123})
     client.queue_get("/orders/ORD1/ocr-raw", ApiJsonResult(status_code=404, ok=False, data={"detail": "ocr raw not found"}, error="ocr raw not found"))
 
-    bundle = fetch_order_backup_bundle(client, order_id="ORD1", history_limit=123)
+    bundle = fetch_order_backup_bundle(client, order_id="ORD1", history_limit=123, legacy_diagnostics=True)
     files = write_order_backup_bundle(output_root=tmp_path, bundle=bundle)
 
     assert bundle["artifacts"]["order"]["ok"] is True
@@ -201,3 +201,18 @@ def test_summarize_artifact_for_compare_compacts_relevant_fields():
     assert summary["ocr_status"] == "done"
     assert summary["line_count"] == 1
     assert isinstance(summary["line_digest"], str) and len(summary["line_digest"]) == 64
+
+
+def test_current_backup_uses_inspection_and_preserves_failure_without_legacy_requests(tmp_path):
+    client = _FakeClient()
+    for suffix in ("", "/ocr-output", "/ocr-history", "/ocr-raw"):
+        client.queue_get("/orders/O" + suffix, ApiJsonResult(200, True, {}))
+    client.queue_get("/orders/O/history", ApiJsonResult(200, True, {}), {"limit": 200})
+    client.queue_get("/orders/O/workflow-v2/inspection", ApiJsonResult(409, False, error="conflict"),
+                     {"include_ocr_results": True})
+    bundle = fetch_order_backup_bundle(client, order_id="O")
+    write_order_backup_bundle(output_root=tmp_path, bundle=bundle)
+    loaded = load_order_backup_bundle(output_root=tmp_path, order_id="O")
+    assert set(loaded["unavailable_artifacts"]) == {"ocr_pages", "ocr_sheet"}
+    assert loaded["artifacts"]["workflow_inspection"]["error"] == "conflict"
+    assert len(client.get_calls) == 6

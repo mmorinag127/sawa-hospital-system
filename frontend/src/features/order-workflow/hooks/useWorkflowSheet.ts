@@ -792,7 +792,7 @@ const { orderId } = runtime;
   }) as WorkflowRuntime["dismissSingleAnomalyWarning"];
 
   const invokeSaveSheet = ((...args: any[]) => {
-    const { orderId, setVisibleStep, selectedOcrResultRef, markSheetClean, executeSheetValidation, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, runAction, getSheetPayloadForAction } = runtime;
+    const { orderId, setVisibleStep, selectedOcrResultRef, markSheetClean, executeSheetValidation, sheetChecksReady, runAction, getSheetPayloadForAction } = runtime;
     const saveSheet = () =>
     runAction("Step3 sheet save", async ({ adopt }) => {
       // The PUT checks the captured revision. runAction reads the diff on conflict.
@@ -805,7 +805,7 @@ const { orderId } = runtime;
         throw new Error("保存できるシートがありません");
       }
       const sheetEditGeneration = sheetEditGenerationRef.current;
-      if (!effectiveAnomalyReviewConfirmed || !effectiveSheetReviewConfirmed) {
+      if (!sheetChecksReady) {
         throw new Error("シート保存前に、異常チェックとシート確認を完了してください。");
       }
       await executeSheetValidation((config) => apiClient.put<{ workflow?: WorkflowV2 }>(`/orders/${orderId}/workflow-v2/sheet`, {

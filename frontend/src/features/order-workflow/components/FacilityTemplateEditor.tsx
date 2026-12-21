@@ -1,11 +1,11 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import { columnRoleOptions } from "../constants";
 import { isQuantityRole } from "../helpers/facilityTemplate";
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function FacilityTemplateEditor({ controller }: WorkflowPanelProps) {
-  const { facilityTemplateColumnDraft, updateFacilityTemplateColumn, applyFacilityTemplateColumnSwap, deleteFacilityTemplateColumn } = controller;
+export function FacilityTemplateEditor({ facilityTemplateColumnDraft, updateFacilityTemplateColumn, applyFacilityTemplateColumnSwap, deleteFacilityTemplateColumn }: Pick<OrderWorkflowController,
+  "facilityTemplateColumnDraft" | "updateFacilityTemplateColumn" | "applyFacilityTemplateColumnSwap" | "deleteFacilityTemplateColumn">) {
   return (<table className="facility-template-table">
                         <thead>
                           <tr>

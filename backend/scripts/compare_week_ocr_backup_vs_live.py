@@ -127,7 +127,11 @@ def main() -> int:
     for order_dir in order_dirs:
         order_id = order_dir.name
         backup_bundle = load_order_backup_bundle(output_root=backup_dir, order_id=order_id)
-        live_bundle = fetch_order_backup_bundle(client, order_id=order_id, history_limit=max(1, int(args.history_limit)))
+        artifacts = backup_bundle["artifacts"]
+        live_bundle = fetch_order_backup_bundle(
+            client, order_id=order_id, history_limit=max(1, int(args.history_limit)),
+            legacy_diagnostics="workflow_inspection" not in artifacts and bool({"ocr_pages", "ocr_sheet"} & artifacts.keys()),
+        )
         comparison = compare_backup_bundle_to_live(backup_bundle=backup_bundle, live_bundle=live_bundle)
         comparison["compared_at"] = datetime.utcnow().isoformat() + "Z"
         comparisons.append(comparison)

@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function RowAxisPanel({ controller }: WorkflowPanelProps) {
-  const { setVisibleStep, rowAxisLoading, rowAxisMessage, setRowAxisMessage, rowAxisYs, rowDayBoundaries, setRowDayBoundaries, setDraggingRowAxisIndex, selectedRowAxisIndex, setSelectedRowAxisIndex, rowAxisAddMode, setRowAxisAddMode, busy, message, rowAxisReview, beginWorkflowEditorEdit, loadRowAxisReview, saveRowAxisAndRerun, deleteSelectedRowAxis, resetRowAxisYs, handleRowAxisPointerMove, handleRowAxisCanvasClick, rowAxisImageSrc, rowAxisImageWidth, rowAxisImageHeight, rowAxisWarning } = controller;
+export function RowAxisPanel({ setVisibleStep, rowAxisLoading, rowAxisMessage, setRowAxisMessage, rowAxisYs, rowDayBoundaries, setRowDayBoundaries, setDraggingRowAxisIndex, selectedRowAxisIndex, setSelectedRowAxisIndex, rowAxisAddMode, setRowAxisAddMode, busy, message, rowAxisReview, beginWorkflowEditorEdit, loadRowAxisReview, saveRowAxisAndRerun, deleteSelectedRowAxis, resetRowAxisYs, handleRowAxisPointerMove, handleRowAxisCanvasClick, rowAxisImageSrc, rowAxisImageWidth, rowAxisImageHeight, rowAxisWarning }: Pick<OrderWorkflowController,
+  "setVisibleStep" | "rowAxisLoading" | "rowAxisMessage" | "setRowAxisMessage" | "rowAxisYs" | "rowDayBoundaries" | "setRowDayBoundaries" | "setDraggingRowAxisIndex" | "selectedRowAxisIndex" | "setSelectedRowAxisIndex" | "rowAxisAddMode" | "setRowAxisAddMode" | "busy" | "message" | "rowAxisReview" | "beginWorkflowEditorEdit" | "loadRowAxisReview" | "saveRowAxisAndRerun" | "deleteSelectedRowAxis" | "resetRowAxisYs" | "handleRowAxisPointerMove" | "handleRowAxisCanvasClick" | "rowAxisImageSrc" | "rowAxisImageWidth" | "rowAxisImageHeight" | "rowAxisWarning">) {
   return (<section className="panel row-axis-review-panel">
           <p className="step-tag">Step1.7</p>
           <header className="panel-header">

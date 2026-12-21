@@ -481,17 +481,8 @@ def select_ocr_result(
         workflow.evidence_run_id = normalized_ocr_result_id
         workflow.draft_id = None
         workflow.confirmed_snapshot_id = None
-        workflow.state = "ocr_selected"
-        workflow.headline = "正解OCRが選択されました"
-        workflow.primary_action = "edit_sheet"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
-        meta = _workflow_meta(workflow)
-        meta["template_version_id"] = _normalize_id(workflow.template_version_id) or None
-        meta["bagging_result_id"] = None
-        meta["output_bundle_id"] = None
-        _write_workflow_meta(workflow, meta)
+        state._publish_completed_step(workflow, "ocr_selected")
+        state._retire_sheet_outputs(workflow, template_version_id=_normalize_id(workflow.template_version_id) or None, clear_checks=False)
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return _serialize_workflow(workflow), revision_error

@@ -123,7 +123,37 @@ export function SheetPanel({ controller }: WorkflowPanelProps) {
                 focusedColumnBox={controller.focusedColumnBox}
               />
               <div className="step3-sheet-pane">
-                <SheetReviewTools controller={controller} />
+                <SheetReviewTools
+          sheetPayload={controller.sheetPayload}
+          busy={controller.busy}
+          message={controller.message}
+          error={controller.error}
+          ocrConfidenceDisplayMode={controller.ocrConfidenceDisplayMode}
+          setOcrConfidenceDisplayMode={controller.setOcrConfidenceDisplayMode}
+          sheetAutoEditResult={controller.sheetAutoEditResult}
+          selectedAutoEditIndex={controller.selectedAutoEditIndex}
+          selectedAnomalyIndex={controller.selectedAnomalyIndex}
+          columnFillTarget={controller.columnFillTarget}
+          setColumnFillTarget={controller.setColumnFillTarget}
+          columnFillValue={controller.columnFillValue}
+          setColumnFillValue={controller.setColumnFillValue}
+          swapLeftColumn={controller.swapLeftColumn}
+          setSwapLeftColumn={controller.setSwapLeftColumn}
+          swapRightColumn={controller.swapRightColumn}
+          setSwapRightColumn={controller.setSwapRightColumn}
+          quantityColumnOptions={controller.quantityColumnOptions}
+          anomalyReview={controller.anomalyReview}
+          anomalyWarnings={controller.anomalyWarnings}
+          ocrOverlayItemMap={controller.ocrOverlayItemMap}
+          selectAnomalyWarning={controller.selectAnomalyWarning}
+          selectAutoEditPatch={controller.selectAutoEditPatch}
+          fillQuantityColumn={controller.fillQuantityColumn}
+          swapQuantityColumns={controller.swapQuantityColumns}
+          applyVisibleOcrSuggestions={controller.applyVisibleOcrSuggestions}
+          applySingleSheetAutoEditPatch={controller.applySingleSheetAutoEditPatch}
+          dismissSingleSheetAutoEditPatch={controller.dismissSingleSheetAutoEditPatch}
+          applySingleAnomalyCorrection={controller.applySingleAnomalyCorrection}
+          dismissSingleAnomalyWarning={controller.dismissSingleAnomalyWarning} />
                 <div className="sheet-table-wrap">
                   <SheetGrid
                     sheetPayload={controller.sheetPayload}

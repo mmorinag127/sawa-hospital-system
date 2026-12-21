@@ -58,6 +58,7 @@ def _require_workflow_template_version_from_context(
     order: Order,
     workflow: OrderWorkflowState,
     meta: dict[str, Any],
+    require_confirmed_context: bool = False,
 ) -> tuple[str | None, str | None]:
     from src.services.initial_saved_import_service import get_binding
     imported = get_binding(session, order.id)
@@ -65,6 +66,10 @@ def _require_workflow_template_version_from_context(
         if imported["snapshot"]["template"] is None:
             return None, "template_version_required"
         return imported["snapshot"]["template"]["id"], None
+    if require_confirmed_context:
+        context_error = _workflow_v2_projection_context_error(meta)
+        if context_error:
+            return None, context_error
     template_version_id, identity_error = _workflow_template_version_identity(workflow, meta)
     if identity_error == "template_version_mismatch":
         return None, identity_error

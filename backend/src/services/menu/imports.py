@@ -448,23 +448,30 @@ def get_menu_import_download(month_id, import_id):
 
 
 
+def _validated_import_preview(session, row, month_id, expected, resolutions, *, apply, input_expected):
+    if row.state == "applied":
+        raise menu_revision.RevisionConflict("import already applied; do not reapply")
+    if row.state != "review":
+        raise menu_revision.RevisionConflict("import is not in recorded review state; do not reapply")
+    menu_revision.require_monthly_token(expected, _import_token(session, row, captured=not apply))
+    if not apply:
+        menu_revision.require_monthly_token(input_expected, _monthly_snapshot_body(session, month_id)["revision"])
+    if apply:
+        if resolutions is not None and resolutions != row.review_json["resolutions"]:
+            raise menu_revision.RevisionConflict("save this exact review before applying")
+        resolutions = row.review_json["resolutions"]
+    content, preview = _preview_saved_import(session, row, resolutions)
+    return content, preview, resolutions
+
+
 def review_menu_import(month_id, import_id, expected, resolutions, *, apply=False, input_expected=None):
     with session_scope() as session:
         menu_revision.begin_monthly_snapshot(session, write=True)
         revision = _lock_month_revision(session, month_id, write=True)
         row = _saved_import(session, month_id, import_id)
-        if row.state == "applied":
-            raise menu_revision.RevisionConflict("import already applied; do not reapply")
-        if row.state != "review":
-            raise menu_revision.RevisionConflict("import is not in recorded review state; do not reapply")
-        menu_revision.require_monthly_token(expected, _import_token(session, row, captured=not apply))
-        if not apply:
-            menu_revision.require_monthly_token(input_expected, _monthly_snapshot_body(session, month_id)["revision"])
-        if apply:
-            if resolutions is not None and resolutions != row.review_json["resolutions"]:
-                raise menu_revision.RevisionConflict("save this exact review before applying")
-            resolutions = row.review_json["resolutions"]
-        content, preview = _preview_saved_import(session, row, resolutions)
+        content, preview, resolutions = _validated_import_preview(
+            session, row, month_id, expected, resolutions, apply=apply, input_expected=input_expected,
+        )
         if apply:
             if preview["issues"]:
                 raise MenuMasterResolutionRequired(preview["issues"])

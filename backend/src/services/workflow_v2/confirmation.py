@@ -68,12 +68,7 @@ def _prepare_output_review(order_id: str) -> tuple[dict[str, Any] | None, str | 
         meta["output_bundle_id"] = output_bundle["output_bundle_id"]
         meta["output_bundle"] = None
         _write_workflow_meta(workflow, meta)
-        workflow.state = "output_review"
-        workflow.headline = "出力内容を確認してください"
-        workflow.primary_action = "final_confirm"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "output_review")
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return {"workflow": _serialize_workflow(workflow)}, revision_error
@@ -240,12 +235,7 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
     meta["output_bundle"] = None
     _write_workflow_meta(workflow, meta)
     workflow.confirmed_snapshot_id = snapshot.id
-    workflow.state = "confirmed"
-    workflow.headline = "注文が確定されました"
-    workflow.primary_action = None
-    workflow.blockers_json = []
-    workflow.warnings_json = []
-    workflow.last_transition_at = _now()
+    state._publish_completed_step(workflow, "confirmed")
     revision_error = _finalize_workflow_mutation(session, workflow)
     if revision_error:
         return _serialize_workflow(workflow), revision_error

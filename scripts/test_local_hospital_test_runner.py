@@ -1497,3 +1497,15 @@ def test_slim_read_and_facility_changes_select_their_behavior_suites():
                 "ocr-original-targets-artifacts-and-operator-values"} <= set(scope["groups"])
     scope = select_modules(RUNNER.ROOT, ["backend/src/services/separate_sauce_policy.py"])
     assert "backend/tests/unit/test_separate_sauce_components.py" in scope["modules"]
+
+
+def test_deploy_surface_input_units_cover_shared_files_and_unknowns():
+    units = DEPLOY_SURFACES.affected_units
+    assert units("frontend/src/page.tsx") == ("web",)
+    assert units("frontend/public/assistant-workflow.css") == ("web", "agent")
+    assert units("backend/src/services/menu/imports.py") == ("worker", "agent")
+    assert units("experiments/agent_assistant/README.md") == ()
+    assert "experiments/agent_assistant/*.md" in (RUNNER.ROOT / ".dockerignore").read_text().splitlines()
+    assert units("agent_runtime/release.json") == ("agent",)
+    for path in ("unknown", "ocr_pipeline/main.py", "backend/migrations/001.sql"):
+        assert set(units(path)) == {"worker", "producer", "agent", "web"}

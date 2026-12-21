@@ -60,7 +60,7 @@ export function OutputPanel({ controller }: WorkflowPanelProps) {
                         <span className="group-count">{group.rows.length}件</span>
                       </div>
                       <div className="table-wrap">
-                        <BaggingTable controller={controller} group={group} />
+                        <BaggingTable group={group} />
                       </div>
                     </div>
                   ))}

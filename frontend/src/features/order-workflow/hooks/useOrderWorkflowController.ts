@@ -203,8 +203,7 @@ export function useOrderWorkflowController() {
     applyPreSaveState: { get: () => applyPreSaveState },
     selectedOcrSheetReviewBaseUrl: { get: () => selectedOcrSheetReviewBaseUrl },
     selectedOcrOverlayUrl: { get: () => selectedOcrOverlayUrl },
-    effectiveAnomalyReviewConfirmed: { get: () => effectiveAnomalyReviewConfirmed },
-    effectiveSheetReviewConfirmed: { get: () => effectiveSheetReviewConfirmed },
+    sheetChecksReady: { get: () => sheetChecksReady },
     getHeaderAxisTimeoutMs: { get: () => getHeaderAxisTimeoutMs },
     getHeaderAxisExpectedCount: { get: () => getHeaderAxisExpectedCount },
     selectedWeekValue: { get: () => selectedWeekValue },
@@ -369,11 +368,13 @@ export function useOrderWorkflowController() {
 
   const effectiveSheetReviewConfirmed = Boolean(preSaveStatus.sheet_review_confirmed);
 
+  const sheetChecksReady = preSaveStatus.ready !== false
+    && effectiveAnomalyReviewConfirmed && effectiveSheetReviewConfirmed;
+
   const canSaveSheet = Boolean(
     !displayLoading && displayReadyRef.current === "sheet" && workflow?.selected_ocr_result_id
     && sheetPayload
-    && effectiveAnomalyReviewConfirmed
-    && effectiveSheetReviewConfirmed,
+    && sheetChecksReady,
   );
 
   const selectedWeekValue = useMemo(

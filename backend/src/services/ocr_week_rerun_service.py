@@ -95,21 +95,33 @@ def fetch_order_backup_bundle(
     *,
     order_id: str,
     history_limit: int = 200,
+    legacy_diagnostics: bool = False,
 ) -> dict[str, Any]:
     endpoints = {
         "order": (f"/orders/{order_id}", None),
         "ocr_output": (f"/orders/{order_id}/ocr-output", None),
-        "ocr_pages": (f"/orders/{order_id}/ocr-pages", None),
-        "ocr_sheet": (f"/orders/{order_id}/ocr-sheet", None),
         "ocr_history": (f"/orders/{order_id}/ocr-history", None),
         "order_history": (f"/orders/{order_id}/history", {"limit": history_limit}),
         "ocr_raw": (f"/orders/{order_id}/ocr-raw", None),
     }
+    # Reproduce archived diagnostics only when comparing an old bundle.
+    if legacy_diagnostics:
+        endpoints["ocr_pages"] = (f"/orders/{order_id}/ocr-pages", None)
+        endpoints["ocr_sheet"] = (f"/orders/{order_id}/ocr-sheet", None)
+    else:
+        endpoints["workflow_inspection"] = (
+            f"/orders/{order_id}/workflow-v2/inspection", {"include_ocr_results": True},
+        )
     bundle: dict[str, Any] = {
         "order_id": order_id,
         "fetched_at": datetime.utcnow().isoformat() + "Z",
         "artifacts": {},
     }
+    if not legacy_diagnostics:
+        bundle["unavailable_artifacts"] = {
+            "ocr_pages": "legacy_order_workflow_disabled",
+            "ocr_sheet": "legacy_order_workflow_disabled",
+        }
     for name, (path, params) in endpoints.items():
         result = client.get_json(path, params=params)
         bundle["artifacts"][name] = asdict(result)

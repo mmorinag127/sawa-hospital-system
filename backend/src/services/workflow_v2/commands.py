@@ -434,22 +434,32 @@ def _set_pre_save_check(meta: dict[str, Any], key: str, *, sheet_hash: str, payl
 
 
 
+def _publish_completed_step(workflow: OrderWorkflowState, step: str) -> None:
+    workflow.state = step
+    workflow.headline, workflow.primary_action = _WORKFLOW_STATE_UI[step]
+    workflow.blockers_json = []
+    workflow.warnings_json = []
+    workflow.last_transition_at = _now()
+
+
+def _retire_sheet_outputs(workflow: OrderWorkflowState, *, template_version_id: str | None, clear_checks: bool) -> dict[str, Any]:
+    meta = _workflow_meta(workflow)
+    meta["template_version_id"] = template_version_id
+    meta["bagging_result_id"] = None
+    meta["output_bundle_id"] = None
+    if clear_checks:
+        _clear_pre_save_checks(meta)
+    _write_workflow_meta(workflow, meta)
+    return meta
+
+
 def _clear_pre_save_checks(meta: dict[str, Any]) -> None:
     meta["pre_save_checks"] = {}
 
 
 
 def _pre_save_checks_completed(meta: dict[str, Any]) -> bool:
-    checks = _workflow_pre_save_checks(meta)
-    anomaly = checks.get("anomaly_review")
-    sheet_review = checks.get("sheet_review")
-    return bool(
-        isinstance(anomaly, dict)
-        and isinstance(sheet_review, dict)
-        and anomaly.get("confirmed")
-        and sheet_review.get("confirmed")
-    )
-
+    return _pre_save_status_for_sheet(meta, "")["ready"]
 
 
 def _pre_save_status_for_sheet(meta: dict[str, Any], sheet_hash: str) -> dict[str, Any]:

@@ -1,10 +1,10 @@
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import { recognitionReviewReason } from "../constants";
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
 
-export function RecognitionReviewDialog({ controller }: WorkflowPanelProps) {
-  const { recognitionReview, recognitionValues, setRecognitionValues, recognitionReviewMode, busy, setError, capturePageOwner, ownsPageInput, recognitionReviewOwnerRef, saveRecognitionReview, acceptRecognitionReview, recognitionDisplayCells, canEditRecognitionReview, beginRecognitionEdit, closeRecognitionReview } = controller;
+export function RecognitionReviewDialog({ recognitionReview, recognitionValues, setRecognitionValues, recognitionReviewMode, busy, setError, capturePageOwner, ownsPageInput, recognitionReviewOwnerRef, saveRecognitionReview, acceptRecognitionReview, recognitionDisplayCells, canEditRecognitionReview, beginRecognitionEdit, closeRecognitionReview }: Pick<OrderWorkflowController,
+  "recognitionReview" | "recognitionValues" | "setRecognitionValues" | "recognitionReviewMode" | "busy" | "setError" | "capturePageOwner" | "ownsPageInput" | "recognitionReviewOwnerRef" | "saveRecognitionReview" | "acceptRecognitionReview" | "recognitionDisplayCells" | "canEditRecognitionReview" | "beginRecognitionEdit" | "closeRecognitionReview">) {
   return (<Dialog container={() => document.querySelector("main.order-workflow-v2-root")} open={recognitionReview !== null} onClose={closeRecognitionReview} fullWidth maxWidth="md">
             <DialogTitle>{recognitionReviewMode === "adopt" ? "読み取り結果の確認・採用" : "セル画像の確認・訂正"}</DialogTitle>
             <DialogContent>

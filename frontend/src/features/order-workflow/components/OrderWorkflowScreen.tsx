@@ -109,7 +109,10 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         </div>
       ) : null}
 
-      <WorkflowStepper controller={controller} />
+      <WorkflowStepper
+          visibleStep={controller.visibleStep}
+          setVisibleStep={controller.setVisibleStep}
+          stepLabels={controller.stepLabels} />
 
       {workflowInputReady ? <section className="step-page">
         {visibleStep === 1 ? (
@@ -117,19 +120,112 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         ) : null}
 
         {visibleStep === 1.5 ? (
-        <QuadReviewPanel controller={controller} />
+        <QuadReviewPanel
+          quadReviewLoading={controller.quadReviewLoading}
+          quadReviewMessage={controller.quadReviewMessage}
+          manualQuadMode={controller.manualQuadMode}
+          setManualQuadMode={controller.setManualQuadMode}
+          manualQuadPoints={controller.manualQuadPoints}
+          setManualQuadPoints={controller.setManualQuadPoints}
+          busy={controller.busy}
+          quadReview={controller.quadReview}
+          beginWorkflowEditorEdit={controller.beginWorkflowEditorEdit}
+          loadQuadReview={controller.loadQuadReview}
+          saveQuadAndRerun={controller.saveQuadAndRerun}
+          handleQuadImageClick={controller.handleQuadImageClick}
+          quadImageSrc={controller.quadImageSrc}
+          quadImageWidth={controller.quadImageWidth}
+          quadImageHeight={controller.quadImageHeight}
+          suggestedQuad={controller.suggestedQuad}
+          activeQuad={controller.activeQuad}
+          quadPolylinePoints={controller.quadPolylinePoints} />
         ) : null}
 
         {visibleStep === 1.6 ? (
-        <HeaderAxisPanel controller={controller} />
+        <HeaderAxisPanel
+          setVisibleStep={controller.setVisibleStep}
+          headerAxisLoading={controller.headerAxisLoading}
+          headerAxisMessage={controller.headerAxisMessage}
+          setHeaderAxisMessage={controller.setHeaderAxisMessage}
+          headerAxisXs={controller.headerAxisXs}
+          setDraggingHeaderAxisIndex={controller.setDraggingHeaderAxisIndex}
+          headerAxisTimeoutSeconds={controller.headerAxisTimeoutSeconds}
+          setHeaderAxisTimeoutSeconds={controller.setHeaderAxisTimeoutSeconds}
+          selectedHeaderAxisIndex={controller.selectedHeaderAxisIndex}
+          setSelectedHeaderAxisIndex={controller.setSelectedHeaderAxisIndex}
+          headerAxisAddMode={controller.headerAxisAddMode}
+          setHeaderAxisAddMode={controller.setHeaderAxisAddMode}
+          busy={controller.busy}
+          message={controller.message}
+          headerAxisReview={controller.headerAxisReview}
+          loadHeaderAxisReview={controller.loadHeaderAxisReview}
+          saveHeaderAxisAndRerun={controller.saveHeaderAxisAndRerun}
+          deleteSelectedHeaderAxis={controller.deleteSelectedHeaderAxis}
+          resetHeaderAxisXs={controller.resetHeaderAxisXs}
+          handleHeaderAxisPointerMove={controller.handleHeaderAxisPointerMove}
+          handleHeaderAxisCanvasClick={controller.handleHeaderAxisCanvasClick}
+          headerAxisImageSrc={controller.headerAxisImageSrc}
+          headerAxisImageWidth={controller.headerAxisImageWidth}
+          headerAxisImageHeight={controller.headerAxisImageHeight}
+          headerAxisCropX0={controller.headerAxisCropX0}
+          headerAxisCropY0={controller.headerAxisCropY0}
+          headerAxisDisplayYLevels={controller.headerAxisDisplayYLevels}
+          headerAxisExpectedCount={controller.headerAxisExpectedCount}
+          headerAxisCountWarning={controller.headerAxisCountWarning} />
         ) : null}
 
         {visibleStep === 1.7 ? (
-        <RowAxisPanel controller={controller} />
+        <RowAxisPanel
+          setVisibleStep={controller.setVisibleStep}
+          rowAxisLoading={controller.rowAxisLoading}
+          rowAxisMessage={controller.rowAxisMessage}
+          setRowAxisMessage={controller.setRowAxisMessage}
+          rowAxisYs={controller.rowAxisYs}
+          rowDayBoundaries={controller.rowDayBoundaries}
+          setRowDayBoundaries={controller.setRowDayBoundaries}
+          setDraggingRowAxisIndex={controller.setDraggingRowAxisIndex}
+          selectedRowAxisIndex={controller.selectedRowAxisIndex}
+          setSelectedRowAxisIndex={controller.setSelectedRowAxisIndex}
+          rowAxisAddMode={controller.rowAxisAddMode}
+          setRowAxisAddMode={controller.setRowAxisAddMode}
+          busy={controller.busy}
+          message={controller.message}
+          rowAxisReview={controller.rowAxisReview}
+          beginWorkflowEditorEdit={controller.beginWorkflowEditorEdit}
+          loadRowAxisReview={controller.loadRowAxisReview}
+          saveRowAxisAndRerun={controller.saveRowAxisAndRerun}
+          deleteSelectedRowAxis={controller.deleteSelectedRowAxis}
+          resetRowAxisYs={controller.resetRowAxisYs}
+          handleRowAxisPointerMove={controller.handleRowAxisPointerMove}
+          handleRowAxisCanvasClick={controller.handleRowAxisCanvasClick}
+          rowAxisImageSrc={controller.rowAxisImageSrc}
+          rowAxisImageWidth={controller.rowAxisImageWidth}
+          rowAxisImageHeight={controller.rowAxisImageHeight}
+          rowAxisWarning={controller.rowAxisWarning} />
         ) : null}
 
         {visibleStep === 2 ? (
-        <OcrSelectionPanel controller={controller} />
+        <OcrSelectionPanel
+          ocrResults={controller.ocrResults}
+          ocrHistoryBeforeId={controller.ocrHistoryBeforeId}
+          ocrHistoryLoading={controller.ocrHistoryLoading}
+          setVisibleStep={controller.setVisibleStep}
+          displayLoading={controller.displayLoading}
+          displayReadyRef={controller.displayReadyRef}
+          pdfError={controller.pdfError}
+          busy={controller.busy}
+          setError={controller.setError}
+          ocrPreviewMode={controller.ocrPreviewMode}
+          setOcrPreviewMode={controller.setOcrPreviewMode}
+          selectedOcr={controller.selectedOcr}
+          pdfUrl={controller.pdfUrl}
+          canReviewQuad={controller.canReviewQuad}
+          loadOcrHistoryPage={controller.loadOcrHistoryPage}
+          loadOcrResultDetail={controller.loadOcrResultDetail}
+          openRecognitionResume={controller.openRecognitionResume}
+          loadRecognitionAcceptance={controller.loadRecognitionAcceptance}
+          selectOcr={controller.selectOcr}
+          deleteOcr={controller.deleteOcr} />
         ) : null}
 
         {visibleStep === 3 ? (
