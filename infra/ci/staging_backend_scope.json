@@ -8,6 +8,12 @@
     "backend/tests/contract/test_current_sheet_source_parity.py::test_missing_or_changed_source_refuses_without_side_effects"
   ],
   "replace_groups_locally": ["backend/src/services/output/labels.py"],
+  "amount_read_targets": [
+    "backend/tests/unit/test_page_performance_projections.py::test_workflow_read_creates_one_pure_analysis_per_request",
+    "backend/tests/unit/test_modernization_workflow_read_receipt.py",
+    "backend/tests/unit/test_order_list_response_ownership.py",
+    "backend/tests/unit/test_snapshot_serialization_db_free.py"
+  ],
   "reviewed_local_targets": {
     "backend/src/services/order_serialization_service.py": [
       "backend/tests/unit/test_modernization_menu_amount_identity.py",
@@ -36,6 +42,7 @@
     ]
   },
   "staging_only_sources": {
+    "backend/constraints-yomitoku-cpu.txt": ["*"],
     "backend/src/services/orders/ingest.py": ["upload-route-contracts", "ingest-persistence"],
     "backend/src/services/ingest_delivery_successor_service.py": ["upload-route-contracts", "ingest-persistence"],
     "backend/src/services/monthly_menu_identity_schema.py": ["monthly-menu-schema"]

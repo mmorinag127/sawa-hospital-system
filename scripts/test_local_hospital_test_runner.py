@@ -412,6 +412,38 @@ class ReceiptContractTest(unittest.TestCase):
                     AGENT_RUNNER.main()
                 execute.assert_not_called()
 
+    def test_only_amount_body_can_use_reviewed_read_subset(self):
+        from backend_test_scope import ORDER_SOURCE, select_modules
+        old = b"def _resolve_menu_amounts(order):\n    return 1\n"
+        new = old.replace(b'return 1', b'return 2')
+        for after, release, expected in [(new, False, True), (new, True, False),
+                (new + b'x = 1\n', False, False), (new.replace(b'order', b'other'), False, False),
+                (new + new, False, False), (b'bad(', False, False), (old, False, False)]:
+            result = select_modules(RUNNER.ROOT, [ORDER_SOURCE], release=release,
+                                    order_versions=(old, after), import_index={})
+            self.assertEqual(result['amount_body_only'], expected)
+            self.assertEqual('page-read-results-and-response-ownership' in result['groups'], not expected)
+            self.assertIn('backend/tests/unit/test_h2_derived_accessory_identity.py', result['modules'])
+
+    def test_direct_imports_supplement_groups_even_for_aliases_and_local_imports(self):
+        from backend_test_scope import direct_imports
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / 'backend/tests/unit/test_extra.py'
+            module.parent.mkdir(parents=True)
+            module.write_text("import src.services.first as first\n"
+                              "def test_extra():\n    from src.services import second as alias\n"
+                              "    from src.services.third import helper\n")
+            index = direct_imports(root)
+            for name in ('first', 'second', 'third'):
+                self.assertEqual(index['backend/src/services/' + name + '.py'],
+                                 {'backend/tests/unit/test_extra.py'})
+
+    def test_old_ocr_lock_and_new_path_both_select_shared_coverage(self):
+        from backend_test_scope import select_modules
+        for path in ('backend/constraints-yomitoku-cpu.txt', 'backend/scripts/onnx_ocr/build-requirements.txt'):
+            self.assertIn('onnx-recognition-and-deployment', select_modules(RUNNER.ROOT, [path])['groups'])
+
     def test_order_serialization_alone_covers_garnish_parent_regression(self):
         from backend_test_scope import select_modules
         scope = select_modules(RUNNER.ROOT, ['backend/src/services/order_serialization_service.py'])
@@ -430,6 +462,8 @@ class ReceiptContractTest(unittest.TestCase):
                                          ([path, 'backend/tests/conftest.py'], False, False)):
             scope = select_modules(RUNNER.ROOT, changes, [prior], release=release)
             self.assertEqual(scope['narrow_local'], narrow)
+            self.assertIn('backend/tests/unit/test_weekly_csv_encoding.py', scope['direct_imports'])
+            self.assertIn('backend/tests/unit/test_separate_sauce_components.py', scope['modules'])
             self.assertIn(prior, scope['modules'])
             self.assertIn('backend/tests/integration/test_daily_output_bundle.py', scope['modules'])
             self.assertIn('backend/tests/unit/test_output_builder_diet_overrides.py', scope['modules'])

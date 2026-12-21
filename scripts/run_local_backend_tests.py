@@ -369,11 +369,20 @@ def main():
         retained, owned_pg = route_online_projection_failures(retained)
         if any(name.split('::', 1)[0] in excluded for name in retained):
             raise ValueError('Retained dedicated PostgreSQL failure must use its owned runner')
-        from backend_test_scope import select_modules
+        from backend_test_scope import ORDER_SOURCE, select_modules
         base = staging_scope_base()
         paths = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--', 'backend')
         changed = paths.rstrip('\0').split('\0') if paths else []
-        scope = select_modules(ROOT, changed, retained, release=branch.startswith('release/prod-'))
+        versions = None
+        if changed == [ORDER_SOURCE] and (ROOT / ORDER_SOURCE).is_file():
+            try:
+                versions = tuple(subprocess.check_output(
+                    ['git', 'show', f'{rev}:{ORDER_SOURCE}'], cwd=ROOT) for rev in (base, source))
+            except subprocess.CalledProcessError:
+                # A newly created file has no preimage. Keep broad coverage.
+                pass
+        scope = select_modules(ROOT, changed, retained, release=branch.startswith('release/prod-'),
+                               order_versions=versions)
         scope['retained_online_projection_cases'] = owned_pg
         scope['base_sha'] = base
         return run_scoped_backend(scope, evidence, env, source, legacy_state, excluded, arguments)
