@@ -371,7 +371,10 @@ def main():
             raise ValueError('Retained dedicated PostgreSQL failure must use its owned runner')
         from backend_test_scope import ORDER_SOURCE, select_modules
         base = staging_scope_base()
-        paths = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--', 'backend')
+        config = json.loads((ROOT / 'infra/ci/staging_backend_scope.json').read_text())
+        additional = sorted(path for path in config.get('supplemental_targets', {})
+                            if not path.startswith('backend/'))
+        paths = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--', 'backend', *additional)
         changed = paths.rstrip('\0').split('\0') if paths else []
         versions = None
         if changed == [ORDER_SOURCE] and (ROOT / ORDER_SOURCE).is_file():

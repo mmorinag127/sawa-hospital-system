@@ -41,6 +41,410 @@
       "backend/tests/unit/test_modernization_output_date_boundary.py"
     ]
   },
+  "supplemental_targets": {
+    ".github/workflows/deploy-prod.yml": [
+      "backend/tests/unit/test_documented_staging_receipt.py",
+      "backend/tests/unit/test_migrated_production_continuation.py",
+      "backend/tests/unit/test_online_production_release.py",
+      "backend/tests/unit/test_production_change_receipt.py",
+      "backend/tests/unit/test_production_display_delta_receipt.py",
+      "backend/tests/unit/test_production_maintenance.py",
+      "backend/tests/unit/test_shipping_staging_receipt.py"
+    ],
+    ".github/workflows/deploy-stg.yml": [
+      "backend/tests/unit/test_existing_ocr_artifact.py",
+      "backend/tests/unit/test_hospital_delivery_config.py",
+      "backend/tests/unit/test_independent_ocr_ui_workflow.py",
+      "backend/tests/unit/test_stg_ocr_producer_deploy.py",
+      "backend/tests/unit/test_stg_ocr_restore_command.py",
+      "backend/tests/unit/test_stg_recovery_dispatch.py"
+    ],
+    "backend/migrations/0026_user_system_access.py": [
+      "backend/tests/contract/test_user_system_access_migration.py"
+    ],
+    "backend/scripts/backend_base_fingerprint.py": [
+      "backend/tests/unit/test_backend_base_fingerprint.py"
+    ],
+    "backend/scripts/portal_automation_db_bootstrap.py": [
+      "backend/tests/contract/test_automation_bootstrap.py",
+      "backend/tests/integration/test_staging_db_target.py"
+    ],
+    "backend/scripts/price_automation_db_bootstrap.py": [
+      "backend/tests/integration/test_staging_db_target.py"
+    ],
+    "backend/src/api/base_menus.py": [
+      "backend/tests/contract/test_base_menu_openapi_contract.py"
+    ],
+    "backend/src/api/portal.py": [
+      "backend/tests/contract/test_school_lunch_automation_auth.py"
+    ],
+    "backend/src/api/staging_source_probe.py": [
+      "backend/tests/unit/test_staging_source_probe.py"
+    ],
+    "backend/src/hakodate_best_method_runtime/compare_kasuga_digit_preprocess_methods.py": [
+      "backend/tests/unit/test_hakodate_best_method_runtime_regions.py"
+    ],
+    "backend/src/hakodate_best_method_runtime/render_best_method_overlay_all_facilities.py": [
+      "backend/tests/unit/test_hakodate_best_method_runtime.py",
+      "backend/tests/unit/test_hakodate_best_method_runtime_regions.py",
+      "backend/tests/unit/test_hakodate_checkpoint_resume_runtime.py",
+      "backend/tests/unit/test_hakodate_ocr_checkpoint_service.py",
+      "backend/tests/unit/test_hakodate_raw_authority.py"
+    ],
+    "backend/src/hakodate_best_method_runtime/run_text_recognizer_corner_noise_trial.py": [
+      "backend/tests/unit/test_hakodate_raw_authority.py"
+    ],
+    "backend/src/http_middleware.py": [
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "backend/src/main.py": [
+      "backend/tests/unit/test_modernization_retired_ocr_routes.py"
+    ],
+    "backend/src/maintenance/database_target.py": [
+      "backend/tests/unit/test_explicit_database_target.py",
+      "backend/tests/unit/test_production_migration_import_target.py"
+    ],
+    "backend/src/maintenance/live_schema_adoption.py": [
+      "backend/tests/unit/test_live_schema_adoption_plan.py"
+    ],
+    "backend/src/maintenance/portal_access_bootstrap_schema.py": [
+      "backend/tests/unit/test_portal_access_bootstrap_service.py"
+    ],
+    "backend/src/portal_entrypoint.py": [
+      "backend/tests/unit/test_portal_entrypoint.py"
+    ],
+    "backend/src/services/apply_gate_service.py": [
+      "backend/tests/unit/test_apply_gate_service.py"
+    ],
+    "backend/src/services/candidate_resolution_service.py": [
+      "backend/tests/unit/test_modernization_candidate_template_authority.py"
+    ],
+    "backend/src/services/config_service.py": [
+      "backend/tests/unit/test_unused_facility_config_helpers.py"
+    ],
+    "backend/src/services/fax_intake_page_service.py": [
+      "backend/tests/unit/test_fax_intake_pages.py"
+    ],
+    "backend/src/services/fax_roi_extractor.py": [
+      "backend/tests/contract/test_ocr_failed_cells.py",
+      "backend/tests/contract/test_ocr_output.py"
+    ],
+    "backend/src/services/grid_detector.py": [
+      "backend/tests/unit/test_grid_detector.py"
+    ],
+    "backend/src/services/hakodate_ocr_checkpoint_service.py": [
+      "backend/tests/unit/test_hakodate_checkpoint_resume_runtime.py",
+      "backend/tests/unit/test_hakodate_ocr_checkpoint_service.py"
+    ],
+    "backend/src/services/hakodate_ocr_evidence_service.py": [
+      "backend/tests/unit/test_hakodate_ocr_evidence_service.py",
+      "backend/tests/unit/test_hakodate_raw_authority.py"
+    ],
+    "backend/src/services/hakodate_physical_menu_row_service.py": [
+      "backend/tests/unit/test_hakodate_physical_menu_row_service.py"
+    ],
+    "backend/src/services/hakodate_preprocessing_pipeline_service.py": [
+      "backend/tests/unit/test_hakodate_preprocessing_pipeline_service.py"
+    ],
+    "backend/src/services/ingest_job_service.py": [
+      "backend/tests/unit/test_j1_ingest_migration.py"
+    ],
+    "backend/src/services/manual_upload_service.py": [
+      "backend/tests/integration/test_manual_upload_service.py",
+      "backend/tests/unit/test_fax_intake_pages.py"
+    ],
+    "backend/src/services/menu_service.py": [
+      "backend/tests/unit/test_modernization_real_monthly_import_apply.py"
+    ],
+    "backend/src/services/menu_upload_archive_service.py": [
+      "backend/tests/unit/test_modernization_real_monthly_import_apply.py"
+    ],
+    "backend/src/services/ocr_evidence_service.py": [
+      "backend/tests/unit/test_unused_cache_evidence_entry.py"
+    ],
+    "backend/src/services/ocr_llm_review_service.py": [
+      "backend/tests/integration/test_ocr_llm_review_service.py"
+    ],
+    "backend/src/services/ocr_pipeline_service.py": [
+      "backend/tests/integration/test_ocr_unclassified.py",
+      "backend/tests/unit/test_modernization_pipeline_input_source.py"
+    ],
+    "backend/src/services/ocr_recognition_recovery_service.py": [
+      "backend/tests/unit/test_recognition_review_result_ownership.py"
+    ],
+    "backend/src/services/ocr_sheet_revision_service.py": [
+      "backend/tests/integration/test_ocr_sheet_revision_service.py"
+    ],
+    "backend/src/services/ocr_week_rerun_service.py": [
+      "backend/tests/integration/test_ocr_week_rerun_service.py"
+    ],
+    "backend/src/services/order_service.py": [
+      "backend/tests/unit/test_unused_order_helper_closure.py"
+    ],
+    "backend/src/services/output/bagging.py": [
+      "backend/tests/unit/test_modernization_real_daily_bags.py"
+    ],
+    "backend/src/services/output_builder.py": [
+      "backend/tests/unit/test_order_output_isolation.py"
+    ],
+    "backend/src/services/pdf_render.py": [
+      "backend/tests/unit/test_pdf_render.py"
+    ],
+    "backend/src/services/portal_access_bootstrap_service.py": [
+      "backend/tests/contract/test_price_automation_bootstrap.py",
+      "backend/tests/unit/test_portal_access_bootstrap_service.py"
+    ],
+    "backend/src/services/portal_automation_bootstrap_service.py": [
+      "backend/tests/contract/test_automation_bootstrap.py"
+    ],
+    "backend/src/services/position_column_mapping_service.py": [
+      "backend/tests/integration/test_position_column_mapping_service.py",
+      "backend/tests/unit/test_position_mapping_retirement_contract.py"
+    ],
+    "backend/src/services/price_automation_bootstrap_service.py": [
+      "backend/tests/contract/test_price_automation_bootstrap.py"
+    ],
+    "backend/src/services/quantity_subgrid_experiment.py": [
+      "backend/tests/integration/test_quantity_subgrid_experiment.py"
+    ],
+    "backend/src/services/sagawa_tracking_service.py": [
+      "backend/tests/unit/test_sagawa_tracking_service.py"
+    ],
+    "backend/src/services/sheet_week_service.py": [
+      "backend/tests/unit/test_stg_ocr_verification_quad.py"
+    ],
+    "backend/src/services/storage_service.py": [
+      "backend/tests/unit/test_h2_storage_uri_contract.py"
+    ],
+    "backend/src/services/structure_guided_ocr.py": [
+      "backend/tests/unit/test_structure_guided_ocr.py"
+    ],
+    "backend/src/services/uploaded_pdf_service.py": [
+      "backend/tests/unit/test_retired_upload_backfill_boundary.py"
+    ],
+    "backend/src/services/workflow_ocr_delivery_service.py": [
+      "backend/tests/unit/test_stg_ocr_verification_quad.py"
+    ],
+    "backend/src/services/workflow_v2_sheet_review_service.py": [
+      "backend/tests/unit/test_workflow_v2_sheet_review_service.py"
+    ],
+    "backend/src/workers/output_worker.py": [
+      "backend/tests/unit/test_legacy_output_worker_boundary.py"
+    ],
+    "backend/tests/contract/test_automation_auth.py": [
+      "backend/tests/contract/test_school_lunch_automation_auth.py"
+    ],
+    "backend/tests/helpers/ingest_original.py": [
+      "backend/tests/unit/test_authored_fixture_scope.py"
+    ],
+    "backend/tests/helpers/monthly_override_fixture.py": [
+      "backend/tests/unit/test_label_fixture_explicit_settings.py"
+    ],
+    "backend/tests/helpers/newnarrowbaggingfixture.py": [
+      "backend/tests/unit/test_authored_fixture_scope.py",
+      "backend/tests/unit/test_label_fixture_explicit_settings.py"
+    ],
+    "backend/tests/helpers/readonly_catalog.py": [
+      "backend/tests/unit/test_readonly_catalog_scope.py"
+    ],
+    "backend/tests/integration/c1_pg_ownership.py": [
+      "backend/tests/integration/test_c1_pg_ownership.py"
+    ],
+    "backend/tests/integration/pg_output_migration_probe.py": [
+      "backend/tests/integration/test_c1_pg_ownership.py"
+    ],
+    "ocr_pipeline/app/postprocess.py": [
+      "backend/tests/integration/test_roi_postprocess.py"
+    ],
+    "ocr_pipeline/app/rois.py": [
+      "backend/tests/integration/test_roi_crop.py"
+    ],
+    "scripts/activate_hospital_delivery.py": [
+      "backend/tests/unit/test_hospital_delivery_activation.py",
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "scripts/bootstrap_automation_user.sh": [
+      "backend/tests/integration/test_staging_db_target.py"
+    ],
+    "scripts/check_facility_history_migration.py": [
+      "backend/tests/unit/test_facility_history_migration_preflight.py"
+    ],
+    "scripts/configure_agent_sidecar.py": [
+      "backend/tests/unit/test_production_agent_secret.py"
+    ],
+    "scripts/connected_ruling_release_receipt.py": [
+      "backend/tests/unit/test_connected_ruling_release_receipt.py"
+    ],
+    "scripts/deploy_worker_prod_with_checks.sh": [
+      "backend/tests/unit/test_production_deploy_supplement.py",
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "scripts/documented_staging_receipt.py": [
+      "backend/tests/unit/test_documented_staging_receipt.py"
+    ],
+    "scripts/export_base_menu_openapi.py": [
+      "backend/tests/contract/test_base_menu_openapi_contract.py"
+    ],
+    "scripts/export_menu_rule_openapi.py": [
+      "backend/tests/contract/test_base_menu_openapi_contract.py"
+    ],
+    "scripts/hospital_delivery_config.py": [
+      "backend/tests/unit/test_hospital_delivery_cli.py",
+      "backend/tests/unit/test_hospital_delivery_config.py"
+    ],
+    "scripts/hospital_production_preflight.py": [
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "scripts/local_hospital_test_runner.py": [
+      "backend/tests/unit/test_connected_ruling_release_receipt.py",
+      "backend/tests/unit/test_documented_staging_receipt.py",
+      "backend/tests/unit/test_migrated_production_continuation.py",
+      "backend/tests/unit/test_ocr_reset_release_receipt.py",
+      "backend/tests/unit/test_online_production_release.py",
+      "backend/tests/unit/test_production_change_receipt.py",
+      "backend/tests/unit/test_production_corrective_receipt.py",
+      "backend/tests/unit/test_production_deploy_supplement.py",
+      "backend/tests/unit/test_rotation_stg_receipt.py",
+      "backend/tests/unit/test_shipping_staging_receipt.py"
+    ],
+    "scripts/local_receipt_signing.py": [
+      "backend/tests/unit/test_migrated_production_continuation.py"
+    ],
+    "scripts/ocr_reset_release_receipt.py": [
+      "backend/tests/unit/test_ocr_reset_release_receipt.py"
+    ],
+    "scripts/prepare_hakodate_backend_deploy_source.sh": [
+      "backend/tests/integration/test_formal_catalog_packaging.py",
+      "backend/tests/integration/test_runtime_migration_config_packaging.py",
+      "backend/tests/unit/test_online_production_release.py"
+    ],
+    "scripts/prepare_hakodate_facility_config.py": [
+      "backend/tests/unit/test_prepare_hakodate_facility_config.py"
+    ],
+    "scripts/prepare_hospital_production_settings.py": [
+      "backend/tests/unit/test_production_settings_preparation.py"
+    ],
+    "scripts/prepare_online_recovery_source.py": [
+      "backend/tests/unit/test_online_production_release.py"
+    ],
+    "scripts/prepare_stg_saved_import.py": [
+      "backend/tests/unit/test_saved_fixture_http_evidence.py"
+    ],
+    "scripts/prod_image_protection.py": [
+      "backend/tests/unit/test_online_production_release.py"
+    ],
+    "scripts/production_change_receipt.py": [
+      "backend/tests/unit/test_production_change_receipt.py"
+    ],
+    "scripts/production_corrective_receipt.py": [
+      "backend/tests/unit/test_production_corrective_receipt.py"
+    ],
+    "scripts/production_deploy_supplement.py": [
+      "backend/tests/unit/test_online_production_release.py",
+      "backend/tests/unit/test_production_deploy_supplement.py"
+    ],
+    "scripts/production_display_delta_receipt.py": [
+      "backend/tests/unit/test_production_display_delta_receipt.py"
+    ],
+    "scripts/production_maintenance.py": [
+      "backend/tests/unit/test_hospital_delivery_activation.py",
+      "backend/tests/unit/test_online_production_release.py",
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "scripts/production_online_release.py": [
+      "backend/tests/unit/test_online_production_release.py"
+    ],
+    "scripts/registry_image_digest.py": [
+      "backend/tests/unit/test_production_corrective_receipt.py",
+      "backend/tests/unit/test_production_maintenance.py",
+      "backend/tests/unit/test_registry_platform_digest.py",
+      "backend/tests/unit/test_stg_ocr_producer_deploy.py",
+      "backend/tests/unit/test_registry_image_digest.py"
+    ],
+    "scripts/rehearse_stg_traffic.py": [
+      "backend/tests/unit/test_stg_traffic_rehearsal.py"
+    ],
+    "scripts/restore_hospital_database.py": [
+      "backend/tests/unit/test_hospital_database_recovery.py",
+      "backend/tests/unit/test_production_maintenance.py"
+    ],
+    "scripts/restore_hospital_traffic.py": [
+      "backend/tests/unit/test_retained_revision_rollback.py"
+    ],
+    "scripts/restore_stg_ocr_selection.py": [
+      "backend/tests/unit/test_stg_ocr_restore_command.py"
+    ],
+    "scripts/resume_migrated_production.py": [
+      "backend/tests/unit/test_migrated_production_continuation.py"
+    ],
+    "scripts/run_c0_runtime_schema_isolated.py": [
+      "backend/tests/unit/test_runtime_schema_runner.py"
+    ],
+    "scripts/run_local_backend_tests.py": [
+      "backend/tests/unit/test_stg_ocr_verified_source_case.py"
+    ],
+    "scripts/run_local_frontend_e2e.py": [
+      "backend/tests/unit/test_shipping_staging_receipt.py"
+    ],
+    "scripts/run_local_rotation_stg_proof.py": [
+      "backend/tests/unit/test_rotation_stg_receipt.py"
+    ],
+    "scripts/run_local_shipping_stg_proof.py": [
+      "backend/tests/unit/test_shipping_staging_receipt.py"
+    ],
+    "scripts/run_prod_schema_adoption.py": [
+      "backend/tests/unit/test_online_production_release.py",
+      "backend/tests/unit/test_production_migration_import_target.py",
+      "backend/tests/unit/test_production_online_existing_head.py"
+    ],
+    "scripts/run_readonly_pg_tests.py": [
+      "backend/tests/unit/test_c1_pg_ci_runner_contract.py",
+      "backend/tests/unit/test_readonly_pg_runner_contract.py",
+      "backend/tests/integration/test_c1_pg_ownership.py"
+    ],
+    "scripts/run_stg_menu_master_migration.py": [
+      "backend/tests/integration/test_staging_db_target.py"
+    ],
+    "scripts/run_stg_runtime_schema_preflight.py": [
+      "backend/tests/integration/test_stg_runtime_schema_preflight.py",
+      "backend/tests/unit/test_stg_preflight_entrypoint.py"
+    ],
+    "scripts/staging_db_target.py": [
+      "backend/tests/integration/test_staging_db_target.py",
+      "backend/tests/unit/test_saved_fixture_http_evidence.py",
+      "backend/tests/unit/test_registry_image_digest.py"
+    ],
+    "scripts/stg_ocr_producer_deploy.py": [
+      "backend/tests/unit/test_stg_ocr_producer_deploy.py"
+    ],
+    "scripts/tls_workflow_test_contract.py": [
+      "backend/tests/unit/test_existing_ocr_artifact.py",
+      "backend/tests/unit/test_stg_recovery_dispatch.py"
+    ],
+    "scripts/verify_existing_ocr_artifact.py": [
+      "backend/tests/unit/test_existing_ocr_artifact.py"
+    ],
+    "scripts/verify_live_breakfast_labels.py": [
+      "backend/tests/unit/test_live_label_verification_privacy.py"
+    ],
+    "scripts/verify_rebuilt_rollback_candidate.py": [
+      "backend/tests/unit/test_hospital_database_recovery.py"
+    ],
+    "scripts/verify_stg_menu_master_ui.py": [
+      "backend/tests/integration/test_staging_db_target.py"
+    ],
+    "scripts/verify_stg_ocr_upload.py": [
+      "backend/tests/unit/test_stg_ocr_resume_upload.py",
+      "backend/tests/unit/test_stg_ocr_verification_quad.py",
+      "backend/tests/unit/test_stg_ocr_verified_source_case.py",
+      "backend/tests/unit/test_hakodate_retry_verification.py",
+      "backend/tests/unit/test_stg_hakodate_verification.py",
+      "backend/tests/unit/test_stg_recognition_review_verification.py"
+    ],
+    "scripts/verify_stg_output_source.py": [
+      "backend/tests/integration/test_verify_stg_output_source.py"
+    ]
+  },
   "staging_only_sources": {
     "backend/constraints-yomitoku-cpu.txt": ["*"],
     "backend/src/services/orders/ingest.py": ["upload-route-contracts", "ingest-persistence"],

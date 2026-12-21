@@ -436,8 +436,37 @@ class ReceiptContractTest(unittest.TestCase):
                               "    from src.services.third import helper\n")
             index = direct_imports(root)
             for name in ('first', 'second', 'third'):
+                suffix = '' if name == 'first' else '::test_extra'
                 self.assertEqual(index['backend/src/services/' + name + '.py'],
-                                 {'backend/tests/unit/test_extra.py'})
+                                 {'backend/tests/unit/test_extra.py' + suffix})
+            broad = direct_imports(root, narrow=False)
+            self.assertEqual(broad['backend/src/services/second.py'], {'backend/tests/unit/test_extra.py'})
+            with module.open('a') as handle:
+                handle.write('def helper():\n    from src.services import second\n')
+            self.assertIn('backend/tests/unit/test_extra.py', direct_imports(root)['backend/src/services/second.py'])
+
+    def test_supplemental_sources_cover_script_workflow_and_authentication(self):
+        from backend_test_scope import select_modules
+        for path, test in (
+            ('scripts/verify_stg_ocr_upload.py', 'unit/test_stg_ocr_resume_upload.py'),
+            ('.github/workflows/deploy-stg.yml', 'unit/test_stg_recovery_dispatch.py'),
+            ('backend/src/api/portal.py', 'contract/test_school_lunch_automation_auth.py'),
+            ('ocr_pipeline/app/rois.py', 'integration/test_roi_crop.py'),
+        ):
+            self.assertIn('backend/tests/' + test, select_modules(RUNNER.ROOT, [path])['modules'])
+        with self.assertRaisesRegex(ValueError, 'Map backend changes'):
+            select_modules(RUNNER.ROOT, ['scripts/verify_stg_ocr_upload.py', 'backend/unmapped.py'])
+
+    def test_guard_exception_usage_and_retained_failure_are_selected_once(self):
+        from backend_test_scope import select_modules
+        target = ('backend/tests/integration/test_workflow_state_service.py::'
+                  'test_get_current_sheet_context_rebuilds_when_persisted_current_state_lines_timestamp_stale')
+        path = 'backend/src/services/workflow_attempt_guard_service.py'
+        result = select_modules(RUNNER.ROOT, [path], [target + '[old]'])
+        self.assertIn(target, result['modules'])
+        self.assertNotIn(target + '[old]', result['modules'])
+        self.assertNotIn(target.split('::')[0], result['modules'])
+        self.assertIn(target.split('::')[0], select_modules(RUNNER.ROOT, [path], release=True)['modules'])
 
     def test_old_ocr_lock_and_new_path_both_select_shared_coverage(self):
         from backend_test_scope import select_modules
