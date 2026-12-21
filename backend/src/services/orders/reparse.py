@@ -1055,6 +1055,47 @@ def reparse_order(
             return None, str(exc)
 
 
+def _replace_reparsed_lines(session, order, lines):
+    """Replace lines inside the fenced result transaction, preserving both quantities."""
+    session.execute(delete(OrderLine).where(OrderLine.order_id == order.id))
+    for line in lines:
+        session.add(
+            OrderLine(
+                id=line.get("id") or _make_line_id(),
+                order_id=order.id,
+                line_id=line.get("line_id"),
+                date=_parse_date_value(line.get("date")),
+                daypart=line.get("daypart"),
+                menu_name=line.get("menu_name"),
+                diet_type=line.get("diet_type"),
+                area_id=line.get("area_id"),
+                bag_type=line.get("bag_type"),
+                quantity_original=line.get("quantity_original"),
+                quantity_corrected=line.get("quantity_corrected"),
+                change_note=line.get("change_note"),
+            )
+        )
+    order.lines_updated_at = datetime.utcnow()
+
+
+def _apply_reparsed_week(session, order, facility_id, week_id, derived_week_id):
+    resolved_week_has_menu = bool(week_id and _build_position_menu_entries_safe(week_id, facility_id, session=session))
+    update_week_code_to = (
+        (_normalize_auto_week_value_for_order(order, week_id) or week_id)
+        if week_id and resolved_week_has_menu
+        else (
+            (_normalize_auto_week_value_for_order(order, derived_week_id) or derived_week_id)
+            if derived_week_id and week_id == derived_week_id
+            else None
+        )
+    )
+    current_week_code = _normalize_sheet_week_candidate(order.week_code)
+    if update_week_code_to:
+        _apply_system_managed_order_week_code(order, update_week_code_to)
+    elif not current_week_code and week_id:
+        _apply_system_managed_order_week_code(order, week_id)
+
+
 def _reparse_order_with_attempt(
     order_id: str,
     ocr_prompt: str | None = None,
@@ -3077,40 +3118,8 @@ def _reparse_order_with_attempt(
         if not isinstance(persisted_evidence, dict) or not persisted_evidence.get("id"):
             raise ValueError("reparse_evidence_persist_failed")
         reparse_evidence_run_id = persisted_evidence["id"]
-        session.execute(delete(OrderLine).where(OrderLine.order_id == order.id))
-        for line in lines:
-            session.add(
-                OrderLine(
-                    id=line.get("id") or _make_line_id(),
-                    order_id=order.id,
-                    line_id=line.get("line_id"),
-                    date=_parse_date_value(line.get("date")),
-                    daypart=line.get("daypart"),
-                    menu_name=line.get("menu_name"),
-                    diet_type=line.get("diet_type"),
-                    area_id=line.get("area_id"),
-                    bag_type=line.get("bag_type"),
-                    quantity_original=line.get("quantity_original"),
-                    quantity_corrected=line.get("quantity_corrected"),
-                    change_note=line.get("change_note"),
-                )
-            )
-        order.lines_updated_at = datetime.utcnow()
-        resolved_week_has_menu = bool(week_id and _build_position_menu_entries_safe(week_id, facility_id, session=session))
-        update_week_code_to = (
-            (_normalize_auto_week_value_for_order(order, week_id) or week_id)
-            if week_id and resolved_week_has_menu
-            else (
-                (_normalize_auto_week_value_for_order(order, derived_week_id) or derived_week_id)
-                if derived_week_id and week_id == derived_week_id
-                else None
-            )
-        )
-        current_week_code = _normalize_sheet_week_candidate(order.week_code)
-        if update_week_code_to:
-            _apply_system_managed_order_week_code(order, update_week_code_to)
-        elif not current_week_code and week_id:
-            _apply_system_managed_order_week_code(order, week_id)
+        _replace_reparsed_lines(session, order, lines)
+        _apply_reparsed_week(session, order, facility_id, week_id, derived_week_id)
         session.flush()
         session.refresh(order)
         execution_input = current_nonworkflow_execution()

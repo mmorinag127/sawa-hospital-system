@@ -77,3 +77,19 @@ def test_structural_drift_still_stops():
         baseline=saved, candidate_rows=candidate)
     assert merged == []
     assert result["error"] == "llm_full_table_structural_drift"
+
+
+def test_replace_lines_keeps_raw_and_corrected_quantities_in_caller_transaction():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from src.services.orders import reparse
+
+    session = Mock()
+    order = SimpleNamespace(id="order")
+    reparse._replace_reparsed_lines(session, order, [
+        dict(id="line", quantity_original="※", quantity_corrected=0, change_note="confirmed"),
+    ])
+    line = session.add.call_args.args[0]
+    assert (line.quantity_original, line.quantity_corrected, line.change_note) == ("※", 0, "confirmed")
+    session.commit.assert_not_called()
+    session.rollback.assert_not_called()
