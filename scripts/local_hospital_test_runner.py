@@ -203,7 +203,6 @@ def production_focus(baseline, target, definition):
 
 def staging_test_plan(envelope, target, definition):
     """Only a direct signed full run can cover unchanged staging commands."""
-    from detect_stg_surfaces import units
     prior = verify_signed(envelope)
     if (not isinstance(prior, dict) or prior.get("receipt_version") != 2
             or prior.get("backend_selection", {}).get("mode") != "full"):
@@ -215,16 +214,24 @@ def staging_test_plan(envelope, target, definition):
     raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                    source, target, "--"], cwd=ROOT)
     paths = [os.fsdecode(path) for path in raw.split(b"\0") if path]
+    return staging_path_plan(paths, source)
+
+
+def staging_path_plan(paths, source):
+    from detect_stg_surfaces import units
     affected = units(paths)
     # A test-only change may have no deploy target but still needs its own tests.
-    if affected - {"web"} or any(not path.startswith(("frontend/", "docs/")) for path in paths):
+    # Native agent code includes other systems' schema contracts used by PG tests.
+    if (affected - {"web", "agent"} or "frontend/public/assistant-workflow.css" in paths
+            or any(not path.startswith(("frontend/", "docs/", "experiments/agent_assistant/"))
+                   for path in paths)):
         return None
     omitted = {
         "copy-refresh-owned-postgres", "producer-tests", "modernization-pg-output",
         "live-schema-adoption", "hospital-readonly-pg", "hospital-c1-pg",
         "hospital-c1-guard-pg", "hospital-menu-identity-pg",
     }
-    if not any("assistant" in path.lower() for path in paths):
+    if "agent" not in affected and not any("assistant" in path.lower() for path in paths):
         omitted.add("agent-assistant-tests")
     if all(path.startswith("docs/") for path in paths):
         omitted.update({"frontend-config", "frontend-inspection-read", "frontend-e2e"})

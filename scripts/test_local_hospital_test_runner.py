@@ -1554,6 +1554,13 @@ class ReceiptContractTest(unittest.TestCase):
                 ([],12), (["docs/notes.md"],12), (["frontend/src/page.tsx"],9),
                 (["frontend/src/pages/assistant.tsx"],8), (["frontend/tests/ui.ts"],9),
                 (["frontend/public/assistant-workflow.css"],0),
+                (["experiments/agent_assistant/app.py"],8),
+                (["experiments/agent_assistant/tests/test_app.py","frontend/src/page.tsx"],8),
+                (["experiments/agent_assistant/app.py","frontend/public/assistant-workflow.css"],0),
+                (["experiments/agent_assistant/app.py","agent_runtime/Dockerfile"],0),
+                (["experiments/agent_assistant/app.py","backend/src/db.py"],0),
+                (["agent_runtime/native/shift/backend/shift_scheduler_backend/schema_contract.py"],0),
+                (["agent_runtime/native/school-lunch/backend/src/migration_catalog.py"],0),
                 (["backend/tests/unit/test_order.py"],0), (["backend/src/db.py","docs/db.md"],0),
                 (["frontend/app.ts","ocr_pipeline/app.py"],0), (["unknown"],0),
             ]:
@@ -1567,6 +1574,9 @@ class ReceiptContractTest(unittest.TestCase):
                     if plan:
                         self.assertEqual(plan["units"],sorted(DEPLOY_SURFACES.units(paths)))
                         self.assertNotIn("backend-tests",plan["omitted"])
+                        if "agent" in plan["units"]:
+                            self.assertNotIn("agent-assistant-tests",plan["omitted"])
+                            self.assertNotIn("frontend-e2e",plan["omitted"])
             with patch.object(RUNNER, "git", side_effect=subprocess.CalledProcessError(1,"git")):
                 with self.assertRaises(subprocess.CalledProcessError):
                     RUNNER.staging_test_plan(envelope,"c"*40,"b"*64)
