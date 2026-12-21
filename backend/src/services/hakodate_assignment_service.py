@@ -14,6 +14,11 @@ from typing import Any
 
 from loguru import logger
 
+from src.services.hakodate_template_input import (
+    data_row_count as _template_data_row_count,
+    header_row_count as _header_row_count,
+    slot_columns,
+)
 from src.services.grid_detector import GridDetectionResult, detect_table_grid
 from src.services import master_order_form_template_service
 from src.services.template_field_schema_service import (
@@ -183,25 +188,6 @@ def _normalized_template_columns(template: dict[str, Any]) -> list[dict[str, Any
             }
         )
     return sorted(normalized, key=lambda item: item["index"])
-
-
-def _template_data_row_count(
-    template: dict[str, Any],
-    skeleton_rows: list[dict[str, Any]] | None = None,
-) -> int | None:
-    for key in ("hakodate_data_row_count", "data_row_count", "grid_data_row_count"):
-        try:
-            value = int(template.get(key))
-        except Exception:
-            value = 0
-        if value > 0:
-            return value
-    if isinstance(skeleton_rows, list) and skeleton_rows:
-        return len(skeleton_rows)
-    row_edges = template.get("grid_row_edges") or template.get("row_edges")
-    if isinstance(row_edges, list) and len(row_edges) >= 2:
-        return max(0, len(row_edges) - 1 - _header_row_count(template))
-    return None
 
 
 def _stored_template_signature(template: dict[str, Any]) -> str:
@@ -641,21 +627,6 @@ def _uses_synthetic_grid_edges(grid_data: dict[str, Any]) -> bool:
         str(grid_data.get("column_edges_source") or "").strip() in synthetic_sources
         or str(grid_data.get("row_edges_source") or "").strip() in synthetic_sources
     )
-
-
-def _header_row_count(template: dict[str, Any]) -> int:
-    header_rows = int(
-        template.get("hakodate_header_rows")
-        if template.get("hakodate_header_rows") is not None
-        else template.get("grid_header_rows")
-        if template.get("grid_header_rows") is not None
-        else template.get("header_rows")
-        if template.get("header_rows") is not None
-        else 2
-    )
-    if header_rows <= 0:
-        return 2
-    return header_rows
 
 
 def _match_detected_edges_to_expected(
@@ -1135,12 +1106,7 @@ def _canonical_slot_specs_from_template(
 ) -> list[dict[str, Any]]:
     if not isinstance(template, dict):
         return []
-    raw_columns = template.get("columns")
-    if not isinstance(raw_columns, list) or not raw_columns:
-        raw_columns = template.get("grid_columns")
-    if not isinstance(raw_columns, list) or not raw_columns:
-        return []
-
+    raw_columns = slot_columns(template)
     ordered = sorted(
         [column for column in raw_columns if isinstance(column, dict)],
         key=lambda column: int(column.get("index") or 0),

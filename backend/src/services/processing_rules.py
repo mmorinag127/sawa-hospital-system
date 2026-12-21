@@ -38,3 +38,15 @@ class ProcessingRules:
         if type(template.get("page")) is not int or template["page"] <= 0:
             raise ValueError("geometry_template_page_required")
         return template
+
+
+def zero_as_empty(quantity_rules):
+    """Use the same captured zero policy for grouping, totals and delivery."""
+    return quantity_rules.get("zero_as_empty", True)
+
+
+def bag_group_fields(packaging_policy):
+    return packaging_policy.get(
+        "split_key",
+        ("facility", "date", "daypart", "menu_name", "diet_type", "area_id", "bag_type"),
+    )

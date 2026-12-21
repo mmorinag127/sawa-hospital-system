@@ -38,7 +38,7 @@ def _previous_condition_function():
             matches += 1
     assert matches == 1
     ast.fix_missing_locations(tree)
-    namespace = dict(vars(output_builder))
+    namespace = dict(output_builder._build_delivery_rows.__globals__)
     exec(compile(tree, "<previous-metadata-condition>", "exec"), namespace)
     return namespace["_build_delivery_rows"]
 

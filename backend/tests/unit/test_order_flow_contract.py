@@ -23,13 +23,18 @@ def test_display_contract(state, step, scope):
     assert phase(state).confirmed == (state == "confirmed")
 
 
-def test_saved_order_navigation_and_lineage_follow_same_receipt(history_case):
+def test_saved_order_navigation_and_lineage_follow_same_receipt(history_case, monkeypatch):
     from src.services.workflow_display_read_service import get_display
     case = history_case()
     result = case.produce(cell_values="5")
     case.save(result["sheet"])
+    from src.services.workflow_display_read_service import workflow
+    from unittest.mock import Mock
+    resolve = Mock(wraps=workflow._canonical_workflow_v2_state)
+    monkeypatch.setattr(workflow, "_canonical_workflow_v2_state", resolve)
     with case.readonly():
         display, error = get_display(case.id, scope="initial")
+    resolve.assert_called_once()
     assert error is None
     assert display["display_scope"] == "output"
     assert display["workflow"]["navigation"] == {"step": 4, "scope": "output"}
@@ -77,3 +82,34 @@ def test_daily_profiles_keep_independent_template_names_and_csv_staff_rule():
     assert STAFF_SEPARATED_CSV == {"FAC00014"}
     assert delivery["FAC00008"] == "佐古"
     assert labels["FAC00008"] == "佐古グループホーム"
+
+
+def test_template_positions_keep_authored_priority_and_grid_aliases():
+    from src.services.hakodate_template_input import data_row_count, header_row_count, slot_columns
+    template = {"hakodate_header_rows": 1, "grid_header_rows": 2, "grid_row_edges": [0, 1, 2, 3],
+                "grid_columns": [{"index": 4}], "columns": [{"index": 3}]}
+    assert header_row_count(template) == 1
+    assert data_row_count(template) == 2
+    assert slot_columns(template) == [{"index": 3}]
+    del template["columns"]
+    assert slot_columns(template) == [{"index": 4}]
+    assert data_row_count({"data_row_count": 7}, [{}]) == 7
+
+
+def test_captured_rules_preserve_explicit_zero_and_bag_dimensions():
+    from src.services.processing_rules import bag_group_fields, zero_as_empty
+    rules = ProcessingRules.captured({
+        "facility": {"packaging_policy": {"split_key": ["area_id", "diet_type"]}},
+        "policy": {"quantity_rules": {"zero_as_empty": False}},
+    }, error="missing")
+    assert zero_as_empty(rules.quantities) is False
+    assert bag_group_fields(rules.packaging) == ["area_id", "diet_type"]
+
+
+def test_recover_only_complete_legacy_artifacts_without_writing():
+    from src.services.workflow_v2.legacy_read import recovered_state
+    source = OrderSource("A", "e", "d", None)
+    meta = {"output_bundle_id": "o", "bagging_result_id": "b", "bagging_result": {}}
+    before = deepcopy(meta)
+    assert recovered_state(source, meta, confirmed_id=None, context_ready=True, previous="apply_ready") == "bagging_ready"
+    assert meta == before

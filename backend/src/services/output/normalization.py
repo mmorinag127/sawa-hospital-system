@@ -1,6 +1,6 @@
 """Normalization implementation for output_builder."""
 from src.services.order_flow import OrderSource
-from src.services.processing_rules import ProcessingRules
+from src.services.processing_rules import ProcessingRules, zero_as_empty as quantity_zero_as_empty
 from src.services.order_snapshot import confirmed_output
 from .state import Any
 
@@ -438,7 +438,7 @@ def _safe_qty(line: dict, zero_as_empty: bool) -> float | None:
 
 
 def _delivery_lines_have_structural_slots(lines: list[dict], quantity_rules: dict) -> bool:
-    zero_as_empty = quantity_rules.get("zero_as_empty", True)
+    zero_as_empty = quantity_zero_as_empty(quantity_rules)
     seen_quantity_line = False
     for line in lines:
         if _safe_qty(line, zero_as_empty) is None:

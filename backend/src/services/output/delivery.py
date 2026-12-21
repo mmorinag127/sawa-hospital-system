@@ -1,4 +1,5 @@
 """Delivery implementation for output_builder."""
+from src.services.processing_rules import zero_as_empty as quantity_zero_as_empty
 from .state import Path
 from .state import Workbook
 
@@ -1174,7 +1175,7 @@ def _build_delivery_rows(
 ) -> list[dict]:
     setup_started = time.perf_counter()
     columns = template.get("columns", [])
-    zero_as_empty = quantity_rules.get("zero_as_empty", True)
+    zero_as_empty = quantity_zero_as_empty(quantity_rules)
     facility_id = order.get("facility")
     area_aliases = _build_area_alias_map(facility_config)
     quantity_columns: list[dict[str, str | None]] = []

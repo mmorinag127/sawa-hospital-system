@@ -1,6 +1,7 @@
 """Commands implementation for order_workflow_v2_service."""
 from __future__ import annotations
 
+from .legacy_read import _WORKFLOW_V2_LEGACY_STATES, recovered_state
 from src.services.order_flow import OrderSource, phase, present, transition as _set_step, _WORKFLOW_STATE_UI
 from src.staging_data import order_runtime_setting as _runtime_setting
 
@@ -199,19 +200,7 @@ _expected_workflow_revision: ContextVar[int | None] = ContextVar("expected_workf
 _workflow_command_identity: ContextVar[dict | None] = ContextVar("workflow_command_identity", default=None)
 
 
-_WORKFLOW_V2_LEGACY_STATES = {
-    "apply_ready",
-    "draft_ready",
-    "draft_blocked",
-    "review_required",
-    "evidence_ready",
-    "semantic_shell_only",
-    "identity_choice_required",
-    "layout_choice_required",
-    "recovery_required",
-    "rerun_in_progress",
-    "rerun_failed_keep_current",
-}
+
 
 
 _OCR_PROGRESS_STEPS: dict[str, tuple[int, str]] = {
@@ -1059,7 +1048,8 @@ def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] |
     workflow_meta = meta if isinstance(meta, dict) else _workflow_meta(row)
     if not _workflow_v2_meta_or_recovered_lineage_exists(row, workflow_meta):
         return state
-    return OrderSource.selected(row.order_id, row).recovered_state(
+    return recovered_state(
+        OrderSource.selected(row.order_id, row),
         workflow_meta, confirmed_id=_confirmed_snapshot_id_from_meta(workflow_meta),
         context_ready=_workflow_meta_has_confirmed_context(workflow_meta), previous=state,
     )
@@ -1073,7 +1063,7 @@ def _apply_canonical_workflow_state_projection(
     state: str,
 ) -> dict[str, Any]:
     current_state = _normalize_id(payload.get("state"))
-    if not _workflow_v2_meta_or_recovered_lineage_exists(row, meta) or not state or state == current_state:
+    if not state or state == current_state or not _workflow_v2_meta_or_recovered_lineage_exists(row, meta):
         return payload
     projected = dict(payload)
     projected["state"] = state
@@ -1199,6 +1189,7 @@ def _workflow_lineage_error(
     order: Order,
     workflow: OrderWorkflowState,
     meta_override: dict[str, Any] | None = None,
+    canonical_state: str | None = None,
     _analysis=None,
     _read_operation=None,
 ) -> str | None:
@@ -1207,8 +1198,8 @@ def _workflow_lineage_error(
     imported = get_binding(session, order.id, template_version_id=order.template_version_id)
     if imported is not None:
         return None
-    state = _canonical_workflow_v2_state(workflow, meta)
-    if _workflow_template_selection_pending(workflow, meta):
+    state = canonical_state if canonical_state is not None else _canonical_workflow_v2_state(workflow, meta)
+    if _workflow_template_selection_pending(workflow, meta, canonical=state):
         return None
 
     if _workflow_state_requires_selected_ocr(state) or _workflow_state_requires_saved_sheet(state):
@@ -1240,11 +1231,9 @@ def _workflow_lineage_error(
             return template_error
 
     if _workflow_state_requires_saved_sheet(state):
-        if not workflow.draft_id:
-            return "saved_sheet_required"
-        draft = _selected_draft(session, order, workflow)
-        if draft is None:
-            return "saved_sheet_missing"
+        draft, draft_error = _required_draft(session, order, workflow)
+        if draft_error:
+            return draft_error
         if template_version_id and _normalize_id(draft.template_version_id) != template_version_id:
             return "saved_sheet_template_mismatch"
 
@@ -1337,6 +1326,7 @@ def _serialize_workflow_checked(
         serialized["common_job_status"] = None
     canonical_state = _canonical_workflow_v2_state(workflow, meta)
     lineage_error = _workflow_lineage_error(session, order=order, workflow=workflow, meta_override=meta,
+                                           canonical_state=canonical_state,
                                            _analysis=_analysis, _read_operation=_read_operation)
     if lineage_error:
         return _workflow_blocker_projection(serialized, lineage_error)
@@ -1348,6 +1338,13 @@ def _serialize_workflow_checked(
     )
     return serialized
 
+
+
+def _required_draft(session, order, workflow):
+    if not workflow.draft_id:
+        return None, "saved_sheet_required"
+    draft = _selected_draft(session, order, workflow)
+    return (draft, None) if draft is not None else (None, "saved_sheet_missing")
 
 
 def _selected_draft(session, order: Order, workflow: OrderWorkflowState) -> OrderSheetDraft | None:
@@ -1605,8 +1602,8 @@ def _require_authored_template_version(session, *, order, workflow, meta, master
 
 
 
-def _workflow_template_selection_pending(workflow: OrderWorkflowState, meta: dict[str, Any]) -> bool:
-    state = _canonical_workflow_v2_state(workflow, meta)
+def _workflow_template_selection_pending(workflow: OrderWorkflowState, meta: dict[str, Any], *, canonical=None) -> bool:
+    state = canonical if canonical is not None else _canonical_workflow_v2_state(workflow, meta)
     return not state or state in {
         "uploaded", "not_initialized", "facility_template_unresolved",
         "template_version_required", "template_version_mismatch",

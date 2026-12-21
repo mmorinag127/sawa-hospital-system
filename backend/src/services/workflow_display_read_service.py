@@ -30,8 +30,10 @@ def _saved_reference(session, model, identity, order_id, *columns):
     )).first()
 
 
-def _reference_error(session, order, state, meta, *, reads=None, include_overlay=False):
-    pending = workflow._workflow_template_selection_pending(state, meta)
+def _reference_error(session, order, state, meta, *, canonical=None, reads=None, include_overlay=False):
+    if canonical is None:
+        canonical = workflow._canonical_workflow_v2_state(state, meta)
+    pending = workflow._workflow_template_selection_pending(state, meta, canonical=canonical)
     if pending and not state.draft_id:
         return None
     from src.services.initial_saved_import_service import get_binding
@@ -49,7 +51,6 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
     )
     if error:
         return error
-    canonical = workflow._canonical_workflow_v2_state(state, meta)
     if (workflow._workflow_state_requires_selected_ocr(canonical) or workflow._workflow_state_requires_saved_sheet(canonical)) and not workflow._workflow_meta_has_confirmed_context(meta):
         return "context_not_confirmed"
     if workflow._workflow_state_requires_selected_ocr(canonical):
@@ -338,6 +339,7 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
         if pair is None:
             return None, "order_not_found"
         order, state = pair
+        canonical = None
         error = None
         reads = {}
         meta = workflow._workflow_meta(state, copy_meta=False)
@@ -345,14 +347,15 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
         if state:
             if not workflow._workflow_meta_has_confirmed_context(meta) and not serialized.get("context_suggestion"):
                 serialized["context_suggestion"] = workflow._order_context_suggestion(order)
+            canonical = workflow._canonical_workflow_v2_state(state, meta)
             needs_overlay = scope in {"sheet", "inspection"} or (
-                scope == "initial" and workflow._canonical_workflow_v2_state(state, meta) == "ocr_selected"
+                scope == "initial" and canonical == "ocr_selected"
             )
             error = workflow._inspection_call("display_references", _reference_error, session, order, state, meta,
-                                              reads=reads, include_overlay=needs_overlay)
+                                              canonical=canonical, reads=reads, include_overlay=needs_overlay)
             serialized = (workflow._workflow_blocker_projection(serialized, error) if error else
                           workflow._apply_canonical_workflow_state_projection(serialized, row=state, meta=meta,
-                            state=workflow._canonical_workflow_v2_state(state, meta)))
+                            state=canonical))
             serialized["ocr_job"], serialized["ocr_job_binding_error"], serialized["common_job_status"] = workflow._inspection_call("display_job", _job_summary, session, order, state, meta)
         serialized["validation_state"] = "references_only"
         present(serialized)
@@ -424,7 +427,7 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
                 snapshot = imported["snapshot"]
                 result["bagging_result"] = deepcopy(snapshot["bagging"]["payload_json"]) if snapshot["bagging"] else None
                 result["output_bundle"] = deepcopy(snapshot["output"]["payload_json"]) if snapshot["output"] else None
-            elif state and workflow._canonical_workflow_v2_state(state, meta) == "confirmed":
+            elif state and canonical == "confirmed":
                 snapshot = session.get(OrderConfirmedSnapshot, serialized["confirmed_snapshot_id"])
                 artifacts = order_output_artifact_service.confirmed_snapshot_artifact_payloads(session, snapshot, expected_order_id=order.id) if snapshot else None
                 if artifacts is None:

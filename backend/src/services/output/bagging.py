@@ -1,6 +1,6 @@
 """Bagging implementation for output_builder."""
 
-from src.services.processing_rules import ProcessingRules
+from src.services.processing_rules import ProcessingRules, bag_group_fields, zero_as_empty as quantity_zero_as_empty
 from . import state as state
 from .state import (
     Any,
@@ -172,11 +172,8 @@ def _assign_bag_type_for_bags(bags: list[dict], bag_types: list[dict]) -> list[d
 
 
 def _build_bags(order: dict, packaging_policy: dict, quantity_rules: dict) -> list[dict]:
-    split_key = packaging_policy.get(
-        "split_key",
-        ["facility", "date", "daypart", "menu_name", "diet_type", "area_id", "bag_type"],
-    )
-    zero_as_empty = quantity_rules.get("zero_as_empty", True)
+    split_key = bag_group_fields(packaging_policy)
+    zero_as_empty = quantity_zero_as_empty(quantity_rules)
 
     grouped: dict[tuple, dict] = {}
     for line in order.get("lines", []):

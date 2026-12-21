@@ -3,7 +3,7 @@ from .state import Dict
 from .state import Path
 from .state import dt_date
 
-from src.services.processing_rules import ProcessingRules
+from src.services.processing_rules import ProcessingRules, zero_as_empty as quantity_zero_as_empty
 from . import state as state
 from .state import (
     Any,
@@ -76,7 +76,7 @@ def _build_total_rows(
     quantity_rules: dict,
 ) -> tuple[list[dict], list[str], str]:
     label_fields, label_format = _resolve_label_fields(label_profile)
-    zero_as_empty = quantity_rules.get("zero_as_empty", True)
+    zero_as_empty = quantity_zero_as_empty(quantity_rules)
     grouped: dict[tuple, dict] = {}
     for line in order_lines:
         line_date = _ensure_date(line.get("date"))

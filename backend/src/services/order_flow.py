@@ -30,19 +30,6 @@ class OrderSource:
                 "confirmed_snapshot_id": self.snapshot_id, "bagging_result_id": meta.get("bagging_result_id"),
                 "output_bundle_id": meta.get("output_bundle_id")}
 
-    def recovered_state(self, meta, *, confirmed_id, context_ready, previous):
-        # Only legacy records enter this path. A partial artifact is never proof.
-        if self.snapshot_id or confirmed_id:
-            return "confirmed"
-        for key, step in (("output_bundle", "output_review"), ("bagging_result", "bagging_ready")):
-            if str(meta.get(key + "_id") or "").strip() and isinstance(meta.get(key), dict):
-                return step
-        if self.draft_id:
-            return "sheet_saved"
-        if self.evidence_id:
-            return "ocr_selected"
-        return "context_confirmed" if context_ready else previous or "uploaded"
-
 
 @dataclass(frozen=True, slots=True)
 class Phase:
