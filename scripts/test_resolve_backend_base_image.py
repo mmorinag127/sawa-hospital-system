@@ -82,6 +82,26 @@ class BackendBaseResolutionTest(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 resolver.resolve(self.fingerprint)
 
+    def test_cache_is_bound_to_the_single_serving_revision_and_repository(self):
+        from stg_backend_cache import SERVICES, PREFIX, cache_image
+        for component, service in SERVICES.items():
+            name = service + '-001'
+            image = PREFIX + component + '@' + self.digest
+            status = dict(latestReadyRevisionName=name, latestCreatedRevisionName=name,
+                          traffic=[dict(revisionName=name, percent=100)])
+            live = dict(metadata=dict(name=service), status=status)
+            revision = dict(metadata=dict(name=name), status=dict(imageDigest=image),
+                            spec=dict(containers=[dict(image=image)]))
+            self.assertEqual(cache_image(component, live, revision), image)
+            for other in set(SERVICES) - {component}:
+                self.assertIsNone(cache_image(other, live, revision))
+            for key, value in [('latestCreatedRevisionName', name+'x'),
+                               ('traffic', [dict(revisionName=name, percent=99)])]:
+                with patch.dict(status, {key: value}):
+                    self.assertIsNone(cache_image(component, live, revision))
+            revision['status']['imageDigest'] = image+'x'
+            self.assertIsNone(cache_image(component, live, revision))
+
     def test_every_private_base_pull_authenticates_in_its_own_step(self):
         workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
         for environment in ('stg', 'prod'):

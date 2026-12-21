@@ -315,6 +315,17 @@ def extract_ocr_runtime(image, source, evidence):
     return runtime.resolve()
 
 
+def signed_contract_modules(modules, source):
+    from local_hospital_test_runner import MANIFEST
+    from local_hospital_test_runner import staging_test_plan, digest
+    baseline = json.loads(Path(os.environ['SAWA_LOCAL_TEST_BASELINE_RECEIPT']).read_text())
+    plan = staging_test_plan(baseline, source, digest(MANIFEST))
+    selected = json.loads(os.environ['SAWA_CONTRACT_MODULES'])
+    if not selected or not plan or selected != plan.get('contract_modules') or not set(selected) <= set(modules):
+        raise ValueError('Contract modules differ from signed staging scope')
+    return selected
+
+
 def main():
     reject_hosted_runner()
     if not clean_tree():
@@ -356,6 +367,8 @@ def main():
                        or Path(name).is_absolute() or '..' in Path(name).parts
                        or not (ROOT / name).is_file() for name in modules)):
             raise ValueError('Invalid local Python contract modules')
+        if mode == 'focused' and os.environ.get('SAWA_CONTRACT_MODULES'):
+            modules = signed_contract_modules(modules, source)
         argv[3:4] = modules
         scope = {'kind': 'python-contracts', 'modules': modules}
     common = Path(git("rev-parse", "--git-common-dir"))

@@ -90,15 +90,18 @@ def page_tests(paths):
         "daily-delivery-notes": ("daily_delivery_notes",),
         "pdf-upload": ("pdf_upload",),
     }
+    monthly = ("monthly_menu", "monthly_menu_editor", "monthly_menu_saved_import",
+               "menu_amount_recovery", "menu_masters")
+    pages.update({"menus/index": monthly, "menus/[monthId]": monthly})
     selected = {"admin_users"}
     local = False
     for path in paths:
         if path.startswith("docs/"):
             continue
-        page = Path(path)
-        if page.parent.as_posix() != "frontend/src/pages" or page.suffix != ".tsx" or page.stem not in pages:
+        key = path.removeprefix("frontend/src/pages/").removesuffix(".tsx")
+        if key not in pages or path != f"frontend/src/pages/{key}.tsx":
             return None
-        selected.update(pages[page.stem])
+        selected.update(pages[key])
         local = True
     return sorted("tests/e2e/" + name + ".spec.ts" for name in selected) if local else None
 
@@ -248,11 +251,15 @@ def staging_test_plan(envelope, target, definition):
 
 
 def staging_path_plan(paths, source):
-    from detect_stg_surfaces import units
+    from detect_stg_surfaces import ISOLATED_CONTRACTS, units
     affected = units(paths)
+    # These test modules run in the retained Python contract batch. A signed
+    # baseline covers unchanged business code, browser suites and PG inputs.
+    contract_only = bool(ISOLATED_CONTRACTS.intersection(paths)) and all(
+        path in ISOLATED_CONTRACTS or path.startswith("docs/") for path in paths)
     # A test-only change may have no deploy target but still needs its own tests.
     # Native agent code includes other systems' schema contracts used by PG tests.
-    if (affected - {"web", "agent"} or "frontend/public/assistant-workflow.css" in paths
+    if not contract_only and (affected - {"web", "agent"} or "frontend/public/assistant-workflow.css" in paths
             or any(not path.startswith(("frontend/", "docs/", "experiments/agent_assistant/"))
                    for path in paths)):
         return None
@@ -261,11 +268,21 @@ def staging_path_plan(paths, source):
         "live-schema-adoption", "hospital-readonly-pg", "hospital-c1-pg",
         "hospital-c1-guard-pg", "hospital-menu-identity-pg",
     }
-    if "agent" not in affected and not any("assistant" in path.lower() for path in paths):
+    if contract_only or "agent" not in affected and not any("assistant" in path.lower() for path in paths):
         omitted.add("agent-assistant-tests")
-    if all(path.startswith("docs/") for path in paths):
+    if contract_only or all(path.startswith("docs/") for path in paths):
         omitted.update({"frontend-config", "frontend-inspection-read", "frontend-e2e"})
     plan = {"base_sha": source, "units": sorted(affected), "omitted": sorted(omitted)}
+    if contract_only:
+        targets = {"scripts/test_resolve_backend_base_image.py": "image-source-contracts",
+                   "scripts/test_tls_trust.py": "tls-trust-contracts",
+                   "scripts/test_tls_workflows.py": "tls-workflow-contracts",
+                   "scripts/test_local_runtime_audits.py": "runtime-audit-contracts"}
+        plan["contract_modules"] = sorted(ISOLATED_CONTRACTS.intersection(paths))
+        keep = {targets[path] for path in plan["contract_modules"]}
+        plan["omitted"] = sorted(omitted | {item["name"] for item in json.loads(MANIFEST.read_text())["commands"]
+                                            if item["command"] == "python3 scripts/run_local_backend_tests.py --contracts"
+                                            and item["name"] not in keep})
     specs = page_tests(paths)
     if specs:
         plan["page_tests"] = specs
@@ -483,15 +500,18 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
             shutil.copyfile(previous_log, log)
             reused_in_batch = True
         else:
-            reuse = evidence.reuse(command, log) if environment['SAWA_LOCAL_TEST_MODE'] == 'focused' and scope is None else None
+            narrow = bool(plan and plan.get("contract_modules") and command.endswith(" --contracts"))
+            reuse = evidence.reuse(command, log) if not narrow and environment['SAWA_LOCAL_TEST_MODE'] == 'focused' and scope is None else None
             if reuse is not None:
                 result = subprocess.CompletedProcess(command, 0)
             else:
                 child = environment.copy()
+                if narrow:
+                    child["SAWA_CONTRACT_MODULES"] = json.dumps(plan["contract_modules"])
                 if 'run_local_backend_tests.py' in command and 'SAWA_LOCAL_TEST_SIGNING_KEY' in os.environ:
                     child['SAWA_LOCAL_TEST_SIGNING_KEY'] = os.environ['SAWA_LOCAL_TEST_SIGNING_KEY']
                 result = execute_command(name, command, log, child)
-                if result.returncode == 0:
+                if result.returncode == 0 and not narrow:
                     new_baselines.append((command, log))
             executed_commands[command] = (log, result, reuse)
             reused_in_batch = False

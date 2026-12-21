@@ -10,11 +10,18 @@ import urllib.request
 REPOSITORY = "mmorinag127/sawa-hospital-system"
 
 
+ISOLATED_CONTRACTS = frozenset({
+    "scripts/test_resolve_backend_base_image.py", "scripts/test_tls_trust.py",
+    "scripts/test_tls_workflows.py", "scripts/test_local_runtime_audits.py",
+})
+
+
 def affected_units(path):
     """Report build inputs only. Deployment still requires verified compatible revisions."""
     if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
                             "infra/ci/tests/", "experiments/agent_assistant/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
-            "AGENTS.md", "infra/ci/staging_backend_scope.json", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
+        *ISOLATED_CONTRACTS,
+        "AGENTS.md", "infra/ci/staging_backend_scope.json", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
         }:
         return ()
     if re.fullmatch(r"experiments/agent_assistant/[^/]+[.]md", path):

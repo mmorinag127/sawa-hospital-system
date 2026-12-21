@@ -1071,6 +1071,28 @@ class ReceiptContractTest(unittest.TestCase):
                 self.assertIsNone(RUNNER.frontend_scope('config'))
                 self.assertFalse(RUNNER.focused_staging())
 
+    def test_monthly_menu_scope_and_isolated_contracts(self):
+        for page in ('index', '[monthId]'):
+            path = f'frontend/src/pages/menus/{page}.tsx'
+            specs = RUNNER.page_tests([path])
+            for name in ('monthly_menu', 'monthly_menu_editor', 'monthly_menu_saved_import',
+                         'menu_amount_recovery', 'menu_masters', 'admin_users'):
+                self.assertIn(f'tests/e2e/{name}.spec.ts', specs)
+            self.assertIsNone(RUNNER.page_tests([path, 'frontend/src/pages/_app.tsx']))
+        manifest = json.loads(RUNNER.MANIFEST.read_text())
+        for path in DEPLOY_SURFACES.ISOLATED_CONTRACTS:
+            self.assertIn(path, manifest['python_contract_modules'])
+            self.assertEqual(DEPLOY_SURFACES.units([path]), set())
+            plan = RUNNER.staging_path_plan([path], 'a'*40)
+            self.assertIn('modernization-pg-output', plan['omitted'])
+            self.assertIn('frontend-e2e', plan['omitted'])
+            self.assertEqual(plan['contract_modules'], [path])
+            kept = [item for item in manifest['commands'] if item['command'].endswith(' --contracts')
+                    and item['name'] not in plan['omitted']]
+            self.assertEqual(len(kept), 1)
+            for other in ('unknown', 'backend/migrations/0040.py', 'frontend/src/pages/login.tsx'):
+                self.assertIsNone(RUNNER.staging_path_plan([path, other], 'a'*40))
+
     def test_page_selection_requires_signed_scope_and_retains_common_browser_protection(self):
         with tempfile.TemporaryDirectory() as tmp:
             baseline = Path(tmp)/"receipt.json"
@@ -1570,6 +1592,53 @@ class ReceiptContractTest(unittest.TestCase):
                 "source_sha_end": "a" * 40,
                 "clean_before": True, "clean_after": True, "definition_sha256": "b" * 64, "commands": commands}
 
+    def test_signed_contract_diff_executes_selected_module_and_rejects_substitution(self):
+        module = 'scripts/test_resolve_backend_base_image.py'
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {
+                'SAWA_LOCAL_TEST_SIGNING_KEY': str(self.key), 'SAWA_LOCAL_TEST_PUBLIC_KEY': self.public_key}):
+            root = Path(d)
+            def git(*args):
+                return subprocess.check_output(['git', '-c', 'user.name=Fixture', '-c',
+                    'user.email=fixture@example.invalid', *args], cwd=root, text=True).strip()
+            git('init', '-q')
+            (root/'infra/ci').mkdir(parents=True)
+            for plugin in (RUNNER.ROOT/'infra/ci').glob('*.py'):
+                shutil.copyfile(plugin, root/'infra/ci'/plugin.name)
+            for name in json.loads(RUNNER.MANIFEST.read_text())['python_contract_modules']:
+                if name != module:
+                    (root/name).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(RUNNER.ROOT/name, root/name)
+            shutil.copyfile(RUNNER.ROOT/'scripts/local_receipt_signing.py', root/'scripts/local_receipt_signing.py')
+            git('add', '.')
+            git('commit', '-qm', 'base')
+            base = git('rev-parse', 'HEAD')
+            (root/'scripts').mkdir(exist_ok=True)
+            (root/module).write_text("def test_changed_contract():\n    from pathlib import Path\n    Path('.git/executed').write_text('changed contract')\n")
+            git('add', module)
+            git('commit', '-qm', 'contract')
+            head = git('rev-parse', 'HEAD')
+            receipt = self.receipt()
+            receipt.update(receipt_version=2, source_sha_start=base, source_sha_end=base,
+                definition_sha256=RUNNER.digest(RUNNER.MANIFEST), backend_selection={
+                    'source_sha':base, 'mode':'full','executed':20,'reused':0,'report_sha256':'e'*64})
+            proof = root/'.git/fixture.json'
+            proof.write_text(json.dumps(sign(receipt)))
+            modules = json.loads(RUNNER.MANIFEST.read_text())['python_contract_modules']
+            with patch('local_hospital_test_runner.ROOT', root), patch.dict(os.environ, {
+                    'SAWA_LOCAL_TEST_BASELINE_RECEIPT':str(proof), 'SAWA_CONTRACT_MODULES':json.dumps([module])}):
+                selected = BACKEND_RUNNER.signed_contract_modules(modules, head)
+                self.assertEqual(selected, [module])
+                os.environ['SAWA_CONTRACT_MODULES'] = json.dumps(['scripts/test_tls_trust.py'])
+                with self.assertRaisesRegex(ValueError, 'differ from signed'):
+                    BACKEND_RUNNER.signed_contract_modules(modules, head)
+            with patch('local_hospital_test_runner.ROOT', root), patch.object(BACKEND_RUNNER, 'ROOT', root), \
+                 patch.object(BACKEND_RUNNER, 'DEDICATED_MODULES', {}), patch.object(sys, 'argv', ['runner', '--contracts']), \
+                 patch.dict(os.environ, {'SAWA_LOCAL_TEST_BASELINE_RECEIPT':str(proof),
+                     'SAWA_CONTRACT_MODULES':json.dumps(selected), 'SAWA_LOCAL_TEST_MODE':'focused',
+                     'SAWA_LOCAL_EVIDENCE_DIR':str(root/'.git')}):
+                self.assertEqual(BACKEND_RUNNER.main(), 0)
+            self.assertEqual((root/'.git/executed').read_text(), 'changed contract')
+
     def test_staging_plan_shares_deploy_units_and_refuses_uncovered_changes(self):
         baseline = self.receipt()
         baseline.update(receipt_version=2, backend_selection={"source_sha":"a"*40,
@@ -1855,7 +1924,18 @@ class StagingUnitsTest(unittest.TestCase):
                 output = Path(d)/failure.replace("/","-")
                 env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA="a"*40, PROJECT_ID="test",
                            GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", FAIL=failure)
-                stub = """docker() {
+                stub = """python3() {
+                    test "$1" = scripts/stg_backend_cache.py || return 8
+                    echo "fixture/$2@sha256:abc"
+                }
+                docker() {
+                    if [[ "$1" == build ]]; then
+                        if [[ "$*" == *backend/backend:* ]]; then
+                            [[ "$*" == *"ref=fixture/backend@sha256:abc"* ]] || return 9
+                        else
+                            [[ "$*" == *"ref=fixture/ocr-pipeline@sha256:abc"* ]] || return 9
+                        fi
+                    fi
                     if [[ "$*" == *"$FAIL"* ]]; then return 7; fi
                     if [[ "$1" == image ]]; then echo test-digest; fi
                     return 0
