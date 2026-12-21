@@ -9,10 +9,16 @@ import { removeItemsForSheetCell, removeFirstMatchingItem, sameSheetPatchTarget,
 import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource } from "../../../features/orders/workflowContracts";
 import type { WorkflowRuntime, ActionAdoption, OwnedSheetJob, SheetJobRead } from "../runtime";
 
+// Keep untouched rows shared, and copy each edited row once per batch.
+function editableRow<T>(rows: T[][], original: T[][], index: number): T[] {
+  if (rows[index] === original[index]) rows[index] = rows[index].slice();
+  return rows[index];
+}
+
 export function useWorkflowSheet(runtime: WorkflowRuntime) {
 const { orderId } = runtime;
 
-  const [sheetJson, setSheetJson] = useState(formatJson(defaultSheet));
+  const [sheetJson, setSheetJson] = useState(() => formatJson(defaultSheet));
   const [sheetJsonStale, setSheetJsonStale] = useState(false);
   const [sheetPayload, setSheetPayloadState] = useState<SheetPayload | null>(null);
   const [sheetConflict, setSheetConflict] = useState<{ orderId: string; documentId: string; revision: number | null; details: string[] } | null>(null);
@@ -218,16 +224,17 @@ const { orderId } = runtime;
     if (!baseSheet) {
       throw new Error("編集中のシートの正本を確認できません。入力を保持して処理を停止しました。");
     }
-    const rows = baseSheet.rows.map((row) => [...row]);
+    const rows = baseSheet.rows.slice();
     for (const edit of edits) {
       if (!rows[edit.rowIndex] || edit.colIndex < 0 || edit.colIndex >= rows[edit.rowIndex].length) {
         throw new Error("編集中のセル位置を確認できません。入力を保持して処理を停止しました。");
       }
-      rows[edit.rowIndex][edit.colIndex] = edit.value;
+      editableRow(rows, baseSheet.rows, edit.rowIndex)[edit.colIndex] = edit.value;
     }
     const edited = new Set(edits.map(edit => `${edit.rowIndex}:${edit.colIndex}`));
-    const nextSheet = { ...baseSheet, rows, ...(quantityReview(baseSheet).length ? {
-      quantity_ocr_review: quantityReview(baseSheet).map(item => edited.has(`${item.row_index}:${item.col_index}`)
+    const review = quantityReview(baseSheet);
+    const nextSheet = { ...baseSheet, rows, ...(review.length ? {
+      quantity_ocr_review: review.map(item => edited.has(`${item.row_index}:${item.col_index}`)
         ? {...item, confirmed_blank:false} : item),
     } : {}) };
     pendingSheetCellEditsRef.current.clear();
@@ -634,10 +641,10 @@ const { orderId } = runtime;
     setSelectedAutoEditIndex(null);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       for (const patch of patches) {
         if (!rows[patch.row_index] || patch.col_index < 0 || patch.col_index >= rows[patch.row_index].length) continue;
-        rows[patch.row_index][patch.col_index] = String(patch.suggested_value || "").trim();
+        editableRow(rows, current.rows, patch.row_index)[patch.col_index] = String(patch.suggested_value || "").trim();
       }
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
@@ -667,9 +674,9 @@ const { orderId } = runtime;
     setSelectedAnomalyIndex(null);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       if (!rows[patch.row_index] || patch.col_index < 0 || patch.col_index >= rows[patch.row_index].length) return current;
-      rows[patch.row_index][patch.col_index] = suggestedValue;
+      editableRow(rows, current.rows, patch.row_index)[patch.col_index] = suggestedValue;
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
       return nextSheet;
@@ -713,12 +720,12 @@ const { orderId } = runtime;
     ++workingInputGenerationRef.current;
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       for (const warning of patches) {
         const rowIndex = Number(warning.row_index);
         const colIndex = Number(warning.col_index);
         if (!rows[rowIndex] || colIndex < 0 || colIndex >= rows[rowIndex].length) continue;
-        rows[rowIndex][colIndex] = String(warning.suggested_value || "").trim();
+        editableRow(rows, current.rows, rowIndex)[colIndex] = String(warning.suggested_value || "").trim();
       }
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
@@ -742,9 +749,9 @@ const { orderId } = runtime;
     const colIndex = Number(warning.col_index);
     setSheetPayload((current) => {
       if (!current) return current;
-      const rows = current.rows.map((row) => [...row]);
+      const rows = current.rows.slice();
       if (!rows[rowIndex] || colIndex < 0 || colIndex >= rows[rowIndex].length) return current;
-      rows[rowIndex][colIndex] = suggestedValue;
+      editableRow(rows, current.rows, rowIndex)[colIndex] = suggestedValue;
       const nextSheet = { ...current, rows };
       markSheetJsonStale();
       return nextSheet;

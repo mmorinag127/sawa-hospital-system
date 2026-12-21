@@ -545,7 +545,7 @@ def validate_cell_ocr_mapping(
 
 
 def _bgr_from_pil(image: Image.Image) -> np.ndarray:
-    rgb = np.array(image.convert("RGB"))
+    rgb = np.asarray(image if image.mode == "RGB" else image.convert("RGB"))
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 

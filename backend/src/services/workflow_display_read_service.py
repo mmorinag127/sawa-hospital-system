@@ -290,19 +290,13 @@ def _job_summary(session, order, state, meta, *, _rows=None):
     return serialized, None, common
 
 
-def _candidates(session, order, state, meta, *, before_id=None, total_count=None):
-    template = workflow._effective_workflow_template_version_id(state, meta) if state else None
+def _candidates(session, order, state, *, before_id, template, total, visible_count):
     before = None
     if before_id:
         rows = read_history_summary(session, order.id, evidence_id=before_id)
         if not rows:
             raise ValueError("ocr_history_cursor_invalid")
         before = rows[0]
-    total = total_count if total_count is not None else session.scalar(select(func.count()).select_from(OrderOcrEvidenceRun).where(
-        OrderOcrEvidenceRun.order_id == order.id))
-    visible_count = total if state is None else (session.scalar(select(func.count()).select_from(
-        OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id,
-        OrderOcrEvidenceRun.template_version_id == template)) if template else 0)
     rows = read_history_summary(session, order.id, limit=26, before=before,
                                template_id=template) if state is None or template else []
     visible = rows[:25]
@@ -369,8 +363,16 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
         workflow._inspection_next("display_header")
         from src.services.order_serialization_service import order_version_metadata_page
         version_page = order_version_metadata_page(session, order.id, selected_document_id=selected_document_id)
-        count = session.scalar(select(func.count()).select_from(
-            OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id))
+        include_candidates = scope in {"ocr", "sheet", "inspection"}
+        template = workflow._effective_workflow_template_version_id(state, meta) if state and include_candidates else None
+        counts = select(func.count()).select_from(OrderOcrEvidenceRun).where(OrderOcrEvidenceRun.order_id == order.id)
+        if template:
+            count, visible_count = session.execute(counts.add_columns(
+                func.count(case((OrderOcrEvidenceRun.template_version_id == template, 1)))
+            )).one()
+        else:
+            count = session.scalar(counts)
+            visible_count = count if state is None else 0
         result = {"order_id": order.id, "source": "workflow_display/v1", "display_scope": scope,
                   "workflow": serialized, "order_header": {"id": order.id, "document_id": order.current_document_id,
                     "versions": version_page['items'], "version_count": version_page['total'],
@@ -389,9 +391,11 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
             if saved:
                 result["saved_sheet"] = {"saved_sheet_id": saved.id, "source_ocr_result_id": saved.base_evidence_run_id,
                     "edited_at": workflow._serialize_datetime(saved.edited_at), "created_at": workflow._serialize_datetime(saved.created_at)}
-        if scope in {"ocr", "sheet", "inspection"}:
+        if include_candidates:
             workflow._inspection_next("display_candidates")
-            result["ocr_candidates"] = _candidates(session, order, state, meta, before_id=history_before_id, total_count=count)
+            result["ocr_candidates"] = _candidates(
+                session, order, state, before_id=history_before_id, template=template, total=count, visible_count=visible_count
+            )
             result["ocr_results"] = result["ocr_candidates"]["results"]
             result["loaded_sections"].append("ocr")
         if scope in {"sheet", "inspection"}:

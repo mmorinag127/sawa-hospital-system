@@ -507,3 +507,14 @@ def test_line_masks_reuse_is_pixel_bound_and_page_local(monkeypatch):
     pipeline._split_line_masks(image)
     pipeline._split_line_masks(image)
     assert len(calls) == 5
+
+
+@pytest.mark.parametrize("mode", ["RGB", "L", "RGBA"])
+def test_bgr_conversion_preserves_pixels_and_does_not_share_original(mode):
+    from PIL import Image
+    image = Image.new(mode, (5, 3), 17 if mode == "L" else (13, 27, 91))
+    expected = np.array(image.convert("RGB"))[:, :, ::-1]
+    actual = hakodate_cell_ocr_batch_service._bgr_from_pil(image)
+    np.testing.assert_array_equal(actual, expected)
+    actual.fill(0)
+    np.testing.assert_array_equal(np.array(image.convert("RGB"))[:, :, ::-1], expected)

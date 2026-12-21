@@ -177,7 +177,8 @@ def main():
         raise ValueError("Owned PostgreSQL requires a local Linux image")
     record = {"source_sha": source, "runtime_image_id": base["Id"],
               "test_image_id": dev_image["Id"], "database_image_id": postgres["Id"], "test_only_dependencies": [
-                  "git", "SQLAlchemy==2.1.6", "alembic==1.20.1",
+                  "git", "iniconfig==2.3.1", "pluggy==1.7.0", "pygments==2.21.0", "pytest==9.1.1",
+                  "SQLAlchemy==2.1.6", "alembic==1.20.1",
                   "openpyxl==3.1.5", "et-xmlfile==2.0.0"], "run_id": owner,
               "test_selection": selection}
     (evidence / "source.json").write_text(json.dumps(record, indent=2))

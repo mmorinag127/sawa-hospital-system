@@ -1178,6 +1178,8 @@ def _build_delivery_rows(
     facility_id = order.get("facility")
     area_aliases = _build_area_alias_map(facility_config)
     quantity_columns: list[dict[str, str | None]] = []
+    by_signature = {}
+    column_names = set()
     for col in columns:
         if col.get("source") != "quantity":
             continue
@@ -1185,8 +1187,10 @@ def _build_delivery_rows(
         if not isinstance(name, str) or not name:
             raise ValueError("delivery_quantity_column_name_required")
         diet_key, area_key = _authored_quantity_signature(col, area_aliases)
-        if any(existing["name"] == name or (existing["diet_key"], existing["area_key"]) == (diet_key, area_key) for existing in quantity_columns):
+        if name in column_names or (diet_key, area_key) in by_signature:
             raise ValueError("delivery_quantity_mapping_ambiguous")
+        column_names.add(name)
+        by_signature[diet_key, area_key] = name
         quantity_columns.append(
             {
                 "name": name,
@@ -1261,24 +1265,20 @@ def _build_delivery_rows(
         for condiment in line_condiments:
             if condiment not in row["_delivery_condiments"]:
                 row["_delivery_condiments"].append(condiment)
-        if not _normalize_delivery_diet_key(line.get("diet_type")):
-            raise ValueError("delivery_quantity_source_mapping_required")
         line_diet_key = _normalize_delivery_diet_key(line.get("diet_type"))
+        if not line_diet_key:
+            raise ValueError("delivery_quantity_source_mapping_required")
         line_area_key = _resolve_area_key(line.get("area_id"), area_aliases)
-        matched_columns = 0
-        for col in quantity_columns:
-            col_diet_key = col.get("diet_key")
-            if col_diet_key != line_diet_key and not (line_diet_key == "no_fried" and col_diet_key == "forbidden_other"):
-                continue
-            col_area_key = col.get("area_key")
-            if col["scope"] == "exact" and col_area_key != line_area_key:
-                continue
-            matched_columns += 1
-            name = col.get("name")
-            if not name:
-                continue
-            row[name] = (row.get(name) or 0) + float(qty)
-        if matched_columns == 0:
+        diets = ("no_fried", "forbidden_other") if line_diet_key == "no_fried" else (line_diet_key,)
+        areas = (None, line_area_key) if line_area_key is not None else (None,)
+        matched = False
+        for diet in diets:
+            for area in areas:
+                name = by_signature.get((diet, area))
+                if name is not None:
+                    matched = True
+                    row[name] = (row.get(name) or 0) + float(qty)
+        if not matched:
             raise ValueError("delivery_quantity_mapping_unresolved")
     if isinstance(entries, list) and entries:
         allowed_dates = {
