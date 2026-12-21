@@ -415,8 +415,28 @@ class ReceiptContractTest(unittest.TestCase):
     def test_order_serialization_alone_covers_garnish_parent_regression(self):
         from backend_test_scope import select_modules
         scope = select_modules(RUNNER.ROOT, ['backend/src/services/order_serialization_service.py'])
-        self.assertIn('backend/tests/unit/test_h2_derived_accessory_identity.py::test_missing_accessory_amount_stops_owned_bagging_before_receipt',
-                      scope['modules'])
+        # Select the entire parent module, including its missing-accessory regression.
+        self.assertIn('backend/tests/unit/test_h2_derived_accessory_identity.py', scope['modules'])
+        self.assertIn('backend/tests/unit/test_modernization_menu_amount_identity.py', scope['modules'])
+        self.assertTrue(scope['narrow_local'])
+        self.assertIn('page-read-results-and-response-ownership', scope['groups'])
+
+    def test_reviewed_label_scope_and_broad_fallback(self):
+        from backend_test_scope import select_modules
+        path = 'backend/src/services/output/labels.py'
+        prior = 'backend/tests/integration/test_ocr_quality_service.py'
+        for changes, release, narrow in (([path], False, True), ([path], True, False),
+                                         ([path, 'backend/src/api/auth.py'], False, False),
+                                         ([path, 'backend/tests/conftest.py'], False, False)):
+            scope = select_modules(RUNNER.ROOT, changes, [prior], release=release)
+            self.assertEqual(scope['narrow_local'], narrow)
+            self.assertIn(prior, scope['modules'])
+            self.assertIn('backend/tests/integration/test_daily_output_bundle.py', scope['modules'])
+            self.assertIn('backend/tests/unit/test_output_builder_diet_overrides.py', scope['modules'])
+            self.assertEqual('authentication-and-session' in scope['groups'], not narrow)
+            self.assertEqual('revision-history-and-output-isolation' in scope['groups'], not narrow)
+        with self.assertRaisesRegex(ValueError, 'Map backend changes'):
+            select_modules(RUNNER.ROOT, [path, 'backend/src/unknown.py'])
 
     def test_staging_only_ingest_and_identity_do_not_extend_release_allowlist(self):
         from backend_test_scope import select_modules

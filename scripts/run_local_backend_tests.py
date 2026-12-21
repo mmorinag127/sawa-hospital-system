@@ -373,7 +373,7 @@ def main():
         base = staging_scope_base()
         paths = git('diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--', 'backend')
         changed = paths.rstrip('\0').split('\0') if paths else []
-        scope = select_modules(ROOT, changed, retained)
+        scope = select_modules(ROOT, changed, retained, release=branch.startswith('release/prod-'))
         scope['retained_online_projection_cases'] = owned_pg
         scope['base_sha'] = base
         return run_scoped_backend(scope, evidence, env, source, legacy_state, excluded, arguments)

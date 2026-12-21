@@ -2477,8 +2477,8 @@ def test_canonical_projection_rejects_identityless_cluster_edge_quantities():
         {"values": ["02/15", "朝", "Menu B", "", "", "keep-b"]},
     ]
     payload_rows = [
-        ["", "", "", "", "", ""],
         ["", "", "", "4", "9", ""],
+        ["", "", "", "", "", ""],
     ]
 
     with pytest.raises(fax_extractor.CanonicalOcrProjectionError, match="^sheet_canonical_mismatch$"):

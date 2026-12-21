@@ -7,6 +7,34 @@
     "backend/tests/contract/test_current_sheet_source_parity.py::test_saved_operator_values_are_exact_and_selected_preview_stays_separate",
     "backend/tests/contract/test_current_sheet_source_parity.py::test_missing_or_changed_source_refuses_without_side_effects"
   ],
+  "replace_groups_locally": ["backend/src/services/output/labels.py"],
+  "reviewed_local_targets": {
+    "backend/src/services/order_serialization_service.py": [
+      "backend/tests/unit/test_modernization_menu_amount_identity.py",
+      "backend/tests/unit/test_h2_derived_accessory_identity.py",
+      "backend/tests/unit/test_unresolved_read_boundaries.py",
+      "backend/tests/unit/test_order_menu_date_lookup_parity.py",
+      "backend/tests/unit/test_scaling_metrics_and_version_reads.py",
+      "backend/tests/unit/test_modernization_http_bagging_confirmation.py",
+      "backend/tests/integration/test_ingest_supersede.py",
+      "backend/tests/unit/test_document_selection_menu_independence.py",
+      "backend/tests/unit/test_modernization_delivery_process_restart.py",
+      "backend/tests/unit/test_modernization_delivery_abrupt_exit.py",
+      "backend/tests/unit/test_modernization_delivery_hard_kill.py"
+    ],
+    "backend/src/services/output/labels.py": [
+      "backend/tests/integration/test_daily_output_bundle.py",
+      "backend/tests/integration/test_piece_bagging_policy.py",
+      "backend/tests/unit/test_breakfast_label_display.py",
+      "backend/tests/unit/test_h2_derived_accessory_identity.py",
+      "backend/tests/unit/test_modernization_breakfast_category_identity.py",
+      "backend/tests/unit/test_modernization_canonical_area_labels.py",
+      "backend/tests/unit/test_output_builder_diet_overrides.py",
+      "backend/tests/contract/test_outputs_api.py",
+      "backend/tests/unit/test_shipping_output_isolation.py",
+      "backend/tests/unit/test_modernization_output_date_boundary.py"
+    ]
+  },
   "staging_only_sources": {
     "backend/src/services/orders/ingest.py": ["upload-route-contracts", "ingest-persistence"],
     "backend/src/services/ingest_delivery_successor_service.py": ["upload-route-contracts", "ingest-persistence"],

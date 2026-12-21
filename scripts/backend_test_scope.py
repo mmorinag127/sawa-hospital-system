@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 
-def select_modules(root, changed, retained=()):
+def select_modules(root, changed, retained=(), *, release=False):
     definition = root / 'infra/ci/staging_backend_scope.json'
     config = json.loads(definition.read_text())
     if config.get('version') != 2:
@@ -20,7 +20,18 @@ def select_modules(root, changed, retained=()):
                    for path, targets in source_targets.items())):
         raise ValueError('Invalid reviewed source-specific targets')
     changed = tuple(changed)
-    smoke = config.get('no_backend_changes') if not changed else None
+    local = config.get('reviewed_local_targets', {})
+    if not isinstance(local, dict) or any(
+            path not in sources or sources[path] == ['*'] or not isinstance(items, list)
+            or not items or not all(isinstance(item, str) for item in items)
+            for path, items in local.items()):
+        raise ValueError('Invalid reviewed local targets')
+    replace = set(config.get('replace_groups_locally', []))
+    if not replace <= local.keys():
+        raise ValueError('Missing local replacement targets')
+    # Only reviewed local changes may replace the broad default with sentinel cases.
+    narrow = not release and bool(changed) and all(path in local for path in changed)
+    smoke = config.get('no_backend_changes') if not changed or narrow else None
     names = set() if smoke else set(config['always'])
     direct_targets = set(smoke or [])
     unknown = []
@@ -36,6 +47,9 @@ def select_modules(root, changed, retained=()):
                 names.update(groups)
         elif path.startswith('backend/'):
             if path in sources:
+                direct_targets.update(local.get(path, ()))
+                if narrow and path in replace:
+                    continue
                 if path in source_targets:
                     direct_targets.update(source_targets[path])
                 else:
@@ -59,6 +73,6 @@ def select_modules(root, changed, retained=()):
                           or not (root / module.split('::', 1)[0]).is_file() for module in modules):
         raise ValueError('Missing or invalid staging behavior test module')
     return {'kind': 'reviewed-staging-behaviors', 'groups': sorted(names), 'modules': modules,
-            'changed_tests': sorted(changed_tests), 'definition': str(definition.relative_to(root)),
+            'changed_tests': sorted(changed_tests), 'narrow_local': narrow, 'definition': str(definition.relative_to(root)),
             'direct_targets': sorted(direct_targets),
             'outside_scope': 'Extended tests are not executed, reused, or claimed as passed; use full explicitly.'}
