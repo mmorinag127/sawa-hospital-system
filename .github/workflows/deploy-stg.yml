@@ -296,6 +296,8 @@ jobs:
       web_changed: ${{ steps.changes.outputs.web_changed }}
       agent_changed: ${{ steps.changes.outputs.agent_changed }}
       portal_changed: ${{ steps.changes.outputs.portal_changed }}
+      previous_backend_source: ${{ steps.changes.outputs.previous_backend_source }}
+      reuse_candidate: ${{ steps.changes.outputs.reuse_candidate }}
       previous_web_source: ${{ steps.changes.outputs.previous_web_source }}
     steps:
       - name: Validate deployment mode and recovery inputs
@@ -517,6 +519,9 @@ jobs:
     outputs:
       image: ${{ steps.build.outputs.image }}
       producer_image: ${{ steps.build.outputs.producer_image }}
+      reused: ${{ steps.reuse.outputs.component }}
+      reuse_proof: ${{ steps.reuse.outputs.proof }}
+      verified_base: ${{ steps.base.outputs.image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -570,17 +575,42 @@ jobs:
             backend
           docker push "$image"
           echo "image=$image" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v8.1.0
+        if: needs.source-gate.outputs.reuse_candidate != ''
+        with:
+          version: '0.13.4'
+      - id: reuse
+        if: needs.source-gate.outputs.reuse_candidate != ''
+        name: Check unchanged staging component
+        env:
+          REUSE_CANDIDATE: ${{ needs.source-gate.outputs.reuse_candidate }}
+          PREVIOUS_BACKEND_SOURCE: ${{ needs.source-gate.outputs.previous_backend_source }}
+          VERIFIED_BASE: ${{ steps.base.outputs.image }}
+        run: |
+          set -euo pipefail
+          history=()
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then history+=(--unshallow); fi
+          git fetch origin '+refs/heads/develop:refs/remotes/origin/develop' --no-tags --filter=blob:none "${history[@]}"
+          uv run --project backend --extra dev --frozen python scripts/stg_independent_build.py plan
       - id: prepare
+        if: steps.reuse.outputs.component != 'backend'
         name: Prepare backend deploy source
         run: |
           set -euo pipefail
           deploy_dir="$(./scripts/prepare_hakodate_backend_deploy_source.sh ci-stg-backend)"
           echo "deploy_dir=$deploy_dir" >> "$GITHUB_OUTPUT"
       - id: build
-        name: Build and push worker and same-source OCR producer
+        name: Build changed worker and OCR images
+        env:
+          REUSED: ${{ steps.reuse.outputs.component }}
+          REUSE_IMAGE: ${{ steps.reuse.outputs.image }}
         run: |
           set -euo pipefail
           build_worker() {
+            if [[ "${REUSED:-}" == "backend" ]]; then
+              echo "image=${REUSE_IMAGE:?}" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
             deploy_dir="${{ steps.prepare.outputs.deploy_dir }}"
             current_base_fingerprint="${{ steps.fingerprint.outputs.current_base_fingerprint }}"
             base_image="${{ steps.base.outputs.image }}"
@@ -594,6 +624,7 @@ jobs:
             fi
             docker build "${cache_args[@]}" \
               --build-arg "BASE_IMAGE=${base_image}" \
+              --label "sawa.worker_context=without-producer-dockerfile-v1" \
               --label "sawa.backend_base_image=${base_image}" \
               --label "sawa.backend_base_fingerprint=${current_base_fingerprint}" \
               --label "sawa.git_sha=${GITHUB_SHA}" \
@@ -604,6 +635,10 @@ jobs:
             echo "image=$image" >> "$GITHUB_OUTPUT"
           }
           build_producer() {
+            if [[ "${REUSED:-}" == "ocr-pipeline" ]]; then
+              echo "producer_image=${REUSE_IMAGE:?}" >> "$GITHUB_OUTPUT"
+              return 0
+            fi
             image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/ocr-pipeline:stg-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             local cache_image
             local -a cache_args=(--build-arg BUILDKIT_INLINE_CACHE=1)
@@ -822,7 +857,22 @@ jobs:
           git fetch origin '+refs/heads/develop:refs/remotes/origin/develop'
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --current
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --image "$PRODUCER_IMAGE" --component ocr-pipeline
+      - name: Recheck retained image and live settings
+        if: needs.build-backend.outputs.reused != ''
+        env:
+          REUSE_CANDIDATE: ${{ needs.build-backend.outputs.reused }}
+          PREVIOUS_BACKEND_SOURCE: ${{ needs.source-gate.outputs.previous_backend_source }}
+          VERIFIED_BASE: ${{ needs.build-backend.outputs.verified_base }}
+          REUSE_IMAGE: ${{ needs.build-backend.outputs.reused == 'backend' && needs.build-backend.outputs.image || needs.build-backend.outputs.producer_image }}
+          REUSE_PROOF: ${{ needs.build-backend.outputs.reuse_proof }}
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+            git fetch origin --unshallow --no-tags --filter=blob:none
+          fi
+          uv run --project backend --extra dev --frozen python scripts/stg_independent_build.py check
       - name: Deploy and verify same-source OCR producer before worker
+        if: needs.build-backend.outputs.reused != 'ocr-pipeline'
         env:
           PRODUCER_IMAGE: ${{ needs.build-backend.outputs.producer_image }}
         run: |
@@ -839,6 +889,10 @@ jobs:
           if-no-files-found: error
       - name: Deploy worker-stg
         env:
+          STG_RETAIN_WORKER: ${{ needs.build-backend.outputs.reused == 'backend' }}
+          PREVIOUS_BACKEND_SOURCE: ${{ needs.source-gate.outputs.previous_backend_source }}
+          VERIFIED_BASE: ${{ needs.build-backend.outputs.verified_base }}
+          REUSE_PROOF: ${{ needs.build-backend.outputs.reuse_proof }}
           IMAGE: ${{ needs.build-backend.outputs.image }}
           GOOGLE_IDENTITY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
           DEPLOY_ID_TOKEN: ${{ steps.auth-backend.outputs.id_token }}

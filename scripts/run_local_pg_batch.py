@@ -18,6 +18,16 @@ def main():
             *MODULES['formal']):
         suites.append('formal')
     suites.extend(['online-projection', 'hospital-authority'])
+    if os.environ.get('SAWA_PG_SELECTED_SUITES'):
+        from local_hospital_test_runner import MANIFEST, digest, staging_test_plan
+        if not focused_staging() or git('branch', '--show-current').startswith('release/prod-'):
+            raise ValueError('PG subset requires focused staging')
+        baseline = json.loads(Path(os.environ['SAWA_LOCAL_TEST_BASELINE_RECEIPT']).read_text())
+        plan = staging_test_plan(baseline, git('rev-parse','HEAD'), digest(MANIFEST))
+        requested = json.loads(os.environ['SAWA_PG_SELECTED_SUITES'])
+        if not requested or not plan or plan.get('pg_suites') != requested:
+            raise ValueError('PG suites differ from signed staging scope')
+        suites = requested
     run_id = os.environ['SAWA_LOCAL_RUN_ID']
     result = run(ROOT, run_id, '1', 'batch', suites=suites)
     if result or 'SAWA_LOCAL_EVIDENCE_DIR' not in os.environ:

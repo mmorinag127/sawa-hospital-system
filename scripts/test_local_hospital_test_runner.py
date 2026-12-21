@@ -2036,3 +2036,102 @@ def test_reviewed_ocr_paths_preserve_embedded_consumers_and_unknown_fallback():
         assert RUNNER.staging_path_plan([path], source) is None
     for path in ('ocr_pipeline/scripts/unknown.py','backend/scripts/onnx_ocr/new.py'):
         assert set(affected_units(path)) == {'worker','agent','web','producer'}
+
+
+def test_independent_image_selection_and_cumulative_sources():
+    import pytest
+    import stg_independent_build as builds
+    previous, built, head = 'a'*40, 'b'*40, 'c'*40
+    labels = {'sawa.git_sha':built, 'sawa.release_branch':'develop'}
+    worker = 'backend/src/services/orders/daily_outputs.py'
+    producer = 'ocr_pipeline/Dockerfile'
+    base = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend@sha256:' + 'd'*64
+    assert builds.reuse_candidate([worker,'docs/notes.md']) == 'ocr-pipeline'
+    assert builds.reuse_candidate([producer]) == 'backend'
+    for other in ('unknown', 'ocr_pipeline/app/main.py', 'backend/migrations/db.py', producer,
+                  'backend/src/services/orders/pipeline_payload.py'):
+        assert not builds.reuse_candidate([worker, other])
+    with patch.object(builds, 'source_delta', return_value=[worker]):
+        assert builds.check_labels('ocr-pipeline', labels, previous, head, '') == built
+        with pytest.raises(ValueError):
+            builds.check_labels('backend', labels, previous, head, base)
+    with patch.object(builds, 'source_delta', side_effect=lambda a,b: [worker] if a == previous else ['unknown']):
+        with pytest.raises(ValueError):
+            builds.check_labels('ocr-pipeline', labels, previous, head, '')
+    labels.update({'sawa.backend_base_image':base,'sawa.worker_context':'without-producer-dockerfile-v1'})
+    with patch.object(builds, 'source_delta', return_value=[producer]):
+        assert builds.check_labels('backend', labels, previous, head, base) == built
+        with pytest.raises(ValueError):
+            builds.check_labels('backend', labels, previous, head, base[:-1]+'e')
+    with patch.dict(os.environ, REUSE_CANDIDATE='backend', REUSE_IMAGE='expected', REUSE_PROOF='expected'), \
+         patch.object(sys, 'argv', ['script','check']), patch.object(builds, 'verify', return_value=('expected','changed')):
+        assert builds.main() == 1
+
+
+def test_independent_workflow_runs_only_the_missing_build(tmp_path):
+    import re
+    jobs = yaml.safe_load((RUNNER.ROOT / '.github/workflows/deploy-stg.yml').read_text())['jobs']
+    build = next(s['run'] for s in jobs['build-backend']['steps'] if s.get('id') == 'build')
+    script = re.sub(r'\$\{\{[^}]+\}\}', 'fixture', build)
+    stub = """python3() { return 0; }
+docker() {
+  if [[ "$1" == build ]]; then echo "$*" >> "$BUILDS"; fi
+  if [[ "$1" == image ]]; then echo new-digest; fi
+  return 0
+}
+"""
+    for component, expected in [('backend','ocr-pipeline:'), ('ocr-pipeline','backend/backend:')]:
+        output = tmp_path/component
+        calls = tmp_path/(component+'.calls')
+        env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA='a'*40, PROJECT_ID='test', BUILDS=str(calls),
+                   GITHUB_RUN_ID='2', GITHUB_RUN_ATTEMPT='1', REUSED=component, REUSE_IMAGE='pinned')
+        subprocess.run(['bash','-c',stub+script],env=env,check=True)
+        assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()
+        outputs = dict(line.split('=',1) for line in output.read_text().splitlines())
+        assert outputs['image' if component == 'backend' else 'producer_image'] == 'pinned'
+    steps = jobs['deploy-backend']['steps']
+    recheck = next(i for i,s in enumerate(steps) if 'stg_independent_build.py check' in s.get('run',''))
+    deploy = next(i for i,s in enumerate(steps) if 'stg_ocr_producer_deploy.py' in s.get('run',''))
+    assert recheck < deploy and steps[deploy]['if'] == "needs.build-backend.outputs.reused != 'ocr-pipeline'"
+
+
+def test_page_and_postgres_scope_keeps_dependencies():
+    from run_readonly_pg_tests import MODULES
+    for page, expected in [('orders/index','orders_index'),('orders/[id]','order_confirm'),
+                           ('orders/[id]/workflow-v2','workflow_v2_sheet_edit'),('admin/users','admin_users')]:
+        path = 'frontend/src/pages/'+page+'.tsx'
+        assert 'tests/e2e/'+expected+'.spec.ts' in RUNNER.page_tests([path])
+        assert RUNNER.page_tests([path, 'frontend/src/pages/_app.tsx']) is None
+    for group, modules in MODULES.items():
+        plan = RUNNER.staging_path_plan(modules, 'a'*40)
+        if group == 'formal':
+            assert plan is None
+            continue
+        assert {group,'hospital-authority','readonly','online-projection'} <= set(plan['pg_suites'])
+        assert ('output' in plan['pg_suites']) == (group == 'output')
+        assert ('hospital-c1-pg' in plan['omitted']) == ('c1' not in plan['pg_suites'])
+        assert RUNNER.staging_path_plan(modules + ['backend/src/db.py'], 'a'*40) is None
+
+
+def test_reuse_falls_back_before_build_and_stops_after_selection(tmp_path):
+    import stg_independent_build as builds
+    output = tmp_path/'outputs'
+    with patch.dict(os.environ, REUSE_CANDIDATE='backend', REUSE_IMAGE='digest', REUSE_PROOF='proof',
+                    GITHUB_OUTPUT=str(output)), patch.object(builds, 'verify') as verify:
+        verify.side_effect = ValueError('runtime differs')
+        with patch.object(sys,'argv',['script','plan']):
+            assert builds.main() == 0
+            assert not output.exists()
+        with patch.object(sys,'argv',['script','check']):
+            assert builds.main() == 1
+            verify.side_effect = None
+            for result, code in [(('digest','proof'),0), (('other','proof'),1), (('digest','changed-settings'),1)]:
+                verify.return_value = result
+                assert builds.main() == code
+        with patch.object(sys,'argv',['script','plan']):
+            verify.return_value = ('digest','proof')
+            assert builds.main() == 0
+            assert output.read_text().splitlines() == ['component=backend','image=digest','proof=proof']
+    worker = (RUNNER.ROOT/'scripts/deploy_worker_prod_with_checks.sh').read_text()
+    guard = worker.index('Retained worker no longer matches')
+    assert guard < worker.index('exit 1', guard) < worker.index('gcloud run deploy', guard)

@@ -88,8 +88,15 @@ def main():
     if cache_image('backend', service, revision) != image:
         return 1
     labels = image_config(image, 'backend', _access_token())['Labels']
+    source = os.environ['GITHUB_SHA']
+    if os.getenv('STG_RETAIN_WORKER') == 'true':
+        from stg_independent_build import verify
+        verified, proof = verify('backend')
+        if verified != image or proof != os.environ['REUSE_PROOF']:
+            return 1
+        source = labels['sawa.git_sha']
     args = sys.stdin.buffer.read().decode().split('\0')
-    if args.pop() or not matches(service, revision, image, labels, os.environ['GITHUB_SHA'], sys.argv[2:], args):
+    if args.pop() or not matches(service, revision, image, labels, source, sys.argv[2:], args):
         return 1
     if describe('services', 'worker-stg') != service:
         return 1

@@ -71,6 +71,21 @@ def units(paths):
     return selected
 
 
+def reuse_candidate(paths):
+    # Only paths with no shared message, schema or runtime dependencies.
+    relevant = {p for p in paths if not p.startswith(('docs/', 'frontend/tests/', 'backend/tests/'))}
+    if relevant == {'ocr_pipeline/Dockerfile'}:
+        return 'backend'
+    if relevant and relevant <= {
+        'backend/src/services/orders/daily_outputs.py',
+        'backend/src/services/orders/previews.py',
+        'backend/src/services/orders/sheet_review.py',
+        'backend/src/services/orders/confirmation.py',
+    }:
+        return 'ocr-pipeline'
+    return ''
+
+
 def surfaces(paths):
     selected = units(paths)
     return "backend" in selected, bool(selected & {"web", "agent"})
@@ -134,7 +149,7 @@ def main():
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if head != os.environ.get("GITHUB_SHA"):
         raise ValueError("Staging checkout source mismatch")
-    selected, compared = [], {}
+    selected, compared, changes = [], {}, {}
     for index, source in enumerate(sources.values()):
         if source is None:
             selected.append(True)
@@ -143,7 +158,8 @@ def main():
             subprocess.run(["git", "fetch", "origin", source], check=True, capture_output=True)
             subprocess.run(["git", "merge-base", "--is-ancestor", source, head], check=True)
             paths = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", source, head], text=True)
-            compared[source] = units([path for path in paths.split("\0") if path])
+            changes[source] = [path for path in paths.split("\0") if path]
+            compared[source] = units(changes[source])
         selected.append(bool(compared[source] & ({"backend"} if index == 0 else {"web", "agent"})))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         if os.environ.get("STG_BUILD_INPUTS") == "1" and os.environ.get("STG_UNIT_OUTPUTS") != "1":
@@ -151,6 +167,9 @@ def main():
         for name, value in zip(("backend_changed", "frontend_changed"), selected):
             output.write(f"{name}={str(value).lower()}\n")
         if os.environ.get("STG_UNIT_OUTPUTS") == "1":
+            previous = sources["backend"] or ""
+            output.write("previous_backend_source=" + previous + "\n")
+            output.write("reuse_candidate=" + reuse_candidate(changes.get(previous, [])) + "\n")
             for unit in ("web", "agent", "portal"):
                 source = sources["backend" if unit == "portal" else "frontend"]
                 changed = source is None or unit in compared[source]

@@ -39,6 +39,7 @@ rsync -a --delete \
   --exclude '.pytest_cache' \
   --exclude '.ruff_cache' \
   --exclude 'tests' \
+  --exclude '/Dockerfile' \
   "${SOURCE_OCR_PIPELINE_DIR}/" "${DEST_BACKEND_DIR}/ocr_pipeline/"
 
 mkdir -p \

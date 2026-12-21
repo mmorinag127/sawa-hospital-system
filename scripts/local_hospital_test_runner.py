@@ -84,6 +84,11 @@ def staging_scope_base():
 def page_tests(paths):
     """Return extra browser specs only for reviewed, page-local changes."""
     pages = {
+        "admin/users": ("admin_users",),
+        "orders/index": ("orders_index", "order_confirm", "shipping_visibility", "shipping_status_manual"),
+        "orders/[id]": ("orders_index", "order_confirm", "workflow_v2_sheet_edit", "shipping_history"),
+        "orders/[id]/workflow-v2": ("orders_index", "order_confirm", "workflow_v2_sheet_edit",
+                                   "menu_amount_recovery", "shipping_status_manual"),
         "shipping": ("shipping_history", "shipping_status_manual", "shipping_visibility"),
         "shipping-history": ("shipping_history", "shipping_visibility"),
         "menu-masters": ("menu_masters", "menu_amount_recovery"),
@@ -250,9 +255,37 @@ def staging_test_plan(envelope, target, definition):
     return staging_path_plan(paths, source)
 
 
+def pg_test_plan(paths, source):
+    """Only dedicated test edits may narrow the database batch."""
+    from run_readonly_pg_tests import MODULES
+    files = {p for p in paths if not p.startswith('docs/')}
+    if not files or not files <= {p for group in MODULES.values() for p in group}:
+        return None
+    groups = {name for name, members in MODULES.items() if files.intersection(members)}
+    # Startup, authority checks and retained projection failures remain mandatory.
+    groups.update({'hospital-authority', 'online-projection', 'readonly'})
+    if groups.intersection({'c1', 'c1-guards', 'menu-identity'}):
+        groups.update({'c1', 'c1-guards', 'menu-identity'})
+    if 'formal' in groups:
+        return None
+    order = ['readonly', 'c1', 'c1-guards', 'menu-identity', 'output', 'online-projection', 'hospital-authority']
+    optional = {'c1':'hospital-c1-pg', 'c1-guards':'hospital-c1-guard-pg',
+                'menu-identity':'hospital-menu-identity-pg'}
+    # The output command also owns online-projection. The signed suite list
+    # distinguishes that check from the output migration and history tests.
+    omitted = {cmd for group, cmd in optional.items() if group not in groups}
+    omitted.update({'frontend-config','frontend-inspection-read','frontend-e2e',
+                    'copy-refresh-owned-postgres','producer-tests','agent-assistant-tests'})
+    return dict(base_sha=source, units=[], omitted=sorted(omitted),
+                pg_suites=[g for g in order if g in groups])
+
+
 def staging_path_plan(paths, source):
     from detect_stg_surfaces import ISOLATED_CONTRACTS, units
     affected = units(paths)
+    pg = pg_test_plan(paths, source)
+    if pg:
+        return pg
     # These test modules run in the retained Python contract batch. A signed
     # baseline covers unchanged business code, browser suites and PG inputs.
     contract_only = bool(ISOLATED_CONTRACTS.intersection(paths)) and all(
@@ -500,13 +533,17 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
             shutil.copyfile(previous_log, log)
             reused_in_batch = True
         else:
-            narrow = bool(plan and plan.get("contract_modules") and command.endswith(" --contracts"))
+            contract_subset = bool(plan and plan.get("contract_modules") and command.endswith(" --contracts"))
+            pg_subset = bool(plan and plan.get("pg_suites") and command == "python3 scripts/run_local_pg_batch.py")
+            narrow = contract_subset or pg_subset
             reuse = evidence.reuse(command, log) if not narrow and environment['SAWA_LOCAL_TEST_MODE'] == 'focused' and scope is None else None
             if reuse is not None:
                 result = subprocess.CompletedProcess(command, 0)
             else:
                 child = environment.copy()
-                if narrow:
+                if pg_subset:
+                    child["SAWA_PG_SELECTED_SUITES"] = json.dumps(plan["pg_suites"])
+                if contract_subset:
                     child["SAWA_CONTRACT_MODULES"] = json.dumps(plan["contract_modules"])
                 if 'run_local_backend_tests.py' in command and 'SAWA_LOCAL_TEST_SIGNING_KEY' in os.environ:
                     child['SAWA_LOCAL_TEST_SIGNING_KEY'] = os.environ['SAWA_LOCAL_TEST_SIGNING_KEY']

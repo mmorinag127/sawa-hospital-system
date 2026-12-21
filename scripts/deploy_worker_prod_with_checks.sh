@@ -168,6 +168,10 @@ if [[ "$SERVICE" == worker-stg && "$PROJECT_ID" == sawahospitalsystem && "$REGIO
   DEPLOY_EXIT=0
   DEPLOY_OUTPUT="Verified unchanged worker-stg revision $REUSED_WORKER"
 else
+  if [[ "$SERVICE" == worker-stg && "${STG_RETAIN_WORKER:-}" == true ]]; then
+    echo "Retained worker no longer matches the verified runtime" >&2
+    exit 1
+  fi
   REUSED_WORKER=""
   set +e
   DEPLOY_OUTPUT="$(
