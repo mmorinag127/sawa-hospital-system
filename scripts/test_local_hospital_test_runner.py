@@ -1683,5 +1683,73 @@ class ReceiptContractTest(unittest.TestCase):
                          'python3 scripts/run_local_stg_ocr_ui_check.py')
 
 
+class StagingUnitsTest(unittest.TestCase):
+    def test_change_matrix(self):
+        for paths, expected in [
+            ([], set()), (["docs/info.md"], set()), (["frontend/page.tsx"], {"web"}),
+            (["agent_runtime/release.json"], {"agent"}),
+            (["frontend/public/assistant-workflow.css"], {"web","agent"}),
+            (["backend/src/services/orders/order.py"], {"backend","agent"}),
+            (["backend/src/api/auth.py"], {"backend","agent","portal"}),
+            (["ocr_pipeline/app/main.py"], {"backend","agent"}),
+            (["frontend/old.tsx","experiments/new.py"], {"agent","web"}),
+            (["unknown"], {"web","agent","backend","portal"}),
+        ]:
+            with self.subTest(paths=paths):
+                self.assertEqual(DEPLOY_SURFACES.units(paths), expected)
+
+    def test_live_image_reuse_requires_source_traffic_and_digest(self):
+        from stg_serving_image import PREFIX, serving_image
+        import copy
+        source = "a"*40
+        name = "web-stg-001"
+        service = {"metadata":{"name":"web-stg"}, "status":{"latestReadyRevisionName":name,
+            "latestCreatedRevisionName":name, "traffic":[{"revisionName":name,"percent":100}]}}
+        for component in ("frontend","agent-runtime"):
+            image = PREFIX+component+"@sha256:"+"b"*64
+            revision = {"metadata":{"name":name,"annotations":{"sawa.dev/source":source,
+                        "sawa.dev/"+component:image}}, "spec":{"containers":[
+                        {"name":component,"ports":[{}] if component=="frontend" else [],"image":image}]}}
+            self.assertEqual(serving_image(service, revision, source, component), image)
+            for case in ("traffic","source","digest","tag","duplicate","revision"):
+                srv,rev = copy.deepcopy((service,revision))
+                if case=="traffic": srv["status"]["traffic"][0]["percent"]=50
+                if case=="source": rev["metadata"]["annotations"]["sawa.dev/source"]="c"*40
+                if case=="digest": rev["spec"]["containers"][0]["image"]=image[:-1]+"c"
+                if case=="tag": rev["spec"]["containers"][0]["image"]=PREFIX+component+":latest"
+                if case=="duplicate": rev["spec"]["containers"]*=2
+                if case=="revision": srv["status"]["latestCreatedRevisionName"]="web-stg-002"
+                with self.subTest(component=component,case=case), self.assertRaises(ValueError):
+                    serving_image(srv,rev,source,component)
+
+    def test_workflow_reuse_and_parallel_build_failure(self):
+        import re
+        jobs = yaml.safe_load((RUNNER.ROOT / ".github/workflows/deploy-stg.yml").read_text())["jobs"]
+        for job,unit in [("build-frontend","web"),("build-agent","agent"),("deploy-portal-auth","portal")]:
+            steps = jobs[job]["steps"]
+            key = "needs.source-gate.outputs."+unit+"_changed"
+            self.assertTrue(any(step.get("if")==key+" == 'false'" for step in steps))
+            self.assertEqual(sum(step.get("if")==key+" != 'false'" for step in steps),2)
+            self.assertIn(" || ",next(iter(jobs[job]["outputs"].values())))
+        script = next(s["run"] for s in jobs["build-backend"]["steps"] if s.get("id")=="build")
+        script = re.sub(r"\$\{\{[^}]+\}\}", "fixture",script)
+        with tempfile.TemporaryDirectory() as d:
+            for failure in ("none", "backend/backend", "ocr-pipeline"):
+                output = Path(d)/failure.replace("/","-")
+                env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA="a"*40, PROJECT_ID="test",
+                           GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", FAIL=failure)
+                stub = """docker() {
+                    if [[ "$*" == *"$FAIL"* ]]; then return 7; fi
+                    if [[ "$1" == image ]]; then echo test-digest; fi
+                    return 0
+                }
+                """
+                result = subprocess.run(["bash","-c",stub+script],env=env)
+                self.assertEqual(result.returncode,0 if failure=="none" else 1)
+                if failure=="none":
+                    self.assertEqual({s.split("=")[0] for s in output.read_text().splitlines()},
+                                     {"image","producer_image"})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -293,6 +293,10 @@ jobs:
     outputs:
       backend_changed: ${{ steps.changes.outputs.backend_changed }}
       frontend_changed: ${{ steps.changes.outputs.frontend_changed }}
+      web_changed: ${{ steps.changes.outputs.web_changed }}
+      agent_changed: ${{ steps.changes.outputs.agent_changed }}
+      portal_changed: ${{ steps.changes.outputs.portal_changed }}
+      previous_web_source: ${{ steps.changes.outputs.previous_web_source }}
     steps:
       - name: Validate deployment mode and recovery inputs
         env:
@@ -386,6 +390,7 @@ jobs:
         env:
           DEPLOY_MODE: ${{ inputs.mode }}
           GH_TOKEN: ${{ github.token }}
+          STG_UNIT_OUTPUTS: "1"
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ( "$DEPLOY_MODE" == recover-web-image || "$DEPLOY_MODE" == rehearse-retained-worker || "$DEPLOY_MODE" == restore-ocr-selection ) ]]; then
@@ -503,7 +508,7 @@ jobs:
         run: uv run --project backend --extra dev --frozen python scripts/run_stg_runtime_schema_preflight.py
 
   build-backend:
-    needs: [source-gate, automation-bootstrap]
+    needs: [source-gate]
     if: needs.source-gate.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -511,7 +516,7 @@ jobs:
       id-token: write
     outputs:
       image: ${{ steps.build.outputs.image }}
-      producer_image: ${{ steps.producer.outputs.image }}
+      producer_image: ${{ steps.build.outputs.producer_image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -572,35 +577,42 @@ jobs:
           deploy_dir="$(./scripts/prepare_hakodate_backend_deploy_source.sh ci-stg-backend)"
           echo "deploy_dir=$deploy_dir" >> "$GITHUB_OUTPUT"
       - id: build
-        name: Build and push backend image
+        name: Build and push worker and same-source OCR producer
         run: |
           set -euo pipefail
-          deploy_dir="${{ steps.prepare.outputs.deploy_dir }}"
-          current_base_fingerprint="${{ steps.fingerprint.outputs.current_base_fingerprint }}"
-          base_image="${{ steps.base.outputs.image }}"
-          tag="stg-backend-${GITHUB_SHA::12}-$(date -u +%Y%m%d-%H%M%S)"
-          image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/backend:${tag}"
-          docker build \
-            --build-arg "BASE_IMAGE=${base_image}" \
-            --label "sawa.backend_base_image=${base_image}" \
-            --label "sawa.backend_base_fingerprint=${current_base_fingerprint}" \
-            --label "sawa.git_sha=${GITHUB_SHA}" \
-            --label "sawa.release_branch=develop" \
-            -t "$image" \
-            "$deploy_dir"
-          docker push "$image"
-          echo "image=$image" >> "$GITHUB_OUTPUT"
-
-      - id: producer
-        name: Build and push same-source OCR producer
-        run: |
-          set -euo pipefail
-          image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/ocr-pipeline:stg-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          docker build --label "sawa.git_sha=${GITHUB_SHA}" --label "sawa.release_branch=develop" \
-            -t "$image" -f ocr_pipeline/Dockerfile ocr_pipeline
-          docker push "$image"
-          digest_image="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
-          echo "image=$digest_image" >> "$GITHUB_OUTPUT"
+          build_worker() {
+            deploy_dir="${{ steps.prepare.outputs.deploy_dir }}"
+            current_base_fingerprint="${{ steps.fingerprint.outputs.current_base_fingerprint }}"
+            base_image="${{ steps.base.outputs.image }}"
+            tag="stg-backend-${GITHUB_SHA::12}-$(date -u +%Y%m%d-%H%M%S)"
+            image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/backend:${tag}"
+            docker build \
+              --build-arg "BASE_IMAGE=${base_image}" \
+              --label "sawa.backend_base_image=${base_image}" \
+              --label "sawa.backend_base_fingerprint=${current_base_fingerprint}" \
+              --label "sawa.git_sha=${GITHUB_SHA}" \
+              --label "sawa.release_branch=develop" \
+              -t "$image" \
+              "$deploy_dir"
+            docker push "$image"
+            echo "image=$image" >> "$GITHUB_OUTPUT"
+          }
+          build_producer() {
+            image="asia-northeast2-docker.pkg.dev/${PROJECT_ID}/backend/ocr-pipeline:stg-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            docker build --label "sawa.git_sha=${GITHUB_SHA}" --label "sawa.release_branch=develop" \
+              -t "$image" -f ocr_pipeline/Dockerfile ocr_pipeline
+            docker push "$image"
+            digest_image="$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')"
+            echo "producer_image=$digest_image" >> "$GITHUB_OUTPUT"
+          }
+          build_worker &
+          worker_pid=$!
+          build_producer &
+          producer_pid=$!
+          result=0
+          wait "$worker_pid" || result=1
+          wait "$producer_pid" || result=1
+          exit "$result"
 
   build-frontend:
     needs: [source-gate, deploy-portal-auth]
@@ -610,7 +622,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      image: ${{ steps.build.outputs.image }}
+      image: ${{ steps.build.outputs.image || steps.reuse.outputs.image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -637,7 +649,13 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
       - uses: google-github-actions/setup-gcloud@v3
+      - id: reuse
+        if: needs.source-gate.outputs.web_changed == 'false'
+        env:
+          PREVIOUS_WEB_SOURCE: ${{ needs.source-gate.outputs.previous_web_source }}
+        run: python3 scripts/stg_serving_image.py frontend
       - id: prepare
+        if: needs.source-gate.outputs.web_changed != 'false'
         name: Prepare frontend deploy source
         run: |
           set -euo pipefail
@@ -645,6 +663,7 @@ jobs:
           ./scripts/validate_web_deploy_source.sh "$deploy_dir"
           echo "deploy_dir=$deploy_dir" >> "$GITHUB_OUTPUT"
       - id: build
+        if: needs.source-gate.outputs.web_changed != 'false'
         name: Build and push frontend image
         run: |
           set -euo pipefail
@@ -678,7 +697,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      url: ${{ steps.deploy.outputs.url }}
+      url: ${{ steps.deploy.outputs.url || steps.current.outputs.url }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -705,7 +724,16 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
       - uses: google-github-actions/setup-gcloud@v3
+      - id: current
+        if: needs.source-gate.outputs.portal_changed == 'false'
+        run: |
+          set -euo pipefail
+          url="$(gcloud run services describe portal-auth-stg --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')"
+          [[ "$url" =~ ^https://[a-z0-9.-]+\.run\.app$ ]]
+          curl --fail --silent --show-error --retry 5 "$url/health" >/dev/null
+          echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Build portal authentication image
+        if: needs.source-gate.outputs.portal_changed != 'false'
         run: |
           set -euo pipefail
           gcloud auth configure-docker asia-northeast2-docker.pkg.dev --quiet
@@ -713,6 +741,7 @@ jobs:
           docker build -f backend/Dockerfile.portal -t "$image" backend
           docker push "$image"
       - name: Deploy independent portal service and verify health
+        if: needs.source-gate.outputs.portal_changed != 'false'
         id: deploy
         run: python3 scripts/deploy_portal_auth.py stg "asia-northeast2-docker.pkg.dev/$PROJECT_ID/backend/portal-auth:stg-$GITHUB_SHA"
 
@@ -913,6 +942,10 @@ jobs:
         run: |
           set -euo pipefail
           git fetch origin '+refs/heads/develop:refs/remotes/origin/develop'
+          test -n "$IMAGE"
+          test -n "$SAWA_AGENT_RUNTIME_IMAGE"
+          SAWA_AGENT_RUNTIME_IMAGE="$(uv run --project backend --extra dev --frozen python scripts/registry_image_digest.py --image "$SAWA_AGENT_RUNTIME_IMAGE")"
+          uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --image "$SAWA_AGENT_RUNTIME_IMAGE" --component agent-runtime
           IMAGE="$(uv run --project backend --extra dev --frozen python scripts/registry_image_digest.py --image "$IMAGE")"
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --current
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --image "$IMAGE" --component frontend
@@ -937,7 +970,7 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      image: ${{ steps.image.outputs.image }}
+      image: ${{ steps.image.outputs.image || steps.reuse.outputs.image }}
     steps:
       - name: Update TLS trust stores
         shell: bash
@@ -967,8 +1000,15 @@ jobs:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}
           service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}
       - uses: google-github-actions/setup-gcloud@v3
+      - id: reuse
+        if: needs.source-gate.outputs.agent_changed == 'false'
+        env:
+          PREVIOUS_WEB_SOURCE: ${{ needs.source-gate.outputs.previous_web_source }}
+        run: python3 scripts/stg_serving_image.py agent-runtime
       - uses: docker/setup-buildx-action@v3
+        if: needs.source-gate.outputs.agent_changed != 'false'
       - name: Build immutable agent runtime
+        if: needs.source-gate.outputs.agent_changed != 'false'
         id: image
         run: |
           set -euo pipefail

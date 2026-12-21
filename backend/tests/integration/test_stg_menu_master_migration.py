@@ -458,7 +458,7 @@ def test_workflow_gates_both_deploy_surfaces_and_retains_bootstraps():
     assert gate_commands[1:] == [migration_command, preflight_command]
     assert 'sudo apt-get install --only-upgrade -y ca-certificates' in gate_commands[0]
     assert 'dpkg --compare-versions "$actual" ge "$minimum"' in gate_commands[0]
-    assert jobs["build-backend"]["needs"] == ["source-gate", "automation-bootstrap"]
+    assert jobs["build-backend"]["needs"] == ["source-gate"]
     for name in ("deploy-backend", "deploy-frontend"):
         assert "menu-master-migration" in jobs[name]["needs"]
         assert "continue-on-error" not in jobs[name]

@@ -47,7 +47,20 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
         for step in baseline['jobs'][name]['steps']:
             if step.get('id') in ('auth-backend', 'auth-frontend') or step.get('name', '').startswith('Deploy '):
                 expected = phase4_worker_step if step.get('name') == 'Deploy worker-stg' else step
-                assert expected in current['jobs'][name]['steps']
+                if step.get("name") == "Deploy web-stg":
+                    actual = next(item for item in current["jobs"][name]["steps"] if item.get("id") == "deploy-web")
+                    assert {**actual, "run": expected["run"]} == expected
+                    before, after = expected["run"].split('IMAGE="$(uv run', 1)
+                    assert actual["run"].startswith(before)
+                    assert actual["run"].endswith('IMAGE="$(uv run' + after)
+                    extra = actual["run"][len(before):].removesuffix('IMAGE="$(uv run' + after)
+                    assert extra.splitlines() == [
+                        'test -n "$IMAGE"', 'test -n "$SAWA_AGENT_RUNTIME_IMAGE"',
+                        'SAWA_AGENT_RUNTIME_IMAGE="$(uv run --project backend --extra dev --frozen python scripts/registry_image_digest.py --image "$SAWA_AGENT_RUNTIME_IMAGE")"',
+                        'uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --image "$SAWA_AGENT_RUNTIME_IMAGE" --component agent-runtime',
+                    ]
+                else:
+                    assert expected in current['jobs'][name]['steps']
     assert current['jobs']['recover-web']['needs'] == 'source-gate'
     assert {'expected_source_sha', 'local_test_receipt'} <= set(current[True]['workflow_dispatch']['inputs'])
 

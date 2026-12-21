@@ -18,7 +18,7 @@ from run_stg_menu_master_migration import (
 )
 from staging_db_target import StagingConfigBlocked, verify_connection_target
 from src.maintenance.live_schema_adoption import adopt
-from src.maintenance.formal_migration_schema import require_formal_head
+from src.maintenance.formal_migration_schema import formal_head_revision, require_formal_head
 from stg_replay_schema_targets import service_configuration, migration_configuration, replay_environment, registered_databases
 
 
@@ -30,6 +30,13 @@ def upgrade_connection(connection, *, environment="staging", online_projection_o
     connection.rollback()
     if online_projection_only and not tracked:
         raise RuntimeError('online projection requires existing formal revision; adoption forbidden')
+    if tracked and environment == "staging" and not online_projection_only:
+        revisions = list(connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalars())
+        connection.rollback()
+        if revisions == [formal_head_revision()]:
+            _PHASE = "verify_formal_head"
+            require_formal_head(connection)
+            return None
     if not tracked and not empty:
         _PHASE = "adopt_existing_schema"
         receipt = adopt(connection)

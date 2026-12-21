@@ -10,20 +10,33 @@ import urllib.request
 REPOSITORY = "mmorinag127/sawa-hospital-system"
 
 
-def surfaces(paths):
-    backend = frontend = False
+def units(paths):
+    selected = set()
     for path in paths:
         if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
                             "infra/ci/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
             "AGENTS.md", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
         }:
             continue
-        if path.startswith(("frontend/", "agent_runtime/", "experiments/agent_assistant/")):
-            frontend = True
+        if path.startswith("frontend/"):
+            selected.add("web")
+            if path == "frontend/public/assistant-workflow.css":
+                selected.add("agent")
+        elif path.startswith(("agent_runtime/", "experiments/")):
+            selected.add("agent")
+        elif path.startswith(("backend/", "ocr_pipeline/")):
+            selected.update(("backend", "agent"))
+            if path.startswith("backend/") and not path.startswith(("backend/src/api/orders/", "backend/src/services/orders/")):
+                selected.add("portal")
         else:
             # Backend changes also affect the Hospital code packaged in the agent.
-            backend = frontend = True
-    return backend, frontend
+            selected.update(("backend", "web", "agent", "portal"))
+    return selected
+
+
+def surfaces(paths):
+    selected = units(paths)
+    return "backend" in selected, bool(selected & {"web", "agent"})
 
 
 def github(path):
@@ -92,12 +105,18 @@ def main():
         if source not in compared:
             subprocess.run(["git", "fetch", "origin", source], check=True, capture_output=True)
             subprocess.run(["git", "merge-base", "--is-ancestor", source, head], check=True)
-            paths = subprocess.check_output(["git", "diff", "--name-only", "-z", source, head], text=True)
-            compared[source] = surfaces([path for path in paths.split("\0") if path])
-        selected.append(compared[source][index])
+            paths = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", source, head], text=True)
+            compared[source] = units([path for path in paths.split("\0") if path])
+        selected.append(bool(compared[source] & ({"backend"} if index == 0 else {"web", "agent"})))
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for name, value in zip(("backend_changed", "frontend_changed"), selected):
             output.write(f"{name}={str(value).lower()}\n")
+        if os.environ.get("STG_UNIT_OUTPUTS") == "1":
+            for unit in ("web", "agent", "portal"):
+                source = sources["backend" if unit == "portal" else "frontend"]
+                changed = source is None or unit in compared[source]
+                output.write(f"{unit}_changed={str(changed).lower()}\n")
+            output.write("previous_web_source=" + (sources["frontend"] or "") + "\n")
     print(json.dumps({"base_shas": sources, "source_sha": head,
                       "backend_changed": selected[0], "frontend_changed": selected[1]}))
 

@@ -241,7 +241,10 @@ def test_workflow_keeps_graph_and_producer_before_worker():
     producer = next(i for i, step in enumerate(steps) if 'stg_ocr_producer_deploy.py' in step.get('run', ''))
     worker = next(i for i, step in enumerate(steps) if step.get('name') == 'Deploy worker-stg')
     assert producer < worker
-    assert jobs['build-backend']['outputs']['producer_image'] == '${{ steps.producer.outputs.image }}'
+    assert jobs['build-backend']['outputs']['producer_image'] == '${{ steps.build.outputs.producer_image }}'
+    build = next(step['run'] for step in jobs['build-backend']['steps'] if step.get('id') == 'build')
+    assert build.index('build_worker &') < build.index('build_producer &') < build.index('wait "$worker_pid"')
+    assert 'wait "$producer_pid" || result=1' in build and 'exit "$result"' in build
 
 
 def test_deploy_runner_configures_docker_with_existing_wif_before_producer():

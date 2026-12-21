@@ -271,12 +271,13 @@ def test_adoption_holds_write_lock_until_commit(pg, monkeypatch):
         conn.exec_driver_sql("UPDATE users SET status='active' WHERE id='old-0'")
 
 
-def test_repeated_transport_checks_tracked_head_and_rejects_drift(pg):
+def test_repeated_transport_checks_tracked_head_and_rejects_drift(pg, monkeypatch):
     restore(pg)
     module = transport()
     with pg.connect() as conn:
         module.upgrade_connection(conn)
         conn.rollback()
+        monkeypatch.setattr(module.command, "upgrade", lambda *_: pytest.fail("unexpected migration"))
         module.upgrade_connection(conn)
         conn.rollback()
         conn.exec_driver_sql("ALTER TABLE users ADD COLUMN unexpected TEXT")

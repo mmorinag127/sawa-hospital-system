@@ -43,7 +43,7 @@ def require_context():
 
 
 def immutable_image(image, component):
-    require(component in SERVICES.values(), 'image_component_rejected')
+    require(component in (*SERVICES.values(), 'agent-runtime'), 'image_component_rejected')
     require(bool(re.fullmatch(re.escape(PREFIX + component) + r'@sha256:[0-9a-f]{64}', image)),
             'staging_immutable_image_required')
     return image
@@ -123,7 +123,7 @@ def protect_current():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--image')
-    parser.add_argument('--component', choices=sorted(set(SERVICES.values())))
+    parser.add_argument('--component', choices=sorted({*SERVICES.values(), 'agent-runtime'}))
     parser.add_argument('--current', action='store_true')
     args = parser.parse_args()
     try:

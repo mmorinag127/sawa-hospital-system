@@ -164,6 +164,11 @@ def main():
         front = document['spec']['template']['spec']['containers'][0]
         front['env'] = [entry for entry in front.get('env', []) if entry['name'] != 'SAWA_RELEASE_READ_ONLY']
         front['env'].append(value('SAWA_RELEASE_READ_ONLY', '1'))
+    if environment == 'stg':
+        annotations = document['spec']['template'].setdefault('metadata', {}).setdefault('annotations', {})
+        annotations.update({'sawa.dev/source': os.environ['GITHUB_SHA'],
+                            'sawa.dev/frontend': os.environ['IMAGE'],
+                            'sawa.dev/agent-runtime': os.environ['SAWA_AGENT_RUNTIME_IMAGE']})
     path=Path(os.environ['RUNNER_TEMP'])/'sawa-agent-sidecar.json'
     path.write_text(json.dumps(document));path.chmod(0o600)
     try:
