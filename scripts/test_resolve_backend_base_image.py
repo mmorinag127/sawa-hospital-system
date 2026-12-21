@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -80,6 +81,21 @@ class BackendBaseResolutionTest(unittest.TestCase):
              patch.object(resolver.subprocess, 'run', side_effect=subprocess.CalledProcessError(1, 'docker')):
             with self.assertRaises(subprocess.CalledProcessError):
                 resolver.resolve(self.fingerprint)
+
+    def test_every_private_base_pull_authenticates_in_its_own_step(self):
+        workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
+        for environment in ('stg', 'prod'):
+            source = (workflows / f'deploy-{environment}.yml').read_text()
+            steps = re.split(r'^      - ', source, flags=re.MULTILINE)
+            lookups = [step for step in steps if 'scripts/resolve_backend_base_image.py' in step]
+            self.assertGreaterEqual(len(lookups), 2, environment)
+            for step in lookups:
+                with self.subTest(environment=environment, step=step.splitlines()[0]):
+                    before_pull = step.split('scripts/resolve_backend_base_image.py', 1)[0]
+                    self.assertRegex(
+                        before_pull,
+                        r'(?m)^ +gcloud auth configure-docker (?:"\$\{REGION\}-docker\.pkg\.dev"|asia-northeast2-docker\.pkg\.dev) --quiet$',
+                    )
 
     def test_both_workflows_resolve_before_build_and_preserve_deploy_gates(self):
         root = Path(__file__).resolve().parents[1]

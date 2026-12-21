@@ -1020,6 +1020,7 @@ jobs:
           if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then history+=(--unshallow); fi
           git fetch origin '+refs/heads/develop:refs/remotes/origin/develop' --no-tags --filter=blob:none "${history[@]}"
           fingerprint="$(python3 backend/scripts/backend_base_fingerprint.py backend)"
+          gcloud auth configure-docker asia-northeast2-docker.pkg.dev --quiet
           base_image="$(python3 scripts/resolve_backend_base_image.py --fingerprint "$fingerprint")"
           [[ "$base_image" =~ ^asia-northeast2-docker[.]pkg[.]dev/sawahospitalsystem/backend/backend@sha256:[0-9a-f]{64}$ ]] || {
             echo "agent_verified_dependency_base_required" >&2; exit 1;
@@ -1036,7 +1037,6 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/develop
           test "$GITHUB_REPOSITORY" = mmorinag127/sawa-hospital-system
-          gcloud auth configure-docker asia-northeast2-docker.pkg.dev --quiet
           image="asia-northeast2-docker.pkg.dev/$PROJECT_ID/backend/agent-runtime:stg-$GITHUB_SHA"
           cache_image="${image%:*}:stg-buildcache"
           cache_args=(--cache-to type=inline)
