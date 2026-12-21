@@ -161,12 +161,21 @@ def test_launch_creation_is_owned_until_cancel_or_registration_cleanup(tmp_path,
                                                     {'SAWA_TRIAL_TOKEN': 'synthetic'}))
         await started.wait()
         if not marker_failure:
-            launch.cancel()
-            await asyncio.sleep(0)
-            launch.cancel()
+            from experiments.agent_assistant.tests.wait_notifications import cancel_twice
+            try:
+                await cancel_twice(launch)
+            except BaseException:
+                release.set()
+                raise
             _, generation = store.fence(run['id'])
+            stop_started = asyncio.Event()
+            locked_stop = sandbox._locked_stop
+            async def observed_stop(*args, **kwargs):
+                stop_started.set()
+                return await locked_stop(*args, **kwargs)
+            monkeypatch.setattr(sandbox, '_locked_stop', observed_stop)
             stop = asyncio.create_task(sandbox.stop(run['id'], expected_generation=generation))
-            await asyncio.sleep(0)
+            await asyncio.wait_for(stop_started.wait(), 5)
             assert not stop.done()
         release.set()
         result = (await asyncio.gather(launch, return_exceptions=True))[0]
@@ -245,13 +254,12 @@ def test_restart_does_not_launch_until_orphan_cleanup_finishes(tmp_path, uncerta
         sandbox._stop, sandbox.launch = stop, launch
         task = asyncio.create_task(sandbox.start(run))
         await started.wait()
-        if not uncertain:
-            task.cancel()
-            await asyncio.sleep(0)
-            task.cancel()
-            await asyncio.sleep(0)
-            assert not task.done()
-        release.set()
+        try:
+            if not uncertain:
+                from experiments.agent_assistant.tests.wait_notifications import cancel_twice
+                await cancel_twice(task)
+        finally:
+            release.set()
         with pytest.raises(Conflict if uncertain else asyncio.CancelledError):
             await task
         assert not launches

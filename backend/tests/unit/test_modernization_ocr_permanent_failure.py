@@ -196,6 +196,7 @@ def test_permanent_io_propagates_identical_exception_without_sleep(owned_poll, m
     assert injected == [fault]
     assert events == [("exists", {"timeout": 4.5, "retry": None})]
     assert owned_poll.clock.sleeps == []
+    assert owned_poll.clock.now == 0
     assert _owned_workflow_database_snapshot() == before
 
 

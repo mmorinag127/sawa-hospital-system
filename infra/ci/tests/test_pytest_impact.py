@@ -10,6 +10,8 @@ from runner_identity_cases import RUN_IDENTITIES, runner_values
 
 
 PLUGIN = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN.parents[1]))
+from infra.ci.impact_history import publish, read
 
 
 class PerTestImpact(unittest.TestCase):
@@ -18,9 +20,20 @@ class PerTestImpact(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.state = self.root / ".impact"
+        from unittest.mock import patch
+        keydir = tempfile.TemporaryDirectory()
+        self.addCleanup(keydir.cleanup)
+        key = Path(keydir.name) / 'key'
+        subprocess.run(['openssl', 'ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', str(key)], check=True)
+        key.chmod(0o600)
+        keys = patch.dict(os.environ, SAWA_LOCAL_TEST_SIGNING_KEY=str(key),
+                          SAWA_LOCAL_TEST_PUBLIC_KEY=subprocess.check_output(
+                              ['openssl', 'pkey', '-in', str(key), '-pubout'], text=True))
+        keys.start()
+        self.addCleanup(keys.stop)
         self.env = {
             **os.environ,
-            "PYTHONPATH": str(PLUGIN) + os.pathsep + str(self.root),
+            "PYTHONPATH": os.pathsep.join(map(str, (PLUGIN, self.root, PLUGIN.parents[1]))),
             "PYTEST_ADDOPTS": "",
             "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
             "SAWA_IMPACT_ROOT": str(self.root),
@@ -174,7 +187,8 @@ def test_unstarted():
 ''')
         report = self.run_tests(expected=2)
         self.assertEqual(report['selected'], ['test_example.py::test_first', 'test_example.py::test_unstarted'])
-        self.assertEqual(report['executed'], ['test_example.py::test_first'])
+        self.assertEqual(report['started'], ['test_example.py::test_first'])
+        self.assertEqual(report['executed'], [])
         self.assertEqual(report['completed'], [])
         self.assertEqual(report['passed'], [])
         self.assertEqual(report['incomplete'], ['test_example.py::test_first'])
@@ -229,7 +243,7 @@ def test_data(data, index):
     assert data
 ''')
         self.run_tests()
-        metadata = json.loads((self.state / 'inputs.json').read_text())
+        metadata = read(self.state / 'inputs.json')
         self.assertEqual(metadata['schema'], 2)
         shared = [values for values in metadata['input_sets'].values() if 'data.txt' in values]
         self.assertEqual(len(shared), 1)
@@ -307,7 +321,7 @@ def test_nested_tracking():
         self.run_tests()
         self.write('leaf.py', 'def value():\n    return 99\n')
         self.run_tests(expected=1)
-        history = json.loads((self.state / 'inputs.json').read_text())
+        history = read(self.state / 'inputs.json')
         self.assertFalse(history['tests']['test_example.py::test_first']['passed'])
         self.assertTrue(history['tests']['test_example.py::test_second']['passed'])
         self.write('leaf.py', 'def value():\n    return 1\n')
@@ -335,7 +349,7 @@ def test_nested_tracking():
             with self.subTest(malformed=malformed):
                 self.run_tests()
                 if isinstance(malformed, dict):
-                    metadata = json.loads((self.state / 'inputs.json').read_text())
+                    metadata = read(self.state / 'inputs.json')
                     metadata['tests']['test_example.py::test_first'].update(malformed)
                 else:
                     metadata = malformed
@@ -423,7 +437,7 @@ def test_nested_tracking():
         self.write('second-input.txt', 'second new')
         report = self.run_tests()
         self.assertEqual(len(report['selected']), 2)
-        history = json.loads((self.state / 'inputs.json').read_text())
+        history = read(self.state / 'inputs.json')
         for name in ('first-input.txt', 'second-input.txt'):
             self.assertEqual(history['global_inputs'][name], hashlib.sha256((self.root / name).read_bytes()).hexdigest())
         self.assertEqual(self.run_tests()['selected'], [])
@@ -443,7 +457,7 @@ def test_nested_tracking():
         self.assertEqual(len(report['selected']), 2)
         self.assertEqual(set(report['untracked']), set(report['selected']))
         self.assertTrue(all('unreadable-input' in reasons for reasons in report['untracked'].values()))
-        history = json.loads((self.state / 'inputs.json').read_text())
+        history = read(self.state / 'inputs.json')
         self.assertEqual(history['global_inputs']['first-input.txt'], hashlib.sha256((self.root / 'first-input.txt').read_bytes()).hexdigest())
         self.assertNotIn('second-input.txt', history['global_inputs'])
         self.assertEqual(self.run_tests()['reused'], [])
@@ -664,10 +678,10 @@ def test_predicates():
         subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
         self.run_tests()
         path = self.state / 'inputs.json'
-        history = json.loads(path.read_text())
+        history = read(path)
         self.assertIn('data.txt', history['global_inputs'])
         del history['global_inputs']['data.txt']
-        path.write_text(json.dumps(history))
+        publish(path, history)
         report = self.run_tests()
         self.assertEqual(len(report['selected']), 3)
         self.assertEqual(set(report['reasons'].values()), {'collection-input-changed'})
@@ -740,7 +754,7 @@ def test_unrelated():
         subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
         self.run_tests()
         self.assertEqual(self.run_tests()['selected'], [])
-        history = json.loads((self.state / 'inputs.json').read_text())
+        history = read(self.state / 'inputs.json')
         for name in ('first', 'second'):
             entry = history['tests']['test_example.py::test_' + name]
             self.assertNotIn('leaf.py', entry['inputs'])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 import sqlalchemy as sa
 
@@ -214,7 +215,7 @@ def _sqlite_batch_recreate_is_safe(connection) -> None:
             "0023 blocked: SQLite batch recreate would not preserve monthly_menu_items triggers"
         )
     inspector = sa.inspect(connection)
-    unique_constraints = inspector.get_unique_constraints(TABLE)
+    unique_constraints = sqlite_index_catalog(connection, TABLE)[0]
     if any(
         item.get("name") != RAW_CONSTRAINT or tuple(item.get("column_names") or ()) != RAW_COLUMNS
         for item in unique_constraints
@@ -256,8 +257,7 @@ def _sqlite_batch_recreate_is_safe(connection) -> None:
 
 
 def _sqlite_plan(connection) -> IdentityMigrationPlan:
-    inspector = sa.inspect(connection)
-    constraints = {item.get("name"): item.get("column_names") for item in inspector.get_unique_constraints(TABLE)}
+    constraints = {item.get("name"): item.get("column_names") for item in sqlite_index_catalog(connection, TABLE)[0]}
     raw = constraints.get(RAW_CONSTRAINT)
     if raw is not None and tuple(raw) != RAW_COLUMNS:
         raise MonthlyMenuIdentitySchemaError("0023 blocked: unknown uq_monthly_menu_item_scope constraint")
@@ -325,7 +325,7 @@ def require_canonical_identity_schema(connection) -> None:
                 "six-key NULL-coalescing identity index required; "
                 "C2 remediation needed"
             )
-        constraints = {item.get("name") for item in sa.inspect(connection).get_unique_constraints(TABLE)}
+        constraints = {item.get("name") for item in sqlite_index_catalog(connection, TABLE)[0]}
         if RAW_CONSTRAINT in constraints or LEGACY_INDEX in indexes:
             raise MonthlyMenuIdentitySchemaError("menu schema is not migrated: noncanonical 0023 identity objects remain")
         return
@@ -343,8 +343,53 @@ def require_legacy_identity_schema(connection) -> None:
         indexes = _sqlite_named_indexes(connection)
         if not _sqlite_ddl_matches(indexes.get(LEGACY_INDEX), legacy_index_ddl()):
             raise MonthlyMenuIdentitySchemaError("0023 downgrade failed: exact three-key legacy identity index required")
-        constraints = {item.get("name") for item in sa.inspect(connection).get_unique_constraints(TABLE)}
+        constraints = {item.get("name") for item in sqlite_index_catalog(connection, TABLE)[0]}
         if IDENTITY_INDEX in indexes or RAW_CONSTRAINT in constraints:
             raise MonthlyMenuIdentitySchemaError("0023 downgrade failed: nonlegacy 0023 identity objects remain")
         return
     raise MonthlyMenuIdentitySchemaError("0023 downgrade failed: unsupported database dialect")
+
+
+def sqlite_index_catalog(connection, table):
+    """Read SQLite index keys without dialect reflection dropping expressions."""
+    ddl = dict(connection.exec_driver_sql(
+        "SELECT name, sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('table','index')",
+        (table,)).all())
+    tokens = _sqlite_ddl_tokens(ddl.get(table)) or ()
+    names = {}
+    for i, token in enumerate(tokens):
+        if token != ('word', 'unique') or tokens[i+1:i+2] != (('symbol', '('),):
+            continue
+        columns = []
+        for kind, value in tokens[i+2:]:
+            if kind == 'symbol' and value == ')':
+                break
+            if kind in ('word', 'identifier'):
+                columns.append(value)
+        if i >= 2 and tokens[i-2] == ('word', 'constraint'):
+            names[tuple(columns)] = tokens[i-1][1]
+    unique, indexes = [], []
+    for _, name, is_unique, origin, partial in connection.exec_driver_sql(
+            'SELECT * FROM pragma_index_list(?)', (table,)):
+        if origin == 'pk':
+            continue
+        keys = connection.exec_driver_sql(
+            'SELECT cid,name FROM pragma_index_xinfo(?) WHERE key=1 ORDER BY seqno', (name,)).all()
+        columns = [column for _, column in keys]
+        if origin == 'u':
+            unique.append({'name': names.get(tuple(columns)), 'column_names': columns})
+            continue
+        # The signed catalog represents expressions only in native DDL tokens.
+        # Keep these separate from its ordered, column-only reflected indexes.
+        if any(cid == -2 for cid, _ in keys):
+            if not ddl.get(name):
+                raise MonthlyMenuIdentitySchemaError('missing expression index definition')
+            continue
+        item = {'name': name, 'column_names': columns, 'unique': is_unique, 'dialect_options': {}}
+        if partial:
+            predicate = re.split(r'\s+WHERE\s+', ddl[name], maxsplit=1, flags=re.IGNORECASE)
+            if len(predicate) != 2:
+                raise MonthlyMenuIdentitySchemaError('missing partial index predicate')
+            item['dialect_options']['sqlite_where'] = predicate[1].strip()
+        indexes.append(item)
+    return unique, sorted(indexes, key=lambda item: item['name'])

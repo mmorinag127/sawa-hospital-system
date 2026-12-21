@@ -1,4 +1,6 @@
 """Run E2E against an isolated source copy; Next must not edit the checkout."""
+from contextlib import contextmanager
+import select
 import hashlib
 import json
 import os
@@ -37,6 +39,48 @@ def main():
     base = os.environ.get("SAWA_LOCAL_EVIDENCE_DIR")
     evidence = Path(base if base else tempfile.mkdtemp(prefix="sawa-local-e2e-")) / "frontend-e2e"
     evidence.mkdir(exist_ok=False)
+    failed = 0
+    for target, flag in (("stg", "true"), ("default", "false")):
+        status = run_variant(evidence if target == "stg" else evidence / target, source, modules, target, flag)
+        failed = failed or status
+    return failed
+
+
+@contextmanager
+def portal(env):
+    with tempfile.TemporaryDirectory(prefix="hospital-portal-") as temp:
+        uri = f"sqlite:///{temp}/portal.sqlite"
+        backend = ROOT / "backend"
+        child = {**env, "ALEMBIC_DB_URI": uri, "AUTH_DISABLED": "false", "AUTH_PROVIDER": "local",
+                 "PYTHONPATH": str(backend), "PORTAL_SESSION_ABSOLUTE_SECONDS": "14400",
+                 "PORTAL_SESSION_IDLE_SECONDS": "14400", "PYTHONDONTWRITEBYTECODE": "1"}
+        subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"],
+                       cwd=backend, env=child, check=True)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            env["API_PROXY_TARGET"] = f"http://127.0.0.1:{listener.getsockname()[1]}"
+            fd = listener.fileno()
+            process = subprocess.Popen(
+                [sys.executable, str(ROOT / "scripts/local_e2e_portal.py"), str(fd)],
+                cwd=backend, env=child, pass_fds=(fd,), stdout=subprocess.PIPE, text=True)
+            try:
+                if not select.select([process.stdout], [], [], 60)[0]:
+                    raise TimeoutError("Portal setup timed out")
+                token = process.stdout.readline().strip()
+                if not token.startswith("ps_"):
+                    raise RuntimeError("Portal session creation failed")
+                yield token
+            finally:
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+
+
+def run_variant(evidence, source, modules, target, flag):
     workspace = evidence / "source/frontend"
     workspace.mkdir(parents=True, exist_ok=False)
     tracked = subprocess.check_output([
@@ -68,17 +112,36 @@ def main():
     }}
     env.update({"E2E_BASE_URL": f"http://127.0.0.1:{port}",
                 "NEXT_PUBLIC_API_BASE_URL": "/api/hospital",
-                "API_PROXY_TARGET": "http://127.0.0.1:39091",
+                "NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED": flag, "E2E_BUILD_TARGET": target,
                 "NEXT_PUBLIC_GIT_SHA": source, "NEXT_TELEMETRY_DISABLED": "1",
-                "NODE_ENV": "development"})
+                "PORTAL_PUBLIC_ORIGIN": f"https://127.0.0.1:{port}", "NODE_ENV": "production"})
+    with portal(env) as token:
+        subprocess.run(["npm", "run", "build"], cwd=workspace, env=env, check=True)
+        build_id = (workspace / ".next/BUILD_ID").read_text().strip()
+        if not build_id:
+            raise ValueError("Missing Next build ID")
+        env["E2E_BUILD_ID"] = build_id
+        config = workspace / "playwright.production.cjs"
+        config.write_text(
+            'const config = require("./playwright.config.js");\n'
+            'config.webServer.command = "node node_modules/next/dist/bin/next start -H 127.0.0.1 -p '
+            + str(port) + '";\nmodule.exports = config;\n')
+        return run_browser(evidence, workspace, source, modules, hashes, env, token, build_id)
+
+
+def run_browser(evidence, workspace, source, modules, hashes, env, token, build_id):
+    if modules:
+        modules = sorted(set(modules) | {"tests/e2e/admin_users.spec.ts"})
     (evidence / "source.json").write_text(json.dumps({
+        "build_id": build_id, "target": env["E2E_BUILD_TARGET"],
+        "NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED": env["NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED"],
         "source_sha": source, "files": hashes, "base_url": env["E2E_BASE_URL"],
         "workspace": str(workspace), 'modules': modules,
         'outside_scope': 'Other E2E specs not run or claimed as passed/reused' if modules else None,
     }, indent=2))
     result = subprocess.run([
-        "node", "node_modules/@playwright/test/cli.js", "test", *(modules or []), *sys.argv[1:], "--workers=1",
-    ], cwd=workspace, env=env)
+        "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.production.cjs", *(modules or []), *sys.argv[1:], "--workers=1",
+    ], cwd=workspace, env={**env, "E2E_OPERATOR_SESSION": token})
     if not clean_tree() or git("rev-parse", "HEAD") != source:
         raise ValueError("E2E changed its fixed source checkout")
     return result.returncode

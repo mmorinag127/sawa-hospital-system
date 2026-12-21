@@ -105,7 +105,8 @@ def test_ready_fax_and_approval_do_not_block_other_ocr(setup):
         review = (await tools.faxes.submit(run, 'B', '合成試験：原本とシートの照合結果'))['review']
         assert store.get(run['id'])['status'] == 'running'
         waiter = asyncio.create_task(tools.execute(run['id'], 0, 'wait_for_fax_work', {}, 'wait-1'))
-        await asyncio.sleep(.05)
+        from experiments.agent_assistant.tests.wait_notifications import registered
+        await registered(waiter)
         assert not waiter.done()
         async with tools.lock(run['id']):
             await tools.faxes.decide(run, 'B', review['id'], True, '')
@@ -211,7 +212,8 @@ def test_queue_is_captured_once_and_stop_wait_does_not_lock(setup):
         native.sources['C'] = {**native.sources['A'], 'id': 'C'}
         assert len((await tools.faxes.refresh(run))['items']) == 2
         waiter = asyncio.create_task(tools.execute(run['id'], 0, 'wait_for_fax_work', {}, 'wait-stop'))
-        await asyncio.sleep(.05)
+        from experiments.agent_assistant.tests.wait_notifications import registered
+        await registered(waiter)
         store.fence(run['id'])
         async with tools.lock(run['id']):
             pass

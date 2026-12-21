@@ -20,6 +20,7 @@ import tempfile
 import threading
 
 import pytest
+import impact_history
 from impact_collection import CollectionInputs
 from impact_owned_inputs import OwnedInputs
 
@@ -33,6 +34,7 @@ if os.environ.get("SAWA_IMPACT_SPLIT_RUNS") == "1":
     STATE /= hashlib.sha256(json.dumps(arguments).encode()).hexdigest()[:20]
     os.environ["TESTMON_DATAFILE"] = str(STATE / "testmon.sqlite")
 META = STATE / "inputs.json"
+IN_PROGRESS = STATE / "inputs.in-progress"
 DB = Path(os.environ["TESTMON_DATAFILE"]).resolve()
 REPORT = STATE / "selection.json"
 BUSY = False
@@ -308,14 +310,22 @@ def global_configuration(name):
     )
 
 
+COMMON_ENV = {'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'BUSINESS_OPTION', 'TQDM_DISABLE', 'ORT_DISABLE_TELEMETRY'}
+CASE_ENV = VOLATILE_ENV | {'DB_URI', 'NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED', 'SAWA_LOCAL_TEST_PUBLIC_KEY'}
+SKIP_REASONS = {}
+WARNINGS = {}
+PREVIOUS_SOURCE = None
+
+
+def pytest_warning_recorded(warning_message, when, nodeid, location):
+    key = warning_message.category.__name__ + ': ' + str(warning_message.message)
+    WARNINGS[key] = WARNINGS.get(key, 0) + 1
+
+
 def context():
     global CONTEXT_PARTS
     # CI run identifiers and temp paths are not application settings.
-    env = {
-        key: value for key, value in os.environ.items()
-        if key not in VOLATILE_ENV
-        and not key.startswith(RUNNER_PREFIXES)
-    }
+    env = {key: os.environ.get(key) for key in COMMON_ENV}
     configs = {
         name: digest(ROOT / name) for name in sorted(TRACKED)
         if global_configuration(name)
@@ -329,7 +339,7 @@ def context():
     }
     CONTEXT_PARTS = {key: hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
                      for key, value in payload.items() if key != 'env'}
-    CONTEXT_PARTS['env'] = {key: hashlib.sha256(value.encode()).hexdigest() for key, value in env.items()}
+    CONTEXT_PARTS['env'] = {key: hashlib.sha256(json.dumps(value).encode()).hexdigest() for key, value in env.items()}
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -339,14 +349,23 @@ CONTEXT_CHANGES = []
 
 
 def load_previous():
-    global BASELINE_STATUS, CONTEXT_CHANGES
+    global BASELINE_STATUS, CONTEXT_CHANGES, PREVIOUS_SOURCE
     try:
         # Legacy files duplicated collection inputs per case and can exceed 6GB.
         # Never exhaust the operator's memory loading one as a reusable baseline.
-        if META.stat().st_size > 64 * 1024 * 1024:
+        if IN_PROGRESS.exists():
+            marker = json.loads(impact_history.bounded(IN_PROGRESS))
+            BASELINE_STATUS = 'oversized-record' if marker.get('reason') == 'oversized' else 'interrupted'
+            return {}
+        if not META.exists():
+            BASELINE_STATUS = 'missing'
+            return {}
+        if META.stat().st_size > impact_history.LIMIT:
             BASELINE_STATUS = 'oversized-legacy-inputs'
             return {}
-        previous = json.loads(META.read_text())
+        BASELINE_STATUS = 'invalid-history'
+        previous = impact_history.read(META)
+        PREVIOUS_SOURCE = previous.get('source_sha')
         if not isinstance(previous, dict):
             return {}
         if previous.get('schema') != SCHEMA:
@@ -400,16 +419,18 @@ def load_previous():
         global PREVIOUS_GLOBAL_INPUTS
         PREVIOUS_GLOBAL_INPUTS = shared
         return previous["tests"]
-    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, sqlite3.Error, subprocess.SubprocessError):
         return {}
 
 
 PREVIOUS_GLOBAL_INPUTS = {}
 PREVIOUS = load_previous()
+STATE.mkdir(parents=True, exist_ok=True)
+atomic_json(IN_PROGRESS, {'source_sha': os.environ.get('SAWA_LOCAL_SOURCE_SHA')})
 BASELINE = {"inputs_sha256": digest(META), "tracking_sha256": tracking_digest(),
-            "source_sha": json.loads(META.read_text()).get("source_sha")} if PREVIOUS else None
-META.unlink(missing_ok=True)
-FULL = os.environ.get("SAWA_IMPACT_FULL") == "1" or not PREVIOUS
+            "source_sha": PREVIOUS_SOURCE} if PREVIOUS else None
+REQUESTED_FULL = os.environ.get("SAWA_IMPACT_FULL") == "1"
+FULL = REQUESTED_FULL or not PREVIOUS
 if FULL:
     STATE.mkdir(parents=True, exist_ok=True)
     for suffix in ("", "-wal", "-shm"):
@@ -995,7 +1016,7 @@ def pytest_collection_modifyitems(session, config, items):
             reason = "untracked-input"
         elif collection_changed:
             reason = 'collection-input-changed'
-        elif previous['collection_sets'] != sorted(COLLECTION_SETS[path] for path in COLLECTION_INPUTS.dependencies(item.path) if path in COLLECTION_SETS):
+        elif previous['collection_sets'] != sorted({COLLECTION_SETS[path] for path in COLLECTION_INPUTS.dependencies(item.path) if path in COLLECTION_SETS}):
             reason = 'module-collection-input-changed'
         elif item.nodeid not in candidates:
             reason = "python-dependency-changed"
@@ -1036,7 +1057,7 @@ def pytest_runtest_protocol(item, nextitem):
     ACTIVE_SHARED_INPUTS = {}
     UNSAFE = set(GLOBAL_UNSAFE)
     dependencies = COLLECTION_INPUTS.dependencies(item.path)
-    CURRENT_COLLECTION_SETS = sorted(COLLECTION_SETS[path] for path in dependencies if path in COLLECTION_SETS)
+    CURRENT_COLLECTION_SETS = sorted({COLLECTION_SETS[path] for path in dependencies if path in COLLECTION_SETS})
     for path in dependencies:
         UNSAFE.update(COLLECTION_INPUTS.unsafe.get(path, ()))
         for name, value in COLLECTION_INPUTS.inputs.get(path, {}).items():
@@ -1067,6 +1088,8 @@ def pytest_runtest_protocol(item, nextitem):
 
 
 def pytest_runtest_logreport(report):
+    if report.skipped:
+        SKIP_REASONS[report.nodeid] = str(report.longrepr)
     OUTCOMES.setdefault(report.nodeid, {})[report.when] = report.outcome
 
 
@@ -1216,41 +1239,51 @@ def pytest_sessionfinish(session, exitstatus):
     normal_run = (((int(exitstatus) == 0 and ASSERTION_FAILURES == 0)
                    or (int(exitstatus) == 1 and ASSERTION_FAILURES > 0)) and not ABNORMAL_RUN
                   and all(completed_test(node) for node in SELECTED))
+    publication = 'incomplete'
     if normal_run and tracking_digest() is not None:
-        atomic_json(META, {"schema": SCHEMA, "context": CONTEXT, "tests": current,
-            "global_inputs": GLOBAL_INPUTS,
-            "input_sets": {key: INPUT_SETS[key] for key in referenced},
-            "context_parts": CONTEXT_PARTS,
-            "tracking_sha256": tracking_digest(), "source_sha": os.environ.get("SAWA_LOCAL_SOURCE_SHA")})
-    else:
-        META.unlink(missing_ok=True)
+        try:
+            impact_history.publish(META, {"schema": SCHEMA, "context": CONTEXT, "tests": current,
+                "global_inputs": GLOBAL_INPUTS,
+                "input_sets": {key: INPUT_SETS[key] for key in referenced},
+                "context_parts": CONTEXT_PARTS,
+                "tracking_sha256": tracking_digest(), "source_sha": os.environ.get("SAWA_LOCAL_SOURCE_SHA")})
+            IN_PROGRESS.unlink()
+            publication = 'published'
+        except OverflowError:
+            publication = 'oversized'
+            atomic_json(IN_PROGRESS, {'reason': 'oversized'})
     started = set(STARTED)
     executed = [node for node in SELECTED if node in started]
     completed = [node for node in executed if completed_test(node)]
     completed_set = set(completed)
     passed = [node for node in completed if all(
         OUTCOMES[node].get(phase) == 'passed' for phase in ('setup', 'call', 'teardown'))]
-    skipped = [node for node in completed if 'skipped' in OUTCOMES[node].values()]
+    skipped = [node for node in completed if 'skipped' in OUTCOMES[node].values() and 'failed' not in OUTCOMES[node].values()]
+    skipped_set = set(skipped)
+    actual = [node for node in completed if node not in skipped_set]
     REPORT.write_text(json.dumps({
         "selected": SELECTED, "reused": OMITTED, "reasons": REASONS,
-        "executed": executed, "completed": completed, "passed": passed,
+        "executed": actual, "legacy_executed": executed, "started": executed,
+        "unrun": [node for node in SELECTED if node not in completed_set],
+        "skip_reasons": {node: SKIP_REASONS[node] for node in skipped},
+        "warnings_by_message": WARNINGS, "completed": completed, "passed": passed,
         "skipped": skipped,
         "not_started": [node for node in SELECTED if node not in started],
         "incomplete": [node for node in executed if node not in completed_set],
         "failed": [node for node, reports in OUTCOMES.items() if 'failed' in reports.values()],
         "untracked": {node: value["unsafe"] for node, value in PREVIOUS.items() if value.get("unsafe")},
-        "full": FULL, "exitstatus": int(exitstatus),
+        "full": FULL, "requested_full": REQUESTED_FULL, "exitstatus": int(exitstatus),
         "normal_completion": normal_run, "assertion_failures": ASSERTION_FAILURES,
         "code_tracking_disabled": DISABLED_COLLECTOR is not None,
         "unsafe_paths": sorted(UNSAFE_PATHS),
         "unsafe_origins": [{"reason": reason, "path": path, "line": line}
                            for reason, path, line in sorted(UNSAFE_ORIGINS)],
         "context_sha256": CONTEXT, "baseline": BASELINE,
-        "baseline_status": BASELINE_STATUS,
+        "baseline_status": BASELINE_STATUS, "history_publication": publication,
         "context_changes": sorted(CONTEXT_CHANGES),
         "source_sha": os.environ.get("SAWA_LOCAL_SOURCE_SHA"),
         "bootstrap_database": {"path": str(BOOTSTRAP_DATABASE), "sha256": BOOTSTRAP_DATABASE_DIGEST} if BOOTSTRAP_DATABASE is not None else None,
-        "inputs_sha256": digest(META), "tracking_sha256": tracking_digest(),
+        "inputs_sha256": digest(META) if normal_run and META.exists() and META.stat().st_size <= impact_history.LIMIT else None, "tracking_sha256": tracking_digest(),
     }, indent=2))
     BUSY = False
 
@@ -1274,15 +1307,27 @@ _environment_iter = os._Environ.__iter__
 def observed_environment(self, key):
     global BUSY
     if (threading.get_ident() != MAIN_THREAD and isinstance(key, str)
-            and (key in VOLATILE_ENV or key.startswith(RUNNER_PREFIXES))
             and not framework_read() and not progress_environment_read()):
         record_unsafe('threaded-input')
         return _environment_getitem(self, key)
     if (not BUSY and not GLOBAL_UNSAFE and isinstance(key, str)
-            and (key in VOLATILE_ENV or key.startswith(RUNNER_PREFIXES))
             and not framework_read() and not progress_environment_read()):
         BUSY = True
         try:
+            if key not in COMMON_ENV | CASE_ENV and not key.startswith(RUNNER_PREFIXES):
+                record_unsafe('undeclared-environment')
+                return _environment_getitem(self, key)
+            if any(part in key for part in ('PASSWORD', 'SECRET', 'TOKEN', 'SIGNING_KEY')):
+                version = key + '_VERSION'
+                try:
+                    if not _environment_getitem(self, version):
+                        raise KeyError(version)
+                except KeyError:
+                    record_unsafe('unversioned-secret')
+                else:
+                    name = 'environment:' + version
+                    record_input(name, input_digest(name))
+                return _environment_getitem(self, key)
             name = 'environment:' + key
             value = input_digest(name)
             record_input(name, value)

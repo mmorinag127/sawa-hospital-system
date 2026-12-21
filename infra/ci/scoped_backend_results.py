@@ -8,6 +8,7 @@ import pytest
 selected = []
 started = []
 outcomes = {}
+skip_reasons = {}
 
 
 def pytest_collection_finish(session):
@@ -19,6 +20,8 @@ def pytest_runtest_logstart(nodeid, location):
 
 
 def pytest_runtest_logreport(report):
+    if report.skipped:
+        skip_reasons[report.nodeid] = str(report.longrepr)
     outcomes.setdefault(report.nodeid, {})[report.when] = report.outcome
 
 
@@ -30,9 +33,13 @@ def pytest_sessionfinish(session, exitstatus):
                                               for phase in ('setup', 'call', 'teardown'))]
     failed = [node for node in started if 'failed' in outcomes.get(node, {}).values()]
     completed_set, started_set = set(completed), set(started)
+    skipped = [node for node in completed if node in skip_reasons and node not in failed]
     report = {'source_sha': os.environ['SAWA_LOCAL_SOURCE_SHA'], 'selected': selected,
-              'reused': [], 'executed': started, 'completed': completed, 'passed': passed,
-              'failed': failed, 'skipped': [node for node in completed if 'skipped' in outcomes[node].values()],
+              'reused': [], 'started': started, 'legacy_executed': started,
+              'executed': [node for node in completed if node not in skipped],
+              'unrun': [node for node in selected if node not in completed_set],
+              'skip_reasons': {node: skip_reasons[node] for node in skipped}, 'completed': completed, 'passed': passed,
+              'failed': failed, 'skipped': skipped,
               'incomplete': [node for node in started if node not in completed_set],
               'not_started': [node for node in selected if node not in started_set],
               'exitstatus': int(exitstatus), 'baseline': None, 'full': False,

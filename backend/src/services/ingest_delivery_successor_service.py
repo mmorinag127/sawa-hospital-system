@@ -258,9 +258,7 @@ def accept(session, job, execution_input, evidence, receipt, order):
         input_reference=boundary["input_reference"], template_id=job.template_id,
         template_version_id=job.template_version_id, metrics={"nonworkflow_execution": boundary,
             "ingest_successor_id": identity, "request_mode": "llm_reparse"})
-    session.add(child)
-    # These mappers have no ORM relationship to order their FK inserts.
-    session.flush([child])
+    insert_before_dependents(session, child)
     session.add(IngestDeliverySuccessor(id=identity, predecessor_job_id=job.id,
         parent_delivery_id=delivery.id, job_id=boundary["job_id"], original=original,
         generation=1, state="PENDING", task_contract=contract, visit_count=0, started=False))
@@ -659,3 +657,12 @@ def recovery_context(boundary):
                 yield False
                 return
             yield True
+
+
+def insert_before_dependents(session, row):
+    """Order FK inserts on the caller's transaction without flushing other pending work."""
+    with Session(bind=session.connection(), join_transaction_mode="rollback_only") as writer:
+        writer.add(row)
+        writer.flush()
+        writer.expunge(row)
+    session.add(row)

@@ -76,6 +76,7 @@ test("workflow-v2 sheet edits stay local while typing and flush on save", async 
 });
 
 test("workflow-v2 keeps a dirty context draft and its old If-Match when polling a newer workflow revision", async ({ page }) => {
+  await page.clock.install();
   const mounted = await mountWorkflowV2SheetPage(page, {
     workflowState: "ocr_running",
     facilities: [
@@ -93,7 +94,7 @@ test("workflow-v2 keeps a dirty context draft and its old If-Match when polling 
 
   const facility = page.getByLabel("施設 (Step1 必須)");
   await facility.selectOption("FAC-E2E-MANUAL");
-  await page.waitForTimeout(3200);
+  await page.clock.runFor(3200);
   await expect(facility).toHaveValue("FAC-E2E-MANUAL");
   await expect(page.getByLabel("週 (Step1 必須)")).toHaveValue("2026-05@2026-05-17~2026-05-23");
   await page.getByRole("button", { name: "設定を保存" }).click();
@@ -105,6 +106,7 @@ test("workflow-v2 keeps a dirty context draft and its old If-Match when polling 
 });
 
 test("workflow-v2 adopts a polled context revision before a clean editor starts", async ({ page }) => {
+  await page.clock.install();
   await mountWorkflowV2SheetPage(page, {
     workflowState: "ocr_running",
     polledWorkflow: {
@@ -115,7 +117,7 @@ test("workflow-v2 adopts a polled context revision before a clean editor starts"
     },
   });
 
-  await page.waitForTimeout(3200);
+  await page.clock.runFor(3200);
   await expect(page.getByLabel("週 (Step1 必須)")).toHaveValue("2026-05@2026-05-24~2026-05-30");
 });
 

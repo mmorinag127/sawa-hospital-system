@@ -449,7 +449,7 @@ class ReceiptContractTest(unittest.TestCase):
         def execute_backend(argv, env):
             state = Path(env['SAWA_IMPACT_STATE'])
             (state / 'selection.json').write_text(json.dumps({
-                'selected': ['test_example.py::test_case'], 'reused': [],
+                'selected': ['test_example.py::test_case'], 'reused': [], 'warnings_by_message': {},
                 'executed': ['test_example.py::test_case'], 'completed': ['test_example.py::test_case'],
                 'exitstatus': 0, 'source_sha': 'a' * 40, 'baseline': None}))
             return subprocess.CompletedProcess(argv, 0)
@@ -728,7 +728,12 @@ class ReceiptContractTest(unittest.TestCase):
             meta = {'schema': 2, 'source_sha': source, 'tracking_sha256': db_hash, 'context': 'b' * 64,
                     'tests': {'case::passed': {'passed': True}, 'case::failed': {'passed': False}}}
             metadata = state / 'inputs.json'
-            metadata.write_text(json.dumps(meta))
+            from infra.ci.impact_history import publish
+            keys = patch.dict(os.environ, {'SAWA_LOCAL_TEST_SIGNING_KEY': str(self.key),
+                                          'SAWA_LOCAL_TEST_PUBLIC_KEY': self.public_key})
+            keys.start()
+            self.addCleanup(keys.stop)
+            publish(metadata, dict(meta, input_sets={}, global_inputs={}))
             selection = {'source_sha': source, 'exitstatus': 1, 'normal_completion': True,
                          'assertion_failures': 1, 'selected': ['case::passed', 'case::failed'],
                          'executed': ['case::passed', 'case::failed'],
@@ -781,7 +786,7 @@ class ReceiptContractTest(unittest.TestCase):
     def test_term_reaps_real_child_even_when_parent_inherited_ignored_interrupt(self):
         with tempfile.TemporaryDirectory() as directory:
             identity = Path(directory) / 'child.pid'
-            child = f"import os,time; from pathlib import Path; Path({str(identity)!r}).write_text(str(os.getpid())); time.sleep(60)"
+            child = f"import os,sys; from pathlib import Path; Path({str(identity)!r}).write_text(str(os.getpid())); read_fd,write_fd=os.pipe(); print(1,flush=True); os.read(read_fd,1)"
             parent = (
                 "import os,signal,sys; signal.signal(signal.SIGINT,signal.SIG_IGN); "
                 f"sys.path.insert(0,{str(Path(__file__).parent)!r}); "
@@ -790,9 +795,9 @@ class ReceiptContractTest(unittest.TestCase):
             with subprocess.Popen([sys.executable, '-c', parent], stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, start_new_session=True) as process:
                 try:
-                    deadline = time.monotonic() + 10
-                    while not identity.exists() and process.poll() is None and time.monotonic() < deadline:
-                        time.sleep(0.02)
+                    import select
+                    self.assertTrue(select.select([process.stdout], [], [], 10)[0])
+                    self.assertEqual(process.stdout.readline(), b'1\n')
                     self.assertTrue(identity.exists(), 'controlled child did not start')
                     process.send_signal(signal.SIGTERM)
                     process.communicate(timeout=10)
@@ -960,7 +965,9 @@ class ReceiptContractTest(unittest.TestCase):
                 expected = ['node', '--import', str(FRONTEND_RUNNER.ROOT / 'infra/ci/node-impact/register.mjs'), '--test', '--test-concurrency=1', *modules] if modules else ['npm', 'run', 'test:config']
                 self.assertEqual(run.call_args.args[0], expected)
                 record = json.loads((Path(directory) / 'frontend-contracts/scope.json').read_text())
-                self.assertEqual(record['modules'], modules)
+                self.assertEqual(builds, [('stg', 'true'), ('default', 'false')])
+            self.assertEqual(record['modules'], sorted(set(modules) | {'tests/e2e/admin_users.spec.ts'}) if modules else modules)
+            self.assertEqual(json.loads((evidence / 'frontend-e2e/default/source.json').read_text())['build_id'], 'default')
                 self.assertEqual(bool(record['outside_scope']), bool(modules))
                 if modules:
                     selection = json.loads((Path(directory) / 'frontend-contracts/selection.json').read_text())
@@ -1034,10 +1041,26 @@ class ReceiptContractTest(unittest.TestCase):
             evidence = Path(directory) / 'evidence'
             evidence.mkdir()
 
-            def next_run(argv, *, cwd, env):
+            from contextlib import contextmanager
+            @contextmanager
+            def portal(env):
+                env['API_PROXY_TARGET'] = 'http://127.0.0.1:39091'
+                yield 'ps_owned'
+
+            builds = []
+            def next_run(argv, *, cwd, env, check=False):
+                if argv == ['npm', 'run', 'build']:
+                    self.assertTrue(check)
+                    builds.append((env['E2E_BUILD_TARGET'], env['NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED']))
+                    (cwd / '.next').mkdir()
+                    (cwd / '.next/BUILD_ID').write_text(env['E2E_BUILD_TARGET'])
+                    return subprocess.CompletedProcess(argv, 0)
+                self.assertEqual(env['E2E_OPERATOR_SESSION'], 'ps_owned')
+                self.assertEqual(env['E2E_BUILD_ID'], env['E2E_BUILD_TARGET'])
+                self.assertEqual(argv[3], '--config=playwright.production.cjs')
                 self.assertNotEqual(cwd, frontend)
                 self.assertEqual(argv[-1], '--workers=1')
-                self.assertEqual(argv[3:-1], modules or [])
+                self.assertEqual(argv[4:-1], sorted(set(modules) | {'tests/e2e/admin_users.spec.ts'}) if modules else [])
                 self.assertFalse((cwd / '.env.local').exists())
                 self.assertNotIn('PRIVATE_VALUE', env)
                 self.assertNotIn('GOOGLE_APPLICATION_CREDENTIALS', env)
@@ -1050,6 +1073,7 @@ class ReceiptContractTest(unittest.TestCase):
 
             with patch.dict(os.environ, {'SAWA_LOCAL_EVIDENCE_DIR': str(evidence), 'PRIVATE_VALUE': 'secret',
                                         'GOOGLE_APPLICATION_CREDENTIALS': '/foreign/key', 'CI': '', 'GITHUB_ACTIONS': ''}), \
+                 patch.object(E2E_RUNNER, 'portal', portal), \
                  patch.object(E2E_RUNNER, 'ROOT', root), \
                  patch.object(E2E_RUNNER, 'clean_tree', return_value=True), \
                  patch.object(E2E_RUNNER, 'git', return_value='a' * 40), \
@@ -1061,7 +1085,9 @@ class ReceiptContractTest(unittest.TestCase):
                 self.assertEqual(E2E_RUNNER.main(), 0)
             self.assertEqual(original.read_text(), 'original source')
             record = json.loads((evidence / 'frontend-e2e/source.json').read_text())
-            self.assertEqual(record['modules'], modules)
+            self.assertEqual(builds, [('stg', 'true'), ('default', 'false')])
+            self.assertEqual(record['modules'], sorted(set(modules) | {'tests/e2e/admin_users.spec.ts'}) if modules else modules)
+            self.assertEqual(json.loads((evidence / 'frontend-e2e/default/source.json').read_text())['build_id'], 'default')
             self.assertEqual(record['files'], {'frontend/next-env.d.ts': hashlib.sha256(b'original source').hexdigest()})
 
     @classmethod
@@ -1211,7 +1237,7 @@ class ReceiptContractTest(unittest.TestCase):
             manifest = Path(directory) / 'manifest.json'
             manifest.write_text(json.dumps({'version': 1, 'commands': [{'name': 'full', 'command': 'true'}]}))
             with patch.dict(os.environ, {'CI': '', 'GITHUB_ACTIONS': '', 'SAWA_IMPACT_FULL': '0',
-                                        'PYTHONPATH': 'foreign/source', 'PG_BIN': '/owned/pg16/bin',
+                                        'PYTHONPATH': 'foreign/source', 'PG_BIN': '/owned/pg16/bin', 'O': '/unrelated',
                                         'PYTEST_ADDOPTS': '-k hidden --last-failed', 'PYTEST_PLUGINS': 'foreign_selector'}), \
                  patch.object(RUNNER, 'MANIFEST', manifest), \
                  patch.object(RUNNER, 'require_frontend_dependencies'), \
@@ -1223,6 +1249,7 @@ class ReceiptContractTest(unittest.TestCase):
                 environment = execute.call_args.kwargs['env']
                 self.assertNotIn('PYTEST_ADDOPTS', environment)
                 self.assertNotIn('PYTEST_PLUGINS', environment)
+                self.assertNotIn('O', environment)
                 self.assertEqual(environment['SAWA_IMPACT_FULL'], '1')
                 self.assertEqual(environment['SAWA_LOCAL_TEST_MODE'], 'full')
                 self.assertEqual(environment['PYTHONPATH'], os.pathsep.join(str(RUNNER.ROOT / item)
@@ -1360,6 +1387,19 @@ class ReceiptContractTest(unittest.TestCase):
         RUNNER.validate_receipt(receipt, 'a' * 40, 'b' * 64)
         with self.assertRaisesRegex(ValueError, 'production requires full'):
             RUNNER.validate_receipt(receipt, 'a' * 40, 'b' * 64, require_full=True)
+
+    def test_public_navigation_change_is_confined_to_one_existing_build(self):
+        end = bytes((92, 10))
+        prefix = (b'          docker build ' + end
+                  + b'            --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" ' + end)
+        flag = b'            --build-arg NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=true ' + end
+        tail = b'            -t web frontend\n'
+        base = prefix + tail
+        changed = prefix + flag + tail
+        self.assertTrue(RUNNER.public_navigation_change(base, changed))
+        for unsafe in (base, changed + b'other: true', prefix + flag * 2 + tail,
+                       changed.replace(b'=true', b'=false'), base + flag):
+            self.assertFalse(RUNNER.public_navigation_change(base, unsafe))
 
     def test_production_focus_only_accepts_known_delta_over_direct_full_baseline(self):
         baseline = self.receipt()

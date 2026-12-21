@@ -10,6 +10,10 @@ type PortalUser = {
 
 const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
 
+const expectedPublicFlag: Record<string, string> = {
+  prod: "true", stg: "true", default: "false",
+};
+
 const prepareSession = async (page: import("@playwright/test").Page) => {
   await page.addInitScript(() => {
     window.sessionStorage.setItem("sawa_server_session", "e2e-token");
@@ -44,7 +48,15 @@ for (const role of ["admin", "operator"] as const) {
     await expect(common.getByRole("link", { name: "共通ユーザー管理" })).toHaveAttribute("href", "/admin/users");
     await expect(page.getByRole("navigation", { name: "病院注文の監視・保守" }).getByRole("link")).toHaveCount(5);
     const assistantAdmin = common.getByRole("link", { name: /^エージェント管理/ });
-    if (process.env.NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED === "true") {
+    const target = process.env.E2E_BUILD_TARGET ?? "default";
+    if (process.env.E2E_BUILD_TARGET) {
+      const data = await page.locator("#__NEXT_DATA__").textContent();
+      expect(JSON.parse(data ?? "{}").buildId).toBe(process.env.E2E_BUILD_ID);
+    }
+    expect(Object.prototype.hasOwnProperty.call(expectedPublicFlag, target)).toBe(true);
+    expect(process.env.NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED ?? "false").toBe(expectedPublicFlag[target]);
+    if (expectedPublicFlag[target] === "true") {
+      await expect(assistantAdmin).toBeVisible();
       await assistantAdmin.click();
       await expect(page).toHaveURL(`${baseUrl}/admin/assistant`);
       await expect(page.getByRole("heading", { name: "今月の利用料金" })).toBeVisible();
@@ -174,4 +186,23 @@ test("operator cannot see or request the user list", async ({ page }) => {
 
   await page.goto(`${baseUrl}/`);
   await expect(page.locator('a[href="/admin/users"]')).toHaveCount(0);
+});
+
+test("authenticated operator cannot open assistant administration directly", async ({ page, context }) => {
+  const token = process.env.E2E_OPERATOR_SESSION;
+  if (!token || new URL(baseUrl).hostname !== "127.0.0.1") {
+    throw new Error("Run with the isolated local portal fixture");
+  }
+  await context.addCookies([{
+    name: "__Host-sawa_session", value: token, url: baseUrl.replace("http:", "https:") + "/",
+    secure: true, httpOnly: true, sameSite: "Lax",
+  }]);
+  const identity = page.waitForResponse(response =>
+    new URL(response.url()).pathname === "/api/portal/auth/me");
+  await page.goto(baseUrl + "/admin/assistant");
+  const response = await identity;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ role: "operator", systems: ["hospital"] });
+  await expect(page.getByRole("alert").filter({ hasText: "管理者アカウントでログインしてください。" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "今月の利用料金" })).toHaveCount(0);
 });

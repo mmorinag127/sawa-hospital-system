@@ -196,6 +196,12 @@ def test_main_polls_done_until_own_evidence_then_stops_mismatch(tmp_path, monkey
         with pytest.raises(PollObserved):
             mod.main()
         assert sleeps == [15]
+        sleeps.clear()
+        monkeypatch.setattr(mod.time, 'monotonic', lambda: sum(sleeps))
+        monkeypatch.setattr(mod.time, 'sleep', sleeps.append)
+        with pytest.raises(TimeoutError, match='OCR evidence did not complete'):
+            mod.main()
+        assert sleeps == [15] * 80
     assert json.loads((tmp_path / case['case_id'] / 'workflow.json').read_text()) == workflow
 
 

@@ -95,7 +95,7 @@ def run_scoped_backend(scope, evidence, env, source, legacy_state, excluded, arg
         if (selection['source_sha'] != source or selection['exitstatus'] != result.returncode
                 or selection['reused'] or not selection['selected']
                 or (result.returncode == 0 and (not selection['normal_completion']
-                    or selection['selected'] != selection['executed']
+                    or set(selection['selected']) != set(selection['executed']) | set(selection.get('skipped', []))
                     or set(selection['completed']) != set(selection['selected'])))
                 or not clean_tree() or git('rev-parse', 'HEAD') != source):
             raise ValueError('Invalid fixed-source staging behavior evidence')
@@ -151,7 +151,8 @@ def preserve_baseline(state):
                     if target.is_symlink():
                         raise ValueError('Local tracking database became a symlink')
                     target.unlink(missing_ok=True)
-                (state / 'inputs.json').unlink(missing_ok=True)
+                if 'inputs.json' not in present:
+                    (state / 'inputs.json').unlink(missing_ok=True)
                 for name in present:
                     if name == 'inputs.json':
                         os.replace(root / name, state / name)
@@ -178,15 +179,17 @@ def valid_partial_history(state, selection, source):
         groups = (selected, executed, completed, passed, failed, skipped, reused)
         if (any(not isinstance(group, list) or any(not isinstance(node, str) for node in group)
                 or len(group) != len(set(group)) for group in groups)
-                or set(selected) != set(executed) or set(selected) != set(completed)
+                or set(selected) != set(executed) | set(skipped) or set(selected) != set(completed)
                 or not failed or not set(failed) <= set(completed)
                 or not set(passed) <= set(completed) or not set(skipped) <= set(completed)
                 or set(passed) | set(failed) | set(skipped) != set(completed)
                 or set(passed) & (set(failed) | set(skipped))
                 or set(selected) & set(reused)):
             return False
-        raw = metadata_path.read_bytes()
-        metadata = json.loads(raw)
+        from infra.ci.impact_history import bounded
+        raw = bounded(metadata_path)
+        from infra.ci.impact_history import read
+        metadata = read(metadata_path)
         if (hashlib.sha256(raw).hexdigest() != selection.get('inputs_sha256')
                 or not isinstance(metadata, dict) or metadata.get('source_sha') != source
                 or metadata.get('schema') != 2 or not isinstance(metadata.get('tests'), dict)
@@ -205,7 +208,7 @@ def valid_partial_history(state, selection, source):
             tracking_hash = hashlib.sha256('\n'.join(connection.iterdump()).encode()).hexdigest()
         return (tracking_hash == metadata.get('tracking_sha256')
                 and tracking_hash == selection.get('tracking_sha256'))
-    except (OSError, ValueError, TypeError, sqlite3.Error):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, sqlite3.Error):
         return False
 
 
@@ -424,7 +427,7 @@ def main():
                     or len(set(selected + reused)) != len(selected + reused)
                     or len(set(executed)) != len(executed)
                     or len(set(completed)) != len(completed)
-                    or not set(completed) <= set(executed) <= set(selected)
+                    or not set(completed) <= (set(executed) | set(selection.get('skipped', []))) <= set(selected)
                     or (result.returncode == 0 and set(completed) != set(selected))
                     or not selected + reused
                     or selection["exitstatus"] != result.returncode
@@ -434,6 +437,11 @@ def main():
                         or len(selection["baseline"]["source_sha"]) != 40))
                     or (mode == "full" and reused)):
                 raise ValueError("Invalid backend dependency selection evidence")
+            if 'warnings_by_message' not in selection:
+                raise ValueError('Missing backend warning evidence')
+            counts = selection['warnings_by_message']
+            (evidence / 'warnings.json').write_text(json.dumps(
+                {'total': sum(counts.values()), 'messages': counts}, ensure_ascii=False, indent=2))
             (evidence / "selection.json").write_text(json.dumps(selection, indent=2))
             if not clean_tree() or git('rev-parse', 'HEAD') != source:
                 raise ValueError('Backend tests changed their fixed source')

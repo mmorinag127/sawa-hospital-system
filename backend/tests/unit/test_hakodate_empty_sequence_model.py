@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import time
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -33,7 +32,9 @@ class SmallForward(nn.Module):
         self.active += 1
         self.maximum = max(self.maximum, self.active)
         try:
-            time.sleep(.005)
+            if hasattr(self, 'entered'):
+                self.entered.set()
+                assert self.release.wait(5)
             logits = torch.zeros((*images.shape[:2], 3)) if self.omit else self.head(images)
             if self.failure:
                 raise RuntimeError("authored forward failure")
@@ -73,7 +74,16 @@ class LearnedHeadMechanism(unittest.TestCase):
         wrapped = self.wrap(base)
         inputs = [torch.full((1, 3, 2), float(index)) for index in range(4)]
         with ThreadPoolExecutor(max_workers=4) as pool:
-            outputs = list(pool.map(wrapped, inputs))
+            from threading import Event
+            base.entered, base.release = Event(), Event()
+            futures = [pool.submit(wrapped, inputs[0])]
+            try:
+                self.assertTrue(base.entered.wait(5))
+                futures.extend(pool.submit(wrapped, image) for image in inputs[1:])
+                self.assertFalse(any(future.done() for future in futures))
+            finally:
+                base.release.set()
+            outputs = [future.result(timeout=5) for future in futures]
         self.assertEqual(base.maximum, 1)
         for images, output in zip(inputs, outputs):
             self.assertTrue(torch.equal(output[:, 0, 0], images[:, 0] @ wrapped.eos_weight + wrapped.eos_bias))

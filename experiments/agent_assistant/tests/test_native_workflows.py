@@ -184,7 +184,9 @@ def test_real_shift_approval_restart_confirmation_output_and_rollback(tmp_path,m
                 store.event(ident,'gemini_response',{'id':'turn','dispatch':'dispatch'})
                 store.event(ident,'gemini_state',{'interaction':'turn','calls':remote['steps'],'results':[],'index':0,'pending':None})
                 waiting=asyncio.create_task(tools.execute(ident,0,'wait_for_task_decision',{},command_identity('turn','wait')))
-                await asyncio.sleep(.05);waiting.cancel()
+                from experiments.agent_assistant.tests.wait_notifications import registered
+                await registered(waiting)
+                waiting.cancel()
                 with suppress(asyncio.CancelledError):await waiting
                 await sandbox.stop(ident);store.recover()
                 requests=[]

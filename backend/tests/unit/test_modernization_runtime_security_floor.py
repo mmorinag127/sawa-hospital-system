@@ -198,13 +198,23 @@ def test_anyio_actual_task_group_and_cancellation_component():
     async def probe():
         completed = []
 
+        started = [anyio.Event(), anyio.Event()]
+        release = anyio.Event()
         async def work(value):
-            await anyio.sleep(0)
+            started[value-1].set()
+            await release.wait()
             completed.append(value)
 
         async with anyio.create_task_group() as group:
             group.start_soon(work, 1)
             group.start_soon(work, 2)
+            try:
+                with anyio.fail_after(5):
+                    for event in started:
+                        await event.wait()
+                assert not completed
+            finally:
+                release.set()
         assert sorted(completed) == [1, 2]
         with anyio.CancelScope() as scope:
             scope.cancel()

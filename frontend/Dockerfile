@@ -33,7 +33,7 @@ ENV NEXT_PUBLIC_PORTAL_URL=${NEXT_PUBLIC_PORTAL_URL}
 ENV NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED=${NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED}
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
-RUN npm run build
+RUN case "$NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED" in true|false) ;; *) exit 1 ;; esac && npm run build
 
 FROM trusted-base AS runner
 WORKDIR /app

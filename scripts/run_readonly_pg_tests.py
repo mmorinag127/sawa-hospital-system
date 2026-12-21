@@ -13,7 +13,11 @@ from urllib.parse import urlencode
 
 PG_BIN = Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/16/bin'))
 MODULE = 'backend/tests/integration/test_menu_readonly_boundary.py'
+AUTHORITY = 'hospital-authority'
 MODULES = {
+    AUTHORITY: ['backend/tests/integration/test_' + name + '.py' for name in (
+        'delivery_admission_hardening', 'current_actor_authority',
+        'portal_admin_write_authority', 'portal_formal_writer')],
     'readonly': [MODULE, 'backend/tests/integration/test_native_startup_reflection.py'],
     'c1': ['backend/tests/integration/test_menu_master_revision.py',
            'backend/tests/integration/test_menu_editor_revision_contract.py'],
@@ -27,6 +31,7 @@ MODULES = {
     'online-projection': ['backend/tests/integration/test_online_projection_upgrade.py'],
 }
 DATABASES = {
+    AUTHORITY: {'TEST_BOOTSTRAP_DB_URI': 'bootstrap_test', 'C2_FORMAL_PG_URI': 'postgres'},
     'readonly': {'C2_MENU_READONLY_PG_URI': 'postgres'},
     'c1': {'C1_POSTGRES_URI': 'c1_menu_master'},
     'c1-guards': {
@@ -46,7 +51,7 @@ def owned_root(run_id, attempt, suite='readonly'):
         raise ValueError('unknown suite')
     if any(not re.fullmatch(r'[1-9][0-9]{0,19}', value) for value in (run_id, attempt)):
         raise ValueError('explicit numeric local run identity required')
-    prefix = {'readonly': 'sawa-ro', 'c1': 'sawa-c1',
+    prefix = {AUTHORITY: 'sawa-hospital-authority', 'readonly': 'sawa-ro', 'c1': 'sawa-c1',
               'c1-guards': 'sawa-c1-guards', 'menu-identity': 'sawa-menu-identity',
               'output': 'sawa-output', 'formal': 'sawa-formal',
               'online-projection': 'sawa-online', 'batch': 'sawa-pg-batch'}[suite]
@@ -56,8 +61,75 @@ def owned_root(run_id, attempt, suite='readonly'):
 def pytest_command(root, suite='readonly'):
     if suite not in MODULES:
         raise ValueError('unknown suite')
-    return [sys.executable, '-m', 'pytest', '-p', 'no:cacheprovider', '-p', 'local_pg_input_guard', *MODULES[suite],
+    return [sys.executable, '-m', 'pytest', '-p', 'no:cacheprovider', '-p', 'local_pg_input_guard', *(['-p', 'run_readonly_pg_tests'] if suite == AUTHORITY else []), *MODULES[suite],
             '--basetemp', str(root / 'tests'), '--junitxml', str(root / 'evidence' / ('results-' + suite + '.xml')), '-v']
+
+
+# The public command builder shares pytest's hook prefix but is not a hook.
+if 'pytest' in sys.modules:
+    import pytest
+    pytest.hookimpl(optionalhook=True)(pytest_command)
+
+
+def require_authority_results(expected, passed, skipped):
+    if (skipped or len(expected) != 158 or len(set(expected)) != 158
+            or len(passed) != 158 or set(passed) != set(expected)):
+        raise ValueError('missing, duplicate or skipped hospital authority cases')
+
+
+def pytest_collection_modifyitems(session, config, items):
+    selected, excluded = [], []
+    counts = dict.fromkeys(MODULES[AUTHORITY], 0)
+    for item in items:
+        module = str(item.path.relative_to(Path.cwd()))
+        params = getattr(getattr(item, 'callspec', None), 'params', {})
+        sqlite_only = item.originalname == 'test_sqlite_inflight_request_cannot_outlive_committed_retirement'
+        if ((params.get('database') == 'pg' and not sqlite_only)
+                or params.get('database') == 'owned_pg'
+                or params.get('formal_database') == 'postgresql'
+                or 'owned_pg' in item.fixturenames):
+            counts[module] += 1
+            selected.append(item)
+        else:
+            excluded.append(item)
+    baseline = json.loads(Path(__file__).with_name("hospital_authority_ids.json").read_text())
+    found = {item.nodeid.removeprefix('backend/') for item in selected}
+    if len(selected) != 158 or len(baseline) != 158 or found != set(baseline):
+        raise ValueError(f"PG case identity drift: missing={set(baseline)-found}, extra={found-set(baseline)}")
+    if list(counts.values()) != [99, 41, 11, 7]:
+        raise ValueError(f'unexpected authority collection: {counts}')
+    config.hook.pytest_deselected(items=excluded)
+    items[:] = selected
+    session.authority_ids = [item.nodeid for item in items]
+    session.sqlite_neighbors = [item.nodeid for item in excluded
+                                if item.originalname == 'test_sqlite_inflight_request_cannot_outlive_committed_retirement']
+
+
+_passed, _skipped = [], []
+
+
+def pytest_runtest_logreport(report):
+    if report.skipped:
+        _skipped.append(report.nodeid)
+    if report.when == 'call' and report.passed:
+        _passed.append(report.nodeid)
+
+
+def pytest_sessionfinish(session, exitstatus):
+    expected = getattr(session, 'authority_ids', [])
+    path = Path(os.environ['SAWA_LOCAL_PG_EVIDENCE_DIR']) / 'authority-ids.json'
+    path.write_text(json.dumps(dict(expected=expected, passed=_passed, skipped=_skipped,
+                                    sqlite_neighbors=getattr(session, "sqlite_neighbors", []))))
+    if not exitstatus:
+        require_authority_results(expected, _passed, _skipped)
+
+
+def reject_inherited_profile(environment):
+    if any(key != 'PG_BIN' and (key.startswith(('PG', 'C1_', 'C2_', 'SAWA_OWNED_PG_', 'GITHUB_'))
+            or key in ('CI', 'TEST_BOOTSTRAP_DB_URI', 'MODERNIZATION_PG_TEST_URI',
+                       'ONLINE_TEST_PG_URI', 'OCR_HISTORY_PROJECTION_POSTGRES_URL'))
+           for key in environment):
+        raise ValueError('inherited PostgreSQL or CI profile')
 
 
 def require_postmaster(data, socket, port):
@@ -76,6 +148,8 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
     if (not selected or len(set(selected)) != len(selected) or any(item not in MODULES for item in selected)
             or (suite != 'batch' and selected != [suite])):
         raise ValueError('explicit distinct PostgreSQL suites required')
+    if AUTHORITY in selected:
+        reject_inherited_profile(os.environ)
     root = owned_root(run_id, attempt, suite)
     root.mkdir(mode=0o700, exist_ok=False)
     evidence = root / 'evidence'
@@ -86,6 +160,7 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
     pg.mkdir(mode=0o700)
     port = '55471'
     databases = {key: value for selected_suite in selected for key, value in DATABASES[selected_suite].items()}
+    targets = {value for name in selected for value in DATABASES[name].values()}
     data, socket = pg / 'pgdata', pg / 'socket'
     socket.mkdir(mode=0o700)
     for owner in (root / 'OWNER', pg / 'OWNER'):
@@ -100,7 +175,7 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
         'C2_MENU_READONLY_OWNED_ROOT': str(root),
         'SAWA_OWNED_PG_ROOT': str(pg), 'SAWA_OWNED_PG_PORT': port,
         'SAWA_OWNED_PG_SOURCE': str(source),
-        'SAWA_LOCAL_PG_EVIDENCE_DIR': str(evidence),
+        'SAWA_LOCAL_PG_EVIDENCE_DIR': str(evidence), 'SAWA_LOCAL_RUN_ID': run_id,
         'PYTHONPATH': os.pathsep.join([str(source / 'scripts'), str(source / 'backend')]), 'PYTHONDONTWRITEBYTECODE': '1',
         'SAWA_PG_COMMAND_OWNED_ROOT': str(root), 'GIT_NO_REPLACE_OBJECTS': '1',
         'AUTH_DISABLED': 'true', 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1',
@@ -108,8 +183,9 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
         'XDG_CACHE_HOME': str(root / 'cache'), 'HF_HOME': str(root / 'models'), 'TMPDIR': str(root),
         'HOME': str(home),
     })
-    env.update({key: f'postgresql+psycopg2://mmorinag@/{database}?' + urlencode(
-        {'host': str(socket), 'port': port}) for key, database in databases.items()})
+    def suite_profile(name):
+        return {key: f'postgresql+psycopg2://mmorinag@/{database}?' + urlencode(
+            {'host': str(socket), 'port': port}) for key, database in DATABASES[name].items()}
     lifecycle = []
     initialized = False
     owned_pid = None
@@ -128,13 +204,14 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
 
     try:
         sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True)
+        env['SAWA_LOCAL_PG_HEAD'] = sha.strip()
         (evidence / 'git-sha.txt').write_text(sha)
         (evidence / 'run.json').write_text(json.dumps({
             'source_sha': sha.strip(), 'source': str(source), 'suite': suite,
             'modules': [module for selected_suite in selected for module in MODULES[selected_suite]],
             'argv': [pytest_command(root, selected_suite) for selected_suite in selected], 'suites': selected,
             'root': str(root), 'pg_root': str(pg), 'data': str(data), 'socket': str(socket),
-            'port': port, 'pg_bin': str(PG_BIN), 'uris': {key: env[key] for key in databases},
+            'port': port, 'pg_bin': str(PG_BIN), 'databases': {name: DATABASES[name] for name in selected},
         }, indent=2) + '\n')
         for name in ('initdb', 'pg_ctl', 'createdb', 'psql'):
             tool = PG_BIN / name
@@ -156,10 +233,10 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
         lifecycle.append({'owned_postmaster_pid': owned_pid})
         if databases:
             connection = ['-h', socket, '-p', port, '-U', 'mmorinag']
-            for database in sorted(set(databases.values())):
+            for database in sorted(targets):
                 if database != 'postgres':
                     command([PG_BIN / 'createdb', *connection, database], 'createdb.log')
-            for database in sorted(set(databases.values())):
+            for database in sorted(targets):
                 server_log = f'server-{database}.json'
                 command([PG_BIN / 'psql', '-X', '-w', *connection, '-d', database,
                          '-v', 'ON_ERROR_STOP=1', '-At', '-c',
@@ -173,13 +250,12 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
                               'listen_addresses': '', 'major': 16, 'role': 'mmorinag', 'database': database}:
                     raise ValueError('C1 physical server identity mismatch')
         result = 0
-        suite_uris = {key: env[key] for key in databases}
         input_reports = {}
         for selected_suite in selected:
             env['SAWA_PG_COMMAND_INPUT_REPORT'] = str(evidence / ('inputs-' + selected_suite + '.json'))
             for key in databases:
                 env.pop(key, None)
-            env.update({key: suite_uris[key] for key in DATABASES[selected_suite]})
+            env.update(suite_profile(selected_suite))
             env.update({key: uri for key in ('DB_URI', 'DATABASE_URL', 'ALEMBIC_DB_URI')})
             env.pop('OCR_HISTORY_PROJECTION_POSTGRES_URL', None)
             if selected_suite == 'output':
@@ -200,9 +276,9 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
         if suite == 'batch' and destination:
             (Path(destination) / 'pg-command-inputs.json').write_text(json.dumps({
                 'schema': 1, 'source_sha': sha.strip(), 'suites': selected, 'reports': input_reports}, indent=2) + '\n')
-        print(json.dumps({'source_sha': sha.strip(), 'suites': {name: {
+        summary = json.dumps({'source_sha': sha.strip(), 'suites': {name: {
             key: report[key] for key in ('collected', 'passed', 'skipped', 'failed', 'exitstatus')}
-            for name, report in input_reports.items()}, 'evidence': str(evidence), 'exit_code': result}), flush=True)
+            for name, report in input_reports.items()}, 'evidence': str(evidence), 'exit_code': result})
     except BaseException:
         (evidence / 'runner-error.log').write_text(traceback.format_exc())
         raise
@@ -251,6 +327,7 @@ def run(source, run_id, attempt, suite='readonly', *, suites=None):
                         raise
                     # Evidence I/O must not replace an existing test/cleanup failure.
                     traceback.print_exc(file=sys.stderr)
+    print(summary, flush=True)
     return result
 
 

@@ -421,12 +421,12 @@ def test_cleanup_survives_repeated_caller_cancellation():
             return await settle_process_task(asyncio.create_task(cleanup()))
         task = asyncio.create_task(caller())
         await started.wait()
-        task.cancel()
-        await asyncio.sleep(0)
-        task.cancel()
-        await asyncio.sleep(0)
-        assert not task.done() and not completed
-        release.set()
+        from experiments.agent_assistant.tests.wait_notifications import cancel_twice
+        try:
+            await cancel_twice(task)
+            assert not task.done() and not completed
+        finally:
+            release.set()
         result, cancelled = await task
         assert result == 'cleaned' and isinstance(cancelled, asyncio.CancelledError)
         assert completed == [True]

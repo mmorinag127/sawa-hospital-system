@@ -177,7 +177,8 @@ def test_shift_cannot_confirm_without_exact_human_approval_then_completes(tmp_pa
         await tools.flow.submit(run,'合成勤務案と制約を確認してください',ids,[{'operation':'shift_confirm','parameters':params}])
         review=tools.flow.review(run['id'])
         waiter=asyncio.create_task(tools.execute(run['id'],0,'wait_for_task_decision',{},'wait-human'))
-        await asyncio.sleep(.05)
+        from experiments.agent_assistant.tests.wait_notifications import registered
+        await registered(waiter)
         async with tools.lock(run['id']): await tools.flow.decide(run,review['id'],True,'')
         assert (await asyncio.wait_for(waiter,2))['state']=='approved'
         altered=deepcopy(params); altered['body']['candidate_revision']='c'*64
@@ -432,7 +433,8 @@ def test_stop_fences_all_named_task_approval_and_retains_ledger(tmp_path,task_id
         review={'id':'review','state':'awaiting_approval','signature':'test','evidence':[],'decision':None}
         tools.flow.save_review(run['id'],review)
         waiter=asyncio.create_task(tools.execute(run['id'],0,'wait_for_task_decision',{},'wait-stop'))
-        await asyncio.sleep(.02)
+        from experiments.agent_assistant.tests.wait_notifications import registered
+        await registered(waiter)
         store.fence(run['id']);store.update(run['id'],status='rolled_back')
         with pytest.raises(Conflict):await asyncio.wait_for(waiter,2)
         with pytest.raises(Conflict):await tools.flow.decide(store.get(run['id']),'review',True,'')

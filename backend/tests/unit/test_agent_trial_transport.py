@@ -2,7 +2,6 @@
 import json
 import hashlib
 import sqlite3
-import time
 
 import pytest
 
@@ -70,20 +69,28 @@ def local_root(tmp_path, monkeypatch):
     return root
 
 
-def test_local_delivery_executes_once_and_records_callback_result(local_root):
+def test_local_delivery_executes_once_and_records_callback_result(local_root, monkeypatch):
+    from threading import Event
+    done = Event()
+    enqueue = local._enqueue
+    def observed(root, path, execute):
+        def run():
+            try:
+                execute()
+            finally:
+                done.set()
+        return enqueue(root, path, run)
+    monkeypatch.setattr(local, '_enqueue', observed)
     saved = local.contract("component-delivery", 1, "ingest")
     def callback():
         with sqlite3.connect(local_root / "database.sqlite3") as db:
             db.execute("UPDATE component SET value=value+1")
         return {"component_returned": True}
     local.submit(saved, "component-delivery", 1, "ingest", callback)
-    deadline = time.monotonic()+5
-    while time.monotonic() < deadline:
-        files = [path for path in (local_root / "local-deliveries").iterdir() if not path.name.startswith(".")]
-        result = json.loads(files[0].read_text())
-        if result["state"] != "accepted":
-            break
-        time.sleep(.01)
+    assert done.wait(5)
+    files = [path for path in (local_root / "local-deliveries").iterdir() if not path.name.startswith(".")]
+    result = json.loads(files[0].read_text())
+    assert result["result"] == {"component_returned": True}
     assert result["state"] == "returned"
     local.submit(saved, "component-delivery", 1, "ingest", callback)
     with sqlite3.connect(local_root / "database.sqlite3") as db:

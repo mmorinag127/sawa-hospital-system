@@ -316,15 +316,18 @@ def test_preparing_durable_request_is_not_driven_before_initial_checkpoint(tmp_p
         store.update(run['id'], status='preparing')
         ready = False
         native.durable_store = SimpleNamespace(working_copy_ready=lambda ident:ready)
-        engine.drive = AsyncMock()
+        started = asyncio.Event()
+        engine.drive = AsyncMock(side_effect=lambda ident: started.set())
         await engine.kick_many([run['id']])
         assert not engine.jobs
         assert not engine.drive.called
         ready = True
         await engine.kick_many([run['id']])
-        await asyncio.sleep(0)
-        engine.drive.assert_awaited_once_with(run['id'])
-        await engine.close()
+        try:
+            await asyncio.wait_for(started.wait(), 5)
+            engine.drive.assert_awaited_once_with(run['id'])
+        finally:
+            await engine.close()
     asyncio.run(scenario())
 
 

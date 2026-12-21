@@ -184,6 +184,13 @@ tasks:
     cmds:
       - './.venv/bin/python -m pytest tests/contract/test_facility_config.py tests/integration/test_facility_config_apply.py'
 
+  agent_test:
+    desc: Run the isolated local assistant suite for the exact runtime image.
+    requires:
+      vars: [SAWA_LOCAL_TEST_IMAGE_AGENT_RUNTIME, SAWA_LOCAL_EVIDENCE_DIR]
+    cmds:
+      - python3 scripts/run_local_agent_tests.py
+
   backend_test_us_all:
     desc: Run US1-4 targeted test suites.
     dir: backend

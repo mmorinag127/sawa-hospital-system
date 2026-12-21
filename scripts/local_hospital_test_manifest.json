@@ -12,6 +12,8 @@
     "scripts/test_modernization_image_ci.py",
     "scripts/test_resolve_backend_base_image.py",
     "scripts/test_local_hospital_test_runner.py",
+    "scripts/test_hospital_pg_authority.py",
+    "scripts/test_hospital_impact_contract.py",
     "scripts/test_local_runtime_audits.py",
     "infra/ci/tests/test_workflow_impact.py",
     "infra/ci/tests/test_impact_owned_inputs.py",

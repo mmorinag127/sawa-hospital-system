@@ -9,3 +9,11 @@ deploy_units:
     context: backend
     dockerfile: backend/Dockerfile
     test_command: task backend_test_us_all
+  ocr-producer:
+    context: ocr_pipeline
+    dockerfile: ocr_pipeline/Dockerfile
+    test_command: task backend_test_us_all
+  agent-runtime:
+    context: .
+    dockerfile: agent_runtime/Dockerfile
+    test_command: task agent_test

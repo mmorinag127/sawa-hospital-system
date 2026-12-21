@@ -145,6 +145,25 @@ def require_frontend_dependencies() -> None:
                          + ", ".join(missing))
 
 
+def public_navigation_change(before: bytes, after: bytes) -> bool:
+    """Allow only adding the reviewed public flag to the existing web build."""
+    flag = b'NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED'
+    continuation = bytes((92, 10))
+    start = b'          docker build ' + continuation
+    api = b'            --build-arg "NEXT_PUBLIC_API_BASE_URL=/api/hospital" ' + continuation
+    option = b'            --build-arg ' + flag + b'=true ' + continuation
+    if before.count(start + api) != 1 or flag in before or after.count(flag) != 1:
+        return False
+    if after.replace(option, b'', 1) != before or after.count(start + api) != 1:
+        return False
+    for line in after.split(start + api, 1)[1].splitlines(keepends=True):
+        if line == option:
+            return True
+        if not line.startswith(b'            --build-arg ') or not line.endswith(continuation):
+            break
+    return False
+
+
 def production_focus(baseline, target, definition):
     prior = verify_signed(baseline)
     if not isinstance(prior, dict) or prior.get('receipt_version') != 2:
@@ -162,6 +181,11 @@ def production_focus(baseline, target, definition):
     from run_local_agent_tests import ASSISTANT_BUDGET_INPUTS
 
     def reviewed(path):
+        if path == '.github/workflows/deploy-prod.yml' and paths == [path]:
+            blobs = [subprocess.check_output(['git', 'show', f'{commit}:{path}'], cwd=ROOT)
+                     for commit in (source, target)]
+            modes = [git('ls-tree', commit, '--', path).split(' ', 1)[0] for commit in (source, target)]
+            return modes == ['100644', '100644'] and public_navigation_change(*blobs)
         frontend_test = Path(path)
         return (path.startswith('backend/src/services/') and path in mapped and mapped[path] != ['*']
                 or path in assistant_ui
@@ -300,7 +324,6 @@ def validate_receipt(receipt: dict, expected_sha: str, expected_definition_hash:
 
 def run(output: Path, *, full: bool = False, production_baseline: Path | None = None) -> int:
     reject_hosted_runner()
-    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     if not clean_tree():
         raise SystemExit("local hospital tests require a clean tree before execution")
     require_frontend_dependencies()
@@ -321,14 +344,20 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
     if manifest.get("version") != 1 or not isinstance(commands, list) or not commands:
         raise SystemExit("invalid local hospital test manifest")
     output.mkdir(parents=True, exist_ok=False)
-    os.environ["SAWA_LOCAL_RUN_ID"] = str(time.time_ns())
-    os.environ["SAWA_LOCAL_EVIDENCE_DIR"] = str(output.resolve())
-    environment = dict(os.environ)
+    allowed = {
+        'PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'HOME', 'TMPDIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR',
+        'DOCKER_CONTEXT', 'DOCKER_BUILDKIT', 'SAWA_LOCAL_PG_BIN', 'PG_BIN', 'REFRESH_TEST_PG_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'ORT_DISABLE_TELEMETRY',
+        'SAWA_LOCAL_RUN_ID', 'SAWA_LOCAL_EVIDENCE_DIR', 'SAWA_LOCAL_TEST_PUBLIC_KEY',
+        'SAWA_LOCAL_TEST_BASELINE_RECEIPT', 'SAWA_LOCAL_TEST_IMAGE_BACKEND',
+        'SAWA_LOCAL_TEST_IMAGE_AGENT_RUNTIME', 'SAWA_LOCAL_TEST_IMAGE_OCR_PIPELINE',
+        'BUSINESS_OPTION', 'TQDM_DISABLE', 'NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED',
+    }
+    environment = {key: os.environ[key] for key in allowed if key in os.environ}
+    environment.update(ORT_DISABLE_TELEMETRY="1", SAWA_LOCAL_RUN_ID=str(time.time_ns()),
+                       SAWA_LOCAL_EVIDENCE_DIR=str(output.resolve()))
+    (output / 'mode.json').write_text(json.dumps({'explicit_full': full, 'detached': not branch}))
     environment['PYTHONPATH'] = os.pathsep.join(str(ROOT / item) for item in ('backend', 'scripts', '.'))
     environment.setdefault('REFRESH_TEST_PG_BIN', environment.get('PG_BIN', '/usr/lib/postgresql/16/bin'))
-    for key in ("PYTEST_ADDOPTS", "PYTEST_PLUGINS"):
-        environment.pop(key, None)
-    environment.pop('SAWA_LOCAL_RELEASE_FOCUS_BASE', None)
     if scope is not None:
         environment['SAWA_LOCAL_RELEASE_FOCUS_BASE'] = scope['base_sha']
         (output / 'scope-baseline.json').write_text(json.dumps(scope, indent=2) + '\n')
@@ -355,7 +384,10 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
             if reuse is not None:
                 result = subprocess.CompletedProcess(command, 0)
             else:
-                result = execute_command(name, command, log, environment)
+                child = environment.copy()
+                if 'run_local_backend_tests.py' in command and 'SAWA_LOCAL_TEST_SIGNING_KEY' in os.environ:
+                    child['SAWA_LOCAL_TEST_SIGNING_KEY'] = os.environ['SAWA_LOCAL_TEST_SIGNING_KEY']
+                result = execute_command(name, command, log, child)
                 if result.returncode == 0:
                     new_baselines.append((command, log))
             executed_commands[command] = (log, result, reuse)
@@ -400,9 +432,25 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
         planned, executed, completed = (report.get(key) for key in ('selected', 'executed', 'completed'))
         if (any(not isinstance(nodes, list) or any(not isinstance(node, str) for node in nodes)
                 or len(nodes) != len(set(nodes)) for nodes in (planned, executed, completed))
-                or set(planned) != set(executed) or set(planned) != set(completed)
+                or set(planned) != set(executed) | set(report.get('skipped', [])) or set(planned) != set(completed)
                 or report.get('failed') or report.get('not_started') or report.get('incomplete')):
             raise ValueError('backend selection contains unfinished test cases')
+        if environment["SAWA_LOCAL_TEST_MODE"] == "full" and 'python3 scripts/run_local_pg_batch.py' in executed_commands:
+            authority = json.loads((output / 'authority-ids.json').read_text())
+            groups = {key: set(report[key]) for key in ('executed', 'reused', 'skipped', 'unrun')}
+            if (sum(map(len, groups.values())) != len(set(planned) | set(report['reused']))
+                    or set.union(*groups.values()) != set(planned) | set(report['reused'])):
+                raise ValueError('Invalid backend outcome partition')
+            covered = set(authority['passed'])
+            if not covered <= groups['skipped'] | groups['executed']:
+                raise ValueError('PG cases outside general collection')
+            groups['skipped'] -= covered
+            groups['executed'] |= covered
+            (output / 'backend-tests' / 'combined.json').write_text(json.dumps({
+                'counts': {key: len(ids) for key, ids in groups.items()},
+                'ids': {key: sorted(ids) for key, ids in groups.items()},
+                'legacy_executed': len(report['legacy_executed']),
+            }, indent=2))
         receipt["receipt_version"] = 2
         receipt["backend_selection"] = {"source_sha": source_sha_start,
             "mode": environment["SAWA_LOCAL_TEST_MODE"], "executed": len(executed),

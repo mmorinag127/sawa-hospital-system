@@ -291,15 +291,99 @@ def _validated_ci_pg_uri(environment):
     return uri
 
 
-def _require_pg_identity(connection, database):
+def _validated_local_owned_pg_profile(environment):
+    from urllib.parse import urlencode
+
+    repo = Path(__file__).resolve().parents[3]
+    root = Path(environment.get("SAWA_OWNED_PG_ROOT", ""))
+    run = environment.get("SAWA_LOCAL_RUN_ID", "")
+    port = environment.get("SAWA_OWNED_PG_PORT", "")
+    pid = environment.get("SAWA_OWNED_PG_PID", "")
+    evidence = root.parent / "evidence"
+    socket, data = root / "socket", root / "pgdata"
+    match = re.fullmatch(r"sawa-(?:hospital-authority|pg-batch)-([1-9][0-9]*)-([1-9][0-9]*)", root.parent.name)
+    if (not match or run != match[1] or root.name != "pg"
+            or root.parent.parent != Path("/tmp").resolve()
+            or environment.get("SAWA_OWNED_PG_SOURCE") != str(repo)
+            or environment.get("SAWA_LOCAL_PG_EVIDENCE_DIR") != str(evidence)
+            or port != "55471" or not re.fullmatch(r"[1-9][0-9]*", pid)):
+        raise ValueError("invalid owned PG run metadata")
+    uri = "postgresql+psycopg2://mmorinag@/bootstrap_test?" + urlencode({"host": str(socket), "port": port})
+    if environment.get("TEST_BOOTSTRAP_DB_URI") != uri:
+        raise ValueError("invalid owned PG bootstrap target")
+    try:
+        for path in (root.parent, root, evidence, socket, data):
+            if not path.is_dir() or path.resolve() != path or path.stat().st_uid != os.getuid():
+                raise ValueError("invalid PG directory")
+        for path in (root / "OWNER", root.parent / "OWNER", data / "PG_VERSION",
+                     data / "postmaster.pid", evidence / "git-sha.txt"):
+            if path.is_symlink() or not path.is_file() or path.stat().st_uid != os.getuid():
+                raise ValueError("invalid PG marker")
+        for marker in (root / "OWNER", root.parent / "OWNER"):
+            if marker.read_text() != str(repo):
+                raise ValueError("PG owner mismatch")
+        endpoint = socket / f".s.PGSQL.{port}"
+        lines = (data / "postmaster.pid").read_text().splitlines()
+        if (endpoint.is_symlink() or not endpoint.is_socket() or endpoint.stat().st_uid != os.getuid()
+                or (data / "PG_VERSION").read_text().strip() != "16"
+                or lines[:2] != [pid, str(data)] or lines[3:5] != [port, str(socket)]):
+            raise ValueError("owned PG16 postmaster mismatch")
+        os.kill(int(pid), 0)
+        sha = (evidence / "git-sha.txt").read_text().strip()
+        if not re.fullmatch("[0-9a-f]{40}", sha) or sha != environment.get("SAWA_LOCAL_PG_HEAD"):
+            raise ValueError("owned PG source mismatch")
+    except (OSError, OverflowError) as exc:
+        raise ValueError("unverified local PostgreSQL") from exc
+    return uri, "mmorinag", evidence, dict(run_id=run, run_attempt=match[2], source_sha=sha,
+                                           workflow_ref="local", workflow_sha=sha)
+
+
+def _resolve_owned_pg_profile(environment):
+    if "GITHUB_ACTIONS" in environment or "CI" in environment:
+        uri = _validated_ci_pg_uri(environment)
+        if uri is None or "SAWA_OWNED_PG_ROOT" in environment:
+            raise ValueError("invalid or mixed CI profile")
+        repo = Path(__file__).resolve().parents[3]
+        if Path(environment.get("GITHUB_WORKSPACE", "")).resolve() != repo:
+            pytest.fail("R39 PostgreSQL requires the actual CI checkout workspace")
+        if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() != environment["GITHUB_SHA"]:
+            pytest.fail("R39 PostgreSQL requires the exact CI checkout source")
+        return uri, "postgres", repo / "backend/.logs", dict(
+            run_id=environment["GITHUB_RUN_ID"], source_sha=environment["GITHUB_SHA"],
+            run_attempt=environment["GITHUB_RUN_ATTEMPT"], workflow_ref=environment["GITHUB_WORKFLOW_REF"],
+            workflow_sha=environment["GITHUB_WORKFLOW_SHA"])
+    if "SAWA_OWNED_PG_ROOT" in environment or "TEST_BOOTSTRAP_DB_URI" in environment:
+        return _validated_local_owned_pg_profile(environment)
+    return None
+
+
+def _case_profile(folder):
+    profile = _resolve_owned_pg_profile(os.environ)
+    if profile is None:
+        pytest.skip("UNVERIFIED PostgreSQL: no owned profile")
+    uri, owner, base, metadata = profile
+    database = f"r39_admin_{metadata['run_id']}_{uuid.uuid4().hex}"
+    if len(database) > 63 or not re.fullmatch(r"r39_admin_[1-9][0-9]*_[0-9a-f]{32}", database):
+        pytest.fail("R39 PostgreSQL owned database name is invalid")
+    directory = base / folder
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.resolve() != directory:
+        raise ValueError("invalid PG receipt directory")
+    return uri, owner, directory, dict(metadata, database=database)
+
+
+def _require_pg_identity(connection, database, owner="postgres"):
+    if owner == "mmorinag":
+        from c1_pg_ownership import require_server
+        require_server(connection, 16)
     actual = connection.execute(sa.text(
         "SELECT current_database(), current_user, current_setting('server_version_num')::integer"
     )).one()
-    if actual[0] != database or actual[1] != "postgres" or actual[2] // 10000 != 16:
+    if actual[0] != database or actual[1] != owner or actual[2] // 10000 != 16:
         raise RuntimeError("R39 PostgreSQL database/owner/version mismatch")
 
 
-def _require_created_pg_receipt(receipt, expected):
+def _require_created_pg_receipt(receipt, expected, owner="postgres"):
     bindings = ("database", "run_id", "source_sha", "run_attempt", "workflow_ref", "workflow_sha")
     if any(key not in expected or receipt.get(key) != expected[key] for key in bindings):
         raise RuntimeError("R39 PostgreSQL cleanup receipt binding mismatch; refusing DROP")
@@ -309,31 +393,31 @@ def _require_created_pg_receipt(receipt, expected):
     if not database.startswith(f"r39_admin_{expected['run_id']}_"):
         raise RuntimeError("R39 PostgreSQL cleanup database/run mismatch; refusing DROP")
     oid = receipt.get("oid")
-    if receipt.get("created") is not True or type(oid) is not int or oid <= 0 or receipt.get("owner") != "postgres":
+    if receipt.get("created") is not True or type(oid) is not int or oid <= 0 or receipt.get("owner") != owner:
         raise RuntimeError("R39 PostgreSQL cleanup requires a captured positive OID and owner; refusing DROP")
     return oid
 
 
-def _capture_created_pg_oid(connection, receipt):
+def _capture_created_pg_oid(connection, receipt, owner="postgres"):
     if receipt.get("created") is not True or "oid" in receipt:
         raise RuntimeError("R39 PostgreSQL creation identity cannot be adopted or recaptured")
     row = connection.execute(sa.text(
         "SELECT oid, pg_get_userbyid(datdba) FROM pg_database WHERE datname=:name"
     ), {"name": receipt["database"]}).one()
-    if type(row[0]) is not int or row[0] <= 0 or row[1] != "postgres":
+    if type(row[0]) is not int or row[0] <= 0 or row[1] != owner:
         raise RuntimeError("R39 PostgreSQL created database identity mismatch")
     receipt.update(oid=row[0], owner=row[1])
 
 
-def _drop_created_pg_database(bootstrap, receipt, expected):
-    oid = _require_created_pg_receipt(receipt, expected)
+def _drop_created_pg_database(bootstrap, receipt, expected, owner="postgres"):
+    oid = _require_created_pg_receipt(receipt, expected, owner)
     database = expected["database"]
     with bootstrap.connect() as connection:
-        _require_pg_identity(connection, "bootstrap_test")
+        _require_pg_identity(connection, "bootstrap_test", owner)
         row = connection.execute(sa.text(
             "SELECT oid, pg_get_userbyid(datdba) FROM pg_database WHERE datname=:name"
         ), {"name": database}).one()
-        if type(row[0]) is not int or row[0] != oid or row[1] != "postgres":
+        if type(row[0]) is not int or row[0] != oid or row[1] != owner:
             raise RuntimeError("R39 PostgreSQL cleanup ownership mismatch; refusing DROP")
         connection.exec_driver_sql(f'DROP DATABASE "{database}"')
         if connection.execute(sa.text("SELECT oid FROM pg_database WHERE datname=:name"), {"name": database}).scalar_one_or_none() is not None:
@@ -346,6 +430,8 @@ def _record_pg_receipt(receipt, paths):
     errors = []
     for path in paths:
         try:
+            if path.is_symlink():
+                raise OSError("unsafe receipt path")
             path.write_text(content)
         except OSError as exc:
             errors.append(type(exc).__name__)
@@ -358,28 +444,11 @@ def _record_pg_receipt(receipt, paths):
 
 @pytest.fixture
 def owned_pg(tmp_path, monkeypatch):
-    uri = _validated_ci_pg_uri(os.environ)
-    if uri is None:
-        pytest.skip("UNVERIFIED PostgreSQL: no canonical GitHub CI service profile")
+    uri, owner, log_directory, expected = _case_profile("r39-pg-ownership")
+    database = expected["database"]
     repo = Path(__file__).resolve().parents[3]
-    if Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve() != repo:
-        pytest.fail("R39 PostgreSQL requires the actual CI checkout workspace")
-    checkout_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
-    if checkout_sha != os.environ["GITHUB_SHA"]:
-        pytest.fail("R39 PostgreSQL requires the exact CI checkout source")
-    database = f"r39_admin_{os.environ['GITHUB_RUN_ID']}_{uuid.uuid4().hex}"
-    if len(database) > 63 or not re.fullmatch(r"r39_admin_[1-9][0-9]*_[0-9a-f]{32}", database):
-        pytest.fail("R39 PostgreSQL owned database name is invalid")
-    expected = {"database": database,
-                "run_id": os.environ["GITHUB_RUN_ID"], "source_sha": os.environ["GITHUB_SHA"],
-                "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-                "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
-                "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"]}
     receipt = {**expected, "created": False, "dropped": False}
     receipt_path = tmp_path / "pg-ownership.json"
-    # The existing CI log artifact already includes backend/.logs.
-    log_directory = repo / "backend/.logs/r39-pg-ownership"
-    log_directory.mkdir(parents=True, exist_ok=True)
     artifact_receipt = log_directory / f"{database}.json"
 
     def record():
@@ -390,19 +459,19 @@ def owned_pg(tmp_path, monkeypatch):
     engine = None
     try:
         with bootstrap.connect() as connection:
-            _require_pg_identity(connection, "bootstrap_test")
+            _require_pg_identity(connection, "bootstrap_test", owner)
             exists = connection.execute(sa.text("SELECT oid FROM pg_database WHERE datname=:name"), {"name": database}).scalar_one_or_none()
             if exists is not None:
                 raise RuntimeError("R39 PostgreSQL owned database already exists; refusing adoption")
-            connection.exec_driver_sql(f'CREATE DATABASE "{database}" OWNER postgres TEMPLATE template0')
+            connection.exec_driver_sql(f'CREATE DATABASE "{database}" OWNER {owner} TEMPLATE template0')
             receipt["created"] = True
-            _capture_created_pg_oid(connection, receipt)
+            _capture_created_pg_oid(connection, receipt, owner)
             record()
         url = sa.engine.make_url(uri).set(database=database)
         engine = sa.create_engine(url, hide_parameters=True,
                                   connect_args={"connect_timeout": 5, "options": "-c statement_timeout=10000"})
         with engine.connect() as connection:
-            _require_pg_identity(connection, database)
+            _require_pg_identity(connection, database, owner)
             connection.rollback()
             for key in ("DB_URI", "DATABASE_URL", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_HOST", "DB_PORT", "DB_DRIVER"):
                 monkeypatch.delenv(key, raising=False)
@@ -438,7 +507,7 @@ def owned_pg(tmp_path, monkeypatch):
             if engine is not None:
                 engine.dispose()
             if receipt["created"]:
-                _drop_created_pg_database(bootstrap, receipt, expected)
+                _drop_created_pg_database(bootstrap, receipt, expected, owner)
         except Exception as exc:
             receipt["cleanup_error_type"] = type(exc).__name__
             receipt["leftover_database_unverified"] = receipt["created"] and not receipt["dropped"]

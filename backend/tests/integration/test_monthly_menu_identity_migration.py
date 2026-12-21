@@ -662,3 +662,32 @@ def test_fresh_full_chain_reaches_canonical_identity_schema(database):
         run_full_chain(connection)
     with database.connect() as connection:
         require_canonical_identity_schema(connection)
+
+
+def test_sqlite_expression_catalog_roundtrip_and_rejection_without_reflection_warning():
+    import warnings
+    from src.maintenance.formal_migration_schema import read_catalog
+    engine = sa.create_engine('sqlite://')
+    create_orm_schema(engine)
+    with engine.begin() as connection, warnings.catch_warnings():
+        warnings.simplefilter('error', sa.exc.SAWarning)
+        run_upgrade(connection)
+        canonical = read_catalog(connection)
+        run_upgrade(connection)
+        assert read_catalog(connection) == canonical
+        run_downgrade(connection)
+        assert read_catalog(connection) != canonical
+        run_upgrade(connection)
+        assert read_catalog(connection) == canonical
+        connection.exec_driver_sql(f'DROP INDEX "{IDENTITY_INDEX}"')
+        with pytest.raises(MonthlyMenuIdentitySchemaError):
+            require_canonical_identity_schema(connection)
+        connection.exec_driver_sql(f'CREATE UNIQUE INDEX "{IDENTITY_INDEX}" ON monthly_menu_items(lower(name)) WHERE name IS NOT NULL')
+        assert read_catalog(connection) != canonical
+        with pytest.raises(MonthlyMenuIdentitySchemaError):
+            require_canonical_identity_schema(connection)
+        connection.exec_driver_sql(f'DROP INDEX "{IDENTITY_INDEX}"')
+        create_recognized_index(connection, IDENTITY_INDEX)
+        create_recognized_index(connection, LEGACY_INDEX)
+        with pytest.raises(MonthlyMenuIdentitySchemaError):
+            require_canonical_identity_schema(connection)

@@ -769,8 +769,8 @@ def create_order_from_ingest(
                 order.facility_code = payload.facility_hint
                 _apply_system_managed_order_week_code(order, effective_week_hint)
         else:
-            session.add(document)
-        session.flush([document])
+            from src.services.ingest_delivery_successor_service import insert_before_dependents
+            insert_before_dependents(session, document)
         if existing and continuation_document is None:
             order = existing
             native_transition = None

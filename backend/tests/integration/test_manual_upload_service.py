@@ -1,6 +1,5 @@
 import pathlib
 import sys
-import time
 from datetime import datetime
 
 import fitz
@@ -47,15 +46,17 @@ def _meaningful_single_page_pdf_bytes() -> bytes:
 
 
 def test_save_uploaded_pdf_pages_preserves_page_order_when_parallel_saves_finish_out_of_order(monkeypatch):
+    from threading import Event
+    second = Event()
     observed_page_numbers: list[int] = []
 
     def _slow_save_pdf_variant(**kwargs):
         page_number = int(kwargs["page_number"])
         if page_number == 1:
-            time.sleep(0.05)
-        else:
-            time.sleep(0.01)
+            assert second.wait(5)
         observed_page_numbers.append(page_number)
+        if page_number == 2:
+            second.set()
         return ManualUploadSavedFile(
             message_id=f"msg-{page_number}",
             pdf_uri=f"file://page-{page_number}.pdf",

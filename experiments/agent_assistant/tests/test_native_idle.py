@@ -134,7 +134,8 @@ def test_native_idle_wait_obeys_stop_and_does_not_wait_for_other_domain(tmp_path
             'wait_for_native_idle',{'domain':'hospital'},'other-domain'))['native_idle']
         task = asyncio.create_task(tools.execute(run['id'],run['generation'],
             'wait_for_native_idle',{'domain':'shift'},'stop-wait'))
-        await asyncio.sleep(.02)
+        from experiments.agent_assistant.tests.wait_notifications import registered
+        await registered(task)
         store.fence(run['id'],expected_generation=run['generation'])
         with pytest.raises(Conflict,match='停止'):
             await asyncio.wait_for(task,2)

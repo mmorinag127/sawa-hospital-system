@@ -30,7 +30,9 @@ def test_blocking_call_keeps_context_without_stopping_the_event_loop():
         task = asyncio.create_task(run_blocking(work))
         try:
             await asyncio.wait_for(started.wait(), 5)
-            await asyncio.sleep(0)
+            progressed = asyncio.Event()
+            asyncio.get_running_loop().call_soon(progressed.set)
+            await asyncio.wait_for(progressed.wait(), 5)
             assert not task.done()
         finally:
             release.set()
@@ -52,9 +54,8 @@ def test_repeated_cancellation_waits_for_the_owned_thread_to_finish():
         task = asyncio.create_task(run_blocking(work))
         try:
             await asyncio.wait_for(started.wait(), 5)
-            for _ in range(2):
-                task.cancel()
-                await asyncio.sleep(0)
+            from experiments.agent_assistant.tests.wait_notifications import cancel_twice
+            await cancel_twice(task)
             assert not task.done() and not committed.is_set()
         finally:
             release.set()

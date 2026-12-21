@@ -329,7 +329,9 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     header = '#!' + sys.executable + '\nimport os, sys, json, time\n'
     proxy.write_text(header +
         'with open(os.environ["CALL_LOG"], "a") as f: f.write(json.dumps(["proxy", *sys.argv[1:]]) + "\\n")\n'
-        'time.sleep(60)\n')
+        'import signal\n'
+        'with open(os.environ["READY_PIPE"], "wb", buffering=0) as pipe: pipe.write(b"1"*30)\n'
+        'signal.pause()\n')
     programs = {
         'uv': header +
             'resolve = "--instance-only" in sys.argv\n'
@@ -340,10 +342,9 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
         'curl': header + 'import shutil\nshutil.copyfile(os.environ["PROXY_TEMPLATE"], sys.argv[sys.argv.index("-o") + 1])\n',
         'sha256sum': '#!/bin/sh\ncat >/dev/null\n',
         'readiness': header +
-            'for _ in range(500):\n'
-            ' if os.path.exists(os.environ["CALL_LOG"]) and "proxy" in open(os.environ["CALL_LOG"]).read(): break\n'
-            ' time.sleep(.01)\n'
-            'else: sys.exit(2)\n'
+            'import socket, signal\n'
+            'signal.alarm(5)\n'
+            'with open(os.environ["READY_PIPE"], "rb", buffering=0) as pipe: assert pipe.read(1) == b"1"\n'
             'with open(os.environ["CALL_LOG"], "a") as f: f.write(json.dumps(["readiness", *sys.argv[1:]]) + "\\n")\n'
             'sys.exit(1 if os.environ["READINESS"] == "timeout" else 0)\n',
         'sleep': header +
@@ -353,7 +354,9 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
         path = binaries / name
         path.write_text(content)
         path.chmod(0o700)
-    environment = {**os.environ, 'PATH': str(binaries) + os.pathsep + os.defpath,
+    fifo = tmp_path / 'ready.fifo'
+    os.mkfifo(fifo)
+    environment = {**os.environ, 'READY_PIPE': str(fifo), 'PATH': str(binaries) + os.pathsep + os.defpath,
         'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/develop',
         'AUTOMATION_AUTH_EMAIL': 'synthetic-shift', 'SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL': 'synthetic-school',
         'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'web-stg',
@@ -368,8 +371,12 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     for readiness in (['ready'] if case == 'blocked' else ['ready', 'timeout']):
         log.unlink(missing_ok=True)
         environment['READINESS'] = readiness
-        result = subprocess.run(['bash', str(shell), 'stg', system],
-            cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=15)
+        keepalive = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)
+        try:
+            result = subprocess.run(['bash', str(shell), 'stg', system],
+                cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=15)
+        finally:
+            os.close(keepalive)
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         expected = [['resolve', 'run', '--extra', 'dev', 'python',
             '../scripts/staging_db_target.py', '--instance-only',

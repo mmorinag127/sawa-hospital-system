@@ -4,10 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import threading
 import urllib.error
-import uuid
 
 from alembic import command
 from alembic.config import Config
@@ -52,31 +50,22 @@ def database(request, tmp_path, monkeypatch):
             engine.dispose()
             sa.event.remove(engine, "connect", fk)
         return
-    uri = r39._validated_ci_pg_uri(os.environ)
-    if uri is None:
-        pytest.skip("UNVERIFIED PostgreSQL: no canonical hosted CI profile")
-    repo = Path(__file__).resolve().parents[3]
-    assert Path(os.environ.get("GITHUB_WORKSPACE", "")).resolve() == repo
-    assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() == os.environ["GITHUB_SHA"]
-    name = f"r39_admin_{os.environ['GITHUB_RUN_ID']}_{uuid.uuid4().hex}"
-    expected = {"database": name, "run_id": os.environ["GITHUB_RUN_ID"], "source_sha": os.environ["GITHUB_SHA"],
-                "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "workflow_ref": os.environ["GITHUB_WORKFLOW_REF"],
-                "workflow_sha": os.environ["GITHUB_WORKFLOW_SHA"]}
+    uri, owner_role, directory, expected = r39._case_profile("current-actor-pg")
+    name = expected["database"]
     receipt = dict(expected, created=False, dropped=False)
     bootstrap = sa.create_engine(uri, isolation_level="AUTOCOMMIT", poolclass=sa.pool.NullPool, hide_parameters=True)
     engine = None
-    directory = repo / "backend/.logs/current-actor-pg"
-    directory.mkdir(parents=True, exist_ok=True)
     try:
         with bootstrap.connect() as connection:
-            r39._require_pg_identity(connection, "bootstrap_test")
+            r39._require_pg_identity(connection, "bootstrap_test", owner_role)
             assert connection.execute(sa.text("SELECT oid FROM pg_database WHERE datname=:name"), {"name": name}).scalar_one_or_none() is None
-            connection.exec_driver_sql(f'CREATE DATABASE "{name}" OWNER postgres TEMPLATE template0')
+            connection.exec_driver_sql(f'CREATE DATABASE "{name}" OWNER {owner_role} TEMPLATE template0')
             receipt["created"] = True
-            r39._capture_created_pg_oid(connection, receipt)
+            r39._capture_created_pg_oid(connection, receipt, owner_role)
+            r39._record_pg_receipt(receipt, (tmp_path / "pg-ownership.json", directory / f"{name}.json"))
         engine = sa.create_engine(sa.engine.make_url(uri).set(database=name), hide_parameters=True)
         with engine.connect() as connection:
-            r39._require_pg_identity(connection, name)
+            r39._require_pg_identity(connection, name, owner_role)
         migrate(engine, monkeypatch)
         yield engine
     finally:
@@ -84,7 +73,7 @@ def database(request, tmp_path, monkeypatch):
             if engine is not None:
                 engine.dispose()
             if receipt["created"]:
-                r39._drop_created_pg_database(bootstrap, receipt, expected)
+                r39._drop_created_pg_database(bootstrap, receipt, expected, owner_role)
         except Exception as exc:
             receipt["cleanup_error_type"] = type(exc).__name__
             raise

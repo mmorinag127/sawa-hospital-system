@@ -9,7 +9,7 @@ from src.monthly_menu_identity import RAW_COLUMNS
 from src.services.monthly_menu_identity_schema import (
     IDENTITY_INDEX, LEGACY_INDEX, RAW_CONSTRAINT,
     _sqlite_ddl_tokens, preflight_identity_migration,
-    require_canonical_identity_schema,
+    require_canonical_identity_schema, sqlite_index_catalog,
 )
 
 CONTRACT = Path(__file__).resolve().parents[2] / "alembic/catalog_contracts.json"
@@ -261,13 +261,17 @@ def read_catalog(connection, *, inspector=None):
             tables[name] = _clean({key: values[(None, name)] for key, values in reflected.items()})
     else:
         for name in names:
+            if connection.dialect.name == "sqlite":
+                unique, indexes = sqlite_index_catalog(connection, name)
+            else:
+                unique, indexes = inspector.get_unique_constraints(name), inspector.get_indexes(name)
             tables[name] = _clean({
                 "columns": inspector.get_columns(name),
                 "pk": inspector.get_pk_constraint(name),
-                "unique": inspector.get_unique_constraints(name),
+                "unique": unique,
                 "fk": inspector.get_foreign_keys(name),
                 "checks": inspector.get_check_constraints(name),
-                "indexes": inspector.get_indexes(name),
+                "indexes": indexes,
             })
     if connection.dialect.name == "sqlite":
         native = list(connection.exec_driver_sql(
