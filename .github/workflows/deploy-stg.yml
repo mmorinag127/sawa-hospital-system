@@ -1117,6 +1117,6 @@ jobs:
             --label "sawa.build_inputs=${{ steps.inputs.outputs.build_inputs }}" \
             --label "sawa.git_sha=$GITHUB_SHA" --label sawa.component=agent-runtime \
             --build-arg "BASE_IMAGE=$base_image" --build-arg "SOURCE_REVISION=$GITHUB_SHA" \
-            --file agent_runtime/Dockerfile --tag "$image" --tag "$cache_image" .
+            --file agent_runtime/Dockerfile.direct --tag "$image" --tag "$cache_image" .
           digest="$(python3 -c 'import json; print(json.load(open("/tmp/agent-build.json"))["containerimage.digest"])')"
           echo "image=${image%:*}@$digest" >> "$GITHUB_OUTPUT"

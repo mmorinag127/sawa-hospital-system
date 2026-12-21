@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from experiments.agent_assistant.ledger_namespace import DIRECT_AUTH_URL
 from experiments.agent_assistant.runtime import SCHOOL_RUNTIME_SETTINGS
 from hospital_release_context import require_context as release_context
 
@@ -91,7 +92,7 @@ def configure(web,worker,config,frontend_image,agent_image,token,*,school,portal
     env.extend(backend_env[k] for k in ('OCR_PIPELINE_URL','OCR_PIPELINE_TARGET_AUDIENCE') if k in backend_env)
     env.extend(value(k,v) for k,v in {
         'SAWA_TRIAL_WEB_TOKEN':token,'SAWA_TRIAL_OPERATOR_ACCOUNT':config['operator_account'],
-        'PORTAL_AUTH_ME_URL':f'https://worker-{environment}-avlnzjjrca-dt.a.run.app/portal/auth/me',
+        'PORTAL_AUTH_ME_URL':DIRECT_AUTH_URL if environment == 'stg' else f'https://worker-{environment}-avlnzjjrca-dt.a.run.app/portal/auth/me',
         'SAWA_AGENT_ENVIRONMENT':environment,
         'GEMINI_AGENT_MODEL':config['gemini_model'],
         'GEMINI_AGENT_INPUT_USD_PER_MILLION':config['input_usd_per_million'],

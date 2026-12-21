@@ -1,10 +1,14 @@
 ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS direct
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 SAWA_ASSISTANT_MODE=direct
-COPY experiments/agent_assistant/requirements.lock /tmp/requirements.lock
-RUN python -m venv /opt/gateway && /opt/gateway/bin/pip install --no-cache-dir -r /tmp/requirements.lock
-COPY experiments/agent_assistant /app/experiments/agent_assistant
+USER root
+ENV PIP_CERT=/etc/ssl/certs/ca-certificates.crt GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/etc/ssl/certs/ca-certificates.crt
+COPY agent_runtime/create-environment.sh /tmp/create-environment.sh
+RUN sh /tmp/create-environment.sh gateway
+COPY experiments/agent_assistant/requirements.lock /tmp/agent-requirements.lock
+RUN /opt/agent/gateway/bin/pip install --no-cache-dir -r /tmp/agent-requirements.lock psycopg2-binary==2.9.11
+COPY experiments/agent_assistant/*.py experiments/agent_assistant/preview.html /app/experiments/agent_assistant/
 COPY frontend/public/assistant-workflow.css /app/frontend/public/assistant-workflow.css
+ENV SAWA_ASSISTANT_MODE=direct PYTHONDONTWRITEBYTECODE=1
 USER 65532:65532
-CMD ["/opt/gateway/bin/python","-m","experiments.agent_assistant.runtime"]
+CMD ["/opt/agent/gateway/bin/python", "-m", "experiments.agent_assistant.runtime"]

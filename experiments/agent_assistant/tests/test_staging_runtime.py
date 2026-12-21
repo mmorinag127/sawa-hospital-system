@@ -135,6 +135,8 @@ def test_sidecar_preserves_existing_identity_secret_refs_and_other_settings():
     assert rs['containers'][1]['env'][:7]==values[:7]
     assert all(entry in rs['containers'][1]['env'] for entry in values)
     agent_env = {item['name']:item for item in rs['containers'][1]['env']}
+    assert agent_env['PORTAL_AUTH_ME_URL']['value'] == 'https://portal-auth-stg-avlnzjjrca-dt.a.run.app/portal/auth/me'
+    assert agent_env['SAWA_ASSISTANT_MODE']['value'] == 'direct'
     assert agent_env['PROCESS_GEMINI_MODEL']['value'] == 'school-source-model'
     assert agent_env['GEMINI_API_BASE']['value'] == 'https://school-model.example/v1beta'
     assert 'UNRELATED_SETTING' not in agent_env
