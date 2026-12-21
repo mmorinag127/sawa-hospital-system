@@ -108,6 +108,9 @@ async function fixture(page: Page, info: TestInfo, options: { guest?: boolean; c
       return respond(200, { logged_out: true });
     }
     if (!/^menu-test-[AB]$/.test(bearer)) return respond(401, { detail: "Synthetic HttpOnly session required" });
+    if (path === "/assistant-trial/access" && method === "GET" && process.env.NEXT_PUBLIC_SAWA_ASSISTANT_TRIAL_ENABLED === "true") {
+      return respond(200, { enabled: false });
+    }
     if (path === "/auth/me") return respond(200, { role: "admin", auth_disabled: false });
     if (path === "/portal/auth/me") return respond(200, { role: "admin", systems: ["hospital"], session_generation: bearer, auth_disabled: false });
     if (path === "/staging-datasets" && method === "GET") return respond(200, { enabled: false });
@@ -472,6 +475,7 @@ test("unknown dirty history stops without guessed delta and recovers after becom
   await page.evaluate(() => (window as any).removeOwnedMenuPosition()); const unknownURL = page.url();
   expect((await position(page)).position).toBeUndefined();
   await page.getByRole("link", { name: "メニューマスター", exact: true }).click(); await select(page);
+  await expect.poll(async () => (await position(page)).position?.token).toBeTruthy();
   await field(editForm(page), "分類").fill("未知履歴で保持");
   await expect.poll(() => page.evaluate(() =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);

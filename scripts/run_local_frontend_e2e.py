@@ -116,7 +116,9 @@ def run_variant(evidence, source, modules, target, flag):
                 "NEXT_PUBLIC_GIT_SHA": source, "NEXT_TELEMETRY_DISABLED": "1",
                 "PORTAL_PUBLIC_ORIGIN": f"https://127.0.0.1:{port}", "NODE_ENV": "production"})
     with portal(env) as token:
-        subprocess.run(["npm", "run", "build"], cwd=workspace, env=env, check=True)
+        # Resolve the upstream at Next startup, never bake a test server into rewrites.
+        build_env = {k: v for k, v in env.items() if k != "API_PROXY_TARGET"}
+        subprocess.run(["npm", "run", "build"], cwd=workspace, env=build_env, check=True)
         build_id = (workspace / ".next/BUILD_ID").read_text().strip()
         if not build_id:
             raise ValueError("Missing Next build ID")
@@ -139,12 +141,23 @@ def run_browser(evidence, workspace, source, modules, hashes, env, token, build_
         "workspace": str(workspace), 'modules': modules,
         'outside_scope': 'Other E2E specs not run or claimed as passed/reused' if modules else None,
     }, indent=2))
-    result = subprocess.run([
-        "node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.production.cjs", *(modules or []), *sys.argv[1:], "--workers=1",
-    ], cwd=workspace, env={**env, "E2E_OPERATOR_SESSION": token})
+    stream = "tests/e2e/api_proxy_stream.spec.ts"
+    regular = [name for name in modules or [] if name != stream]
+    if not modules:
+        regular = ["--grep-invert", "api_proxy_stream[.]spec[.]ts"]
+    command = ["node", "node_modules/@playwright/test/cli.js", "test", "--config=playwright.production.cjs"]
+    options = [*sys.argv[1:], "--workers=1"]
+    result = subprocess.run(command + regular + options, cwd=workspace,
+                            env={**env, "E2E_OPERATOR_SESSION": token})
+    status = result.returncode
+    if not modules or stream in modules:
+        # The stream spec owns its upstream. Never give it a portal session.
+        transfer = subprocess.run(command + [stream] + options, cwd=workspace,
+                                  env={**env, "API_PROXY_TARGET": "http://127.0.0.1:39091"})
+        status = status or transfer.returncode
     if not clean_tree() or git("rev-parse", "HEAD") != source:
         raise ValueError("E2E changed its fixed source checkout")
-    return result.returncode
+    return status
 
 
 if __name__ == "__main__":
