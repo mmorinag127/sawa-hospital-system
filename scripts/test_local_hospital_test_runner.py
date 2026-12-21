@@ -412,6 +412,12 @@ class ReceiptContractTest(unittest.TestCase):
                     AGENT_RUNNER.main()
                 execute.assert_not_called()
 
+    def test_order_serialization_alone_covers_garnish_parent_regression(self):
+        from backend_test_scope import select_modules
+        scope = select_modules(RUNNER.ROOT, ['backend/src/services/order_serialization_service.py'])
+        self.assertIn('backend/tests/unit/test_h2_derived_accessory_identity.py::test_missing_accessory_amount_stops_owned_bagging_before_receipt',
+                      scope['modules'])
+
     def test_staging_only_ingest_and_identity_do_not_extend_release_allowlist(self):
         from backend_test_scope import select_modules
         config = json.loads((RUNNER.ROOT / 'infra/ci/staging_backend_scope.json').read_text())

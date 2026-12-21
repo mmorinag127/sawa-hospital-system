@@ -132,7 +132,7 @@
     "backend/src/services/order_list_contract.py": ["page-read-results-and-response-ownership"],
     "backend/src/services/ocr_audit_contract.py": ["ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/order_overview_read.py": ["page-read-results-and-response-ownership"],
-    "backend/src/services/order_serialization_service.py": ["page-read-results-and-response-ownership"],
+    "backend/src/services/order_serialization_service.py": ["page-read-results-and-response-ownership", "garnish-parent-identity"],
     "backend/src/services/workflow_display_read_service.py": ["page-read-results-and-response-ownership"],
     "backend/src/services/ocr_job_service.py": ["page-read-results-and-response-ownership", "scaling-storage-and-history"],
     "backend/src/services/ocr_history_read.py": ["revision-history-and-output-isolation"],
@@ -179,6 +179,7 @@
     "backend/src/services/template_field_schema_service.py": ["ocr-original-targets-artifacts-and-operator-values"]
   },
   "groups": {
+    "garnish-parent-identity": ["backend/tests/unit/test_h2_derived_accessory_identity.py::test_missing_accessory_amount_stops_owned_bagging_before_receipt"],
     "ingest-persistence": [
       "backend/tests/integration/test_hospital_flush_order.py",
       "backend/tests/contract/test_ingest.py",
