@@ -79,3 +79,33 @@ RUN SAWA_TRIAL_WEB_TOKEN=synthetic-image-smoke-token-not-a-credential-20261021 \
     PROCESS_GEMINI_MODEL=gemini-image-smoke \
     /opt/agent/gateway/bin/python -m experiments.agent_assistant.check_packaged
 CMD ["/opt/agent/gateway/bin/python","-m","experiments.agent_assistant.runtime"]
+
+# Export only sealed content. The sandbox requires local executables and
+# request-local copies, never a connection to live business APIs.
+FROM scratch AS hospital-bundle
+COPY --from=packaged /opt/agent/hospital /opt/agent/hospital
+COPY --from=packaged /opt/sawa-agent/native/hospital /opt/sawa-agent/native/hospital
+COPY --from=packaged /opt/sawa-agent/baselines/hospital /opt/sawa-agent/baselines/hospital
+VOLUME ["/opt/agent/hospital","/opt/sawa-agent/native/hospital","/opt/sawa-agent/baselines/hospital"]
+
+FROM scratch AS shift-bundle
+COPY --from=packaged /opt/agent/shift /opt/agent/shift
+COPY --from=packaged /opt/sawa-agent/native/shift /opt/sawa-agent/native/shift
+COPY --from=packaged /opt/sawa-agent/baselines/shift /opt/sawa-agent/baselines/shift
+VOLUME ["/opt/agent/shift","/opt/sawa-agent/native/shift","/opt/sawa-agent/baselines/shift"]
+
+FROM scratch AS school-lunch-bundle
+COPY --from=packaged /opt/agent/school-lunch /opt/agent/school-lunch
+COPY --from=packaged /opt/sawa-agent/native/school-lunch /opt/sawa-agent/native/school-lunch
+COPY --from=packaged /opt/sawa-agent/baselines/school-lunch /opt/sawa-agent/baselines/school-lunch
+VOLUME ["/opt/agent/school-lunch","/opt/sawa-agent/native/school-lunch","/opt/sawa-agent/baselines/school-lunch"]
+
+FROM gateway-deps AS standalone
+COPY --from=packaged /opt/sawa-agent/manifests /opt/sawa-agent/manifests
+COPY --from=packaged /opt/sawa-agent/release.json /opt/sawa-agent/release.json
+COPY --from=packaged /app/experiments /app/experiments
+COPY --from=packaged /app/frontend/public/assistant-workflow.css /app/frontend/public/assistant-workflow.css
+CMD ["/opt/agent/gateway/bin/python","-m","experiments.agent_assistant.runtime"]
+
+# Existing Cloud Run revisions do not mount external bundles.
+FROM packaged AS release

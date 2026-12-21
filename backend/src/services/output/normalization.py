@@ -573,7 +573,7 @@ def _validate_accepted_read_receipt(session, order_id, workflow, draft, candidat
 
 def _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, current_input, candidate):
     from src.services.workflow_attempt_guard_service import snapshots_equal
-    from src.services.order_workflow_v2_service import _canonical_payload_digest, _serialize_materialized_order_line
+    from src.services.order_snapshot import _canonical_payload_digest, _serialize_materialized_order_line
     if snapshot is None or snapshot.order_id != order_id or snapshot.saved_sheet_id != current_input["draft_id"]:
         raise ValueError("output original confirmed receipt missing")
     payload = snapshot.snapshot_json
@@ -602,7 +602,7 @@ def _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, curr
 
 
 def _accepted_bagging_start_input(meta, revision, candidate):
-    from src.services.order_workflow_v2_service import _canonical_payload_digest
+    from src.services.order_snapshot import _canonical_payload_digest
     proof = meta.get("bagging_input_proof")
     if not isinstance(proof, dict) or type(proof.get("owned_revision")) is not int or proof["owned_revision"] != revision:
         raise ValueError("output original bagging proof missing")
@@ -648,7 +648,7 @@ def _workflow_v2_materialization_candidate(
     candidate = bagging_result.get("materialization_candidate")
     if not isinstance(candidate, dict) or not isinstance(candidate.get("configured_input"), dict):
         raise ValueError("saved-sheet acceptance configuration missing")
-    from src.services.order_workflow_v2_service import _canonical_payload_digest
+    from src.services.order_snapshot import _canonical_payload_digest
     if bagging_result.get("materialization_digest") != _canonical_payload_digest(candidate):
         raise ValueError("saved-sheet acceptance receipt mismatch")
     configured = candidate["configured_input"]

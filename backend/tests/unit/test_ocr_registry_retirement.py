@@ -68,23 +68,24 @@ def test_reads_client_environment_and_collection_are_byte_identical():
 def test_api_retired_reads_use_same_guard_and_training_contract_is_unchanged():
     before, after = original(API), source(API)
     old, new = functions(before), functions(after)
-    changed = {"list_unclassified", "get_unclassified"}
-    assert set(old) == set(new)
-    for name in set(old) - changed:
+    from src.api import retired_ocr_routes
+    retired = source("backend/src/api/retired_ocr_routes.py")
+    funcs = functions(retired)
+    training = {name for name in old if "training" in name}
+    assert set(new) == training
+    for name in training:
         assert ast.get_source_segment(before, old[name]) == ast.get_source_segment(after, new[name])
-    for name in changed:
-        assert ast.get_source_segment(before, old[name].decorator_list[0]) == ast.get_source_segment(after, new[name].decorator_list[0])
-    funcs = functions(source(API))
-    disabled = [
-        name for name, node in funcs.items()
-        if name != "_legacy_ocr_registry_disabled"
-        and len(node.body) == 1 and isinstance(node.body[0], ast.Expr)
-        and isinstance(node.body[0].value, ast.Call)
-        and isinstance(node.body[0].value.func, ast.Name)
-        and node.body[0].value.func.id == "_legacy_ocr_registry_disabled"
-    ]
-    assert len(disabled) == 15
-    assert changed <= set(disabled)
+    routes = retired_ocr_routes.router.routes
+    assert len(routes) == 15
+    assert {r.name for r in routes} == set(old) - training - {"_legacy_ocr_registry_disabled"}
+    for route in routes:
+        original_handler = old[route.name]
+        decorator = original_handler.decorator_list[0]
+        assert route.path == decorator.args[0].value
+        assert route.methods == {decorator.func.attr.upper()}
+        assert route.dependant.dependencies[0].dependencies[0].call.__name__ == "get_current_admin"
+        assert ast.dump(funcs[route.endpoint.__name__].args) == ast.dump(original_handler.args)
+        assert ast.unparse(funcs[route.endpoint.__name__].body[0]) == "_legacy_ocr_registry_disabled()"
     helper = funcs["_legacy_ocr_registry_disabled"]
     assert isinstance(helper.body[0], ast.Raise)
     values = {arg.arg: ast.literal_eval(arg.value) for arg in helper.body[0].exc.keywords}
@@ -146,7 +147,7 @@ def test_retired_reader_http_auth_and_410_without_registry_access(monkeypatch):
             raise AssertionError(f"retired registry accessed: {name}")
 
     monkeypatch.setitem(sys.modules, "src.services.ocr_registry_service", ForbiddenRegistry("registry"))
-    module = runpy.run_path(str(ROOT / API))
+    module = runpy.run_path(str(ROOT / "backend/src/api/retired_ocr_routes.py"))
     app = FastAPI()
     app.include_router(module["router"])
     monkeypatch.setenv("AUTH_DISABLED", "false")

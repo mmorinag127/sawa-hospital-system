@@ -5,7 +5,7 @@ from .state import deepcopy, json, menu_rule_service, menu_service, order_servic
 
 
 def _source_snapshot(value):
-    from src.services.order_workflow_v2_service import _canonical_payload_json
+    from src.services.order_snapshot import _canonical_payload_json
     return json.loads(_canonical_payload_json(value))
 
 

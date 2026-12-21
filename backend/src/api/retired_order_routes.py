@@ -77,3 +77,7 @@ def register_retired_order_routes(router: APIRouter) -> None:
     ):
         router.add_api_route(path, handler, methods=[method], name=name, status_code=code,
                              dependencies=[Depends(require_role("operator"))])
+
+
+router = APIRouter()
+register_retired_order_routes(router)

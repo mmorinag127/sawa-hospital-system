@@ -121,7 +121,7 @@ from src.services.order_serialization_service import menu_amount_resolution, can
 from src.services.recorded_hospital_job_status import _recorded_hospital_job_status
 
 
-from src.services.menu_service import MenuReadUnresolved
+from src.services.menu.reads import MenuReadUnresolved
 
 
 from src.services.pdf_render import render_pdf_to_png_bytes
@@ -1542,9 +1542,9 @@ def _finalize_workflow_mutation(
             return "materialization_configured_input_changed"
     menu_defaults = session.info.get("materialization_menu_defaults")
     if menu_defaults is not None:
-        from src.services import menu_service
+        from src.services.menu import master_resolution
         facility_id, names, captured_defaults = menu_defaults
-        if captured_defaults != menu_service.resolve_menu_defaults_in_session(session, names, facility_id)[0]:
+        if captured_defaults != master_resolution.resolve_menu_defaults_in_session(session, names, facility_id)[0]:
             session.rollback()
             return "materialization_menu_defaults_changed"
     if unchanged:
@@ -1809,7 +1809,8 @@ def _build_materialization_candidate_for_saved_sheet(
         return {"error": "synchronous_input_conflict", "lines": []}
     configured = copy.deepcopy(captured["configured_input"])
     session.info["materialization_configured_input"] = (order.facility_code, copy.deepcopy(configured))
-    from src.services import output_builder, menu_service
+    from src.services.output import delivery
+    from src.services.menu import master_resolution
     if captured.get("initial_saved_import") is not None:
         session.info["materialization_initial_saved_input"] = captured
         original_meta = {"entries": [{"date": entry["menu_date"], "daypart": entry["daypart_key"],
@@ -1818,10 +1819,10 @@ def _build_materialization_candidate_for_saved_sheet(
     else:
         session.info.pop("materialization_initial_saved_input", None)
         lines = captured["order_lines"] if captured.get("read_projection_only") else captured["input_versions"]["order_lines"]
-        original_meta = output_builder._build_ocr_menu_meta(_build_order_payload_for_outputs(order=order, lines=lines), configured["facility"], parsed_input=captured["evidence"]["payload_json"])
+        original_meta = delivery._build_ocr_menu_meta(_build_order_payload_for_outputs(order=order, lines=lines), configured["facility"], parsed_input=captured["evidence"]["payload_json"])
     names = list(dict.fromkeys(str(entry.get("menu_name") or "").strip() for entry in original_meta.get("entries", [])))
     captured["output_ocr_menu_entries"] = copy.deepcopy(original_meta.get("entries", []))
-    captured["output_ocr_menu_defaults"] = menu_service.resolve_menu_defaults_in_session(session, names, order.facility_code)[0] if names else {}
+    captured["output_ocr_menu_defaults"] = master_resolution.resolve_menu_defaults_in_session(session, names, order.facility_code)[0] if names else {}
     session.info["materialization_menu_defaults"] = (order.facility_code, names, copy.deepcopy(captured["output_ocr_menu_defaults"]))
     return order_service_module._build_materialization_candidate_from_draft_record(  # noqa: SLF001
         order.id,

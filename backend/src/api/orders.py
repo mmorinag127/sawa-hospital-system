@@ -34,7 +34,6 @@ from src.services.ocr_job_service import (
     is_job_stale as is_ocr_job_stale,
 )
 from src.services.ocr_execution_lock_service import OcrExecutionSlotTimeout, acquire_ocr_execution_slot
-from src.api.retired_order_routes import register_retired_order_routes
 from src.api.auth import UserContext, require_role
 
 router = APIRouter()
@@ -2285,6 +2284,3 @@ def get_week_options(order_id: str):
     if error == "order_not_found":
         raise HTTPException(status_code=404, detail="order not found")
     return {"options": options or []}
-
-
-register_retired_order_routes(router)
