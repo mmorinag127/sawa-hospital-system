@@ -201,6 +201,36 @@ def production_focus(baseline, target, definition):
     return {'base_sha': source, 'changed_paths': paths}
 
 
+def staging_test_plan(envelope, target, definition):
+    """Only a direct signed full run can cover unchanged staging commands."""
+    from detect_stg_surfaces import units
+    prior = verify_signed(envelope)
+    if (not isinstance(prior, dict) or prior.get("receipt_version") != 2
+            or prior.get("backend_selection", {}).get("mode") != "full"):
+        return None
+    source = prior["source_sha_end"]
+    validate_receipt(prior, source, definition, require_full=True)
+    git("merge-base", "--is-ancestor", source, target)
+    # Preserve whitespace and both sides of moves, including moves into docs.
+    raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                   source, target, "--"], cwd=ROOT)
+    paths = [os.fsdecode(path) for path in raw.split(b"\0") if path]
+    affected = units(paths)
+    # A test-only change may have no deploy target but still needs its own tests.
+    if affected - {"web"} or any(not path.startswith(("frontend/", "docs/")) for path in paths):
+        return None
+    omitted = {
+        "copy-refresh-owned-postgres", "producer-tests", "modernization-pg-output",
+        "live-schema-adoption", "hospital-readonly-pg", "hospital-c1-pg",
+        "hospital-c1-guard-pg", "hospital-menu-identity-pg",
+    }
+    if not any("assistant" in path.lower() for path in paths):
+        omitted.add("agent-assistant-tests")
+    if all(path.startswith("docs/") for path in paths):
+        omitted.update({"frontend-config", "frontend-inspection-read", "frontend-e2e"})
+    return {"base_sha": source, "units": sorted(affected), "omitted": sorted(omitted)}
+
+
 def validate_receipt(receipt: dict, expected_sha: str, expected_definition_hash: str, *, require_full: bool = False) -> None:
     if isinstance(receipt, dict) and receipt.get('receipt_version') == 13:
         if set(receipt) != {'receipt_version', 'baseline', 'scope', 'focused_run'}:
@@ -256,6 +286,16 @@ def validate_receipt(receipt: dict, expected_sha: str, expected_definition_hash:
         return
     if type(receipt) is not dict:
         raise ValueError("receipt fields do not match the local receipt contract")
+    omitted = set()
+    if isinstance(receipt, dict) and receipt.get("receipt_version") == 14:
+        if require_full or receipt.get("backend_selection", {}).get("mode") != "focused":
+            raise ValueError("Staging unit selection cannot authorize production")
+        plan = staging_test_plan(receipt["baseline"], expected_sha, expected_definition_hash)
+        if not plan or plan != receipt.get("staging_plan"):
+            raise ValueError("Staging test scope differs from the verified diff")
+        omitted = set(plan["omitted"])
+        receipt = {key: value for key, value in receipt.items() if key not in ("baseline", "staging_plan")}
+        receipt["receipt_version"] = 3 if "command_reuse" in receipt else 2
     required = {"receipt_version", "owner_attestation", "source_sha_start", "source_sha_end", "clean_before", "clean_after", "definition_sha256", "commands"}
     if receipt.get("receipt_version") in (2, 3):
         required.add("backend_selection")
@@ -292,6 +332,7 @@ def validate_receipt(receipt: dict, expected_sha: str, expected_definition_hash:
     if not isinstance(commands, list) or not commands:
         raise ValueError("receipt must contain every local command")
     expected_commands = json.loads(MANIFEST.read_text())["commands"]
+    expected_commands = [item for item in expected_commands if item["name"] not in omitted]
     if len(commands) != len(expected_commands):
         raise ValueError("receipt must contain every manifest command exactly once")
     for command, expected in zip(commands, expected_commands):
@@ -363,9 +404,30 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
         (output / 'scope-baseline.json').write_text(json.dumps(scope, indent=2) + '\n')
     environment["SAWA_LOCAL_TEST_MODE"] = "full" if full or not branch else "focused"
     environment["SAWA_IMPACT_FULL"] = "1" if environment["SAWA_LOCAL_TEST_MODE"] == "full" else "0"
+    evidence = CommandEvidence(ROOT, environment)
+    full_cache = evidence.directory / "staging-full.json"
+    plan = None
+    prior_path = environment.get("SAWA_LOCAL_TEST_BASELINE_RECEIPT")
+    if not production_branch and environment["SAWA_LOCAL_TEST_MODE"] == "focused":
+        if prior_path:
+            signed_prior = json.loads(Path(prior_path).read_text())
+            plan = staging_test_plan(signed_prior, source_sha_start, definition_start)
+        elif environment.get("SAWA_LOCAL_TEST_PUBLIC_KEY") and full_cache.is_file():
+            try:
+                signed_prior = json.loads(full_cache.read_text())
+                plan = staging_test_plan(signed_prior, source_sha_start, definition_start)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+                # No trusted common baseline: retain the original command list.
+                plan = None
+        if plan:
+            commands = [item for item in commands if item["name"] not in plan["omitted"]]
+            (output / "staging-plan.json").write_text(json.dumps(plan, indent=2) + "\n")
+            # Pin the same signed evidence for every child even if the caller rotates it.
+            pinned = output / "staging-baseline.json"
+            pinned.write_text(json.dumps(signed_prior))
+            environment["SAWA_LOCAL_TEST_BASELINE_RECEIPT"] = str(pinned.resolve())
     records = []
     executed_commands = {}
-    evidence = CommandEvidence(ROOT, environment)
     reused_commands = []
     new_baselines = []
     source_stable = True
@@ -423,7 +485,8 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
             or any(record["exit_code"] != 0 for record in records)):
         (output / "failed-run.json").write_text(json.dumps(receipt, indent=2) + "\n")
         return 1
-    validate_receipt(receipt, source_sha_start, receipt["definition_sha256"])
+    if not plan:
+        validate_receipt(receipt, source_sha_start, receipt["definition_sha256"])
     if any(item["name"] == "backend-tests" for item in commands):
         report_path = output / "backend-tests" / "selection.json"
         report = json.loads(report_path.read_text())
@@ -455,15 +518,26 @@ def run(output: Path, *, full: bool = False, production_baseline: Path | None = 
         receipt["backend_selection"] = {"source_sha": source_sha_start,
             "mode": environment["SAWA_LOCAL_TEST_MODE"], "executed": len(executed),
             "reused": len(report["reused"]), "report_sha256": digest(report_path)}
+        if plan:
+            receipt.update(receipt_version=14, baseline=signed_prior, staging_plan=plan)
         validate_receipt(receipt, source_sha_start, receipt["definition_sha256"])
     if reused_commands:
-        receipt['receipt_version'] = 3
+        receipt['receipt_version'] = 14 if plan else 3
         receipt['command_reuse'] = reused_commands
         validate_receipt(receipt, source_sha_start, receipt['definition_sha256'])
     if scope is not None:
         receipt = {'receipt_version': 13, 'baseline': baseline, 'scope': scope, 'focused_run': receipt}
         validate_receipt(receipt, source_sha_start, definition_start, require_full=True)
-    (output / "receipt.json").write_text(json.dumps(sign(receipt), indent=2) + "\n")
+    signed = json.dumps(sign(receipt), indent=2) + "\n"
+    (output / "receipt.json").write_text(signed)
+    if full and not production_branch and receipt["receipt_version"] == 2:
+        try:
+            full_cache.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            temporary = full_cache.with_suffix("." + environment["SAWA_LOCAL_RUN_ID"] + ".tmp")
+            temporary.write_text(signed)
+            temporary.replace(full_cache)
+        except OSError:
+            print("Local full receipt cache unavailable", file=sys.stderr)
     return 0 if receipt["clean_after"] and len(records) == len(commands) and all(x["exit_code"] == 0 for x in records) else 1
 
 

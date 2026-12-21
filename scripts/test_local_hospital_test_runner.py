@@ -1543,6 +1543,81 @@ class ReceiptContractTest(unittest.TestCase):
                 "source_sha_end": "a" * 40,
                 "clean_before": True, "clean_after": True, "definition_sha256": "b" * 64, "commands": commands}
 
+    def test_staging_plan_shares_deploy_units_and_refuses_uncovered_changes(self):
+        baseline = self.receipt()
+        baseline.update(receipt_version=2, backend_selection={"source_sha":"a"*40,
+            "mode":"full","executed":20,"reused":0,"report_sha256":"e"*64})
+        with patch.dict(os.environ, {"SAWA_LOCAL_TEST_SIGNING_KEY":str(self.key),
+                                     "SAWA_LOCAL_TEST_PUBLIC_KEY":self.public_key}):
+            envelope = sign(baseline)
+            for paths, count in [
+                ([],12), (["docs/notes.md"],12), (["frontend/src/page.tsx"],9),
+                (["frontend/src/pages/assistant.tsx"],8), (["frontend/tests/ui.ts"],9),
+                (["frontend/public/assistant-workflow.css"],0),
+                (["backend/tests/unit/test_order.py"],0), (["backend/src/db.py","docs/db.md"],0),
+                (["frontend/app.ts","ocr_pipeline/app.py"],0), (["unknown"],0),
+            ]:
+                raw = b"".join(os.fsencode(path)+b"\0" for path in paths)
+                with self.subTest(paths=paths), patch.object(RUNNER, "git") as git, \
+                     patch.object(RUNNER.subprocess, "check_output", return_value=raw) as diff:
+                    plan = RUNNER.staging_test_plan(envelope, "c"*40, "b"*64)
+                    git.assert_called_once_with("merge-base","--is-ancestor","a"*40,"c"*40)
+                    self.assertIn("--no-renames",diff.call_args.args[0])
+                    self.assertEqual(len(plan["omitted"]) if plan else 0,count)
+                    if plan:
+                        self.assertEqual(plan["units"],sorted(DEPLOY_SURFACES.units(paths)))
+                        self.assertNotIn("backend-tests",plan["omitted"])
+            with patch.object(RUNNER, "git", side_effect=subprocess.CalledProcessError(1,"git")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    RUNNER.staging_test_plan(envelope,"c"*40,"b"*64)
+
+    def test_staging_auto_baseline_and_signed_receipt_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+                "SAWA_LOCAL_TEST_SIGNING_KEY":str(self.key), "SAWA_LOCAL_TEST_PUBLIC_KEY":self.public_key,
+                "SAWA_LOCAL_TEST_BASELINE_RECEIPT":"", "CI":"", "GITHUB_ACTIONS":""}):
+            root = Path(tmp)
+            self.command_evidence.directory = root
+            definition = RUNNER.digest(RUNNER.MANIFEST)
+            baseline = self.receipt()
+            baseline.update(receipt_version=2, definition_sha256=definition,
+                backend_selection={"source_sha":"a"*40,"mode":"full","executed":20,"reused":0,"report_sha256":"e"*64})
+            (root/"staging-full.json").write_text(json.dumps(sign(baseline)))
+            def execute(name, command, log, env):
+                log.write_text(name)
+                if name=="backend-tests":
+                    folder = log.parent/"backend-tests"
+                    folder.mkdir()
+                    (folder/"selection.json").write_text(json.dumps({"source_sha":"c"*40,
+                        "exitstatus":0,"selected":["smoke"],"executed":["smoke"],"completed":["smoke"],"reused":[]}))
+                return subprocess.CompletedProcess([],0)
+            def git(*args):
+                return "develop" if args[0]=="branch" else "c"*40
+            with patch.object(RUNNER,"require_frontend_dependencies"), patch.object(RUNNER,"clean_tree",return_value=True), \
+                 patch.object(RUNNER,"git",side_effect=git), patch.object(RUNNER,"execute_command",side_effect=execute), \
+                 patch.object(RUNNER.subprocess,"check_output",return_value=b"frontend/src/page.tsx\0"):
+                out = root/"run"
+                self.assertEqual(RUNNER.run(out),0)
+                receipt = verify_signed(json.loads((out/"receipt.json").read_text()))
+                self.assertEqual(receipt["receipt_version"],14)
+                names = {c["name"] for c in receipt["commands"]}
+                self.assertIn("frontend-e2e",names)
+                self.assertNotIn("hospital-c1-pg",names)
+                self.assertNotIn("agent-assistant-tests",names)
+                RUNNER.validate_receipt(receipt,"c"*40,definition)
+                with self.assertRaises(ValueError):
+                    RUNNER.validate_receipt(receipt,"c"*40,definition,require_full=True)
+                for key,value in [("commands",receipt["commands"][:-1]),("staging_plan",{})]:
+                    with self.assertRaises(ValueError):
+                        RUNNER.validate_receipt({**receipt,key:value},"c"*40,definition)
+                altered = json.loads(json.dumps(receipt))
+                altered["baseline"]["payload"]["backend_selection"]["executed"] += 1
+                with self.assertRaises(ValueError):
+                    RUNNER.validate_receipt(altered,"c"*40,definition)
+                (root/"staging-full.json").write_text(json.dumps(altered["baseline"]))
+                self.assertEqual(RUNNER.run(root/"fallback"),0)
+                fallback = verify_signed(json.loads((root/"fallback"/"receipt.json").read_text()))
+                self.assertEqual(len(fallback["commands"]),len(baseline["commands"]))
+
     def test_rejects_nonzero_command(self):
         receipt = self.receipt(exit_code=1)
         with self.assertRaises(ValueError):
