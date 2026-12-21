@@ -539,3 +539,18 @@ for (const callback of [false, true]) test(`existing useH1LeaveGuard ${callback 
     assert.equal(api.allow('/orders'), true);
   } finally { await h.close(); }
 });
+
+test('accepted sheet save goes directly to the output display at the saved revision', async () => {
+  const f = await setup();
+  try {
+    const start = f.t.calls.length;
+    await f.h.settle(() => f.probe.current.saveSheet());
+    await f.h.settle();
+    assert.equal(calls(f, 'put', ROOT+'/sheet').length, 1);
+    assert.equal(f.state.saved.rows[0][4], '2');
+    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 8);
+    assert.equal(f.probe.current.visibleStep, 4);
+    const reads = f.t.calls.slice(start).filter(c=>c.url.startsWith(ROOT+'/display?'));
+    assert.deepEqual(reads.map(c=>new URL(c.url,'https://fixture.invalid').searchParams.get('scope')), ['output']);
+  } finally { await f.h.close(); }
+});

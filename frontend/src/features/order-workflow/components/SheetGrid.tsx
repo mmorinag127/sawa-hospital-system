@@ -1,10 +1,10 @@
 import { editableQuantities, isNumericQuantity, isQuantityField, pendingQuantities, quantityReview } from "../../../features/orders/sheetQuantities";
 import { sheetWidthClass, isLockedSheetField, stickyLeftForSheetField, sheetRowClassName, confidenceTierVisible } from "../helpers/sheet";
-import type { WorkflowPanelProps } from "../types";
+import type { OrderWorkflowController } from "../types";
 
+type Props = Pick<OrderWorkflowController, "sheetPayload" | "busy" | "setOcrPreviewMode" | "setFocusedSheetCell" | "pendingSheetCellEditsRef" | "ocrConfidenceDisplayMode" | "selectedAutoEditIndex" | "selectedAnomalyIndex" | "pendingQuantityKeys" | "anomalyCellMap" | "autoEditCellMap" | "ocrOverlayItemMap" | "flushPendingSheetCellEdits" | "updateSheetCell" | "confirmQuantityBlank" | "handleSheetInputKeyDown">;
 
-export function SheetGrid({ controller }: WorkflowPanelProps) {
-  const { sheetPayload, busy, setOcrPreviewMode, setFocusedSheetCell, pendingSheetCellEditsRef, ocrConfidenceDisplayMode, selectedAutoEditIndex, selectedAnomalyIndex, pendingQuantityKeys, anomalyCellMap, autoEditCellMap, ocrOverlayItemMap, flushPendingSheetCellEdits, updateSheetCell, confirmQuantityBlank, handleSheetInputKeyDown } = controller;
+export function SheetGrid({ sheetPayload, busy, setOcrPreviewMode, setFocusedSheetCell, pendingSheetCellEditsRef, ocrConfidenceDisplayMode, selectedAutoEditIndex, selectedAnomalyIndex, pendingQuantityKeys, anomalyCellMap, autoEditCellMap, ocrOverlayItemMap, flushPendingSheetCellEdits, updateSheetCell, confirmQuantityBlank, handleSheetInputKeyDown }: Props) {
   if (!sheetPayload) return null;
   return (<table className="sheet-table compact-sheet-table">
                     <thead>

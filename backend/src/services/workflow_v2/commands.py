@@ -1585,6 +1585,11 @@ def _require_existing_workflow_template_version(
         if imported["snapshot"]["template"] is None:
             return None, "template_version_required"
         return imported["snapshot"]["template"]["id"], None
+    return _require_authored_template_version(session, order=order, workflow=workflow, meta=meta, master=master)
+
+
+def _require_authored_template_version(session, *, order, workflow, meta, master):
+    """Validate a normal order after excluding initial imports from this same master."""
     with session.no_autoflush:
         template_version_id, error = _workflow_template_version_identity(workflow, meta)
         if error:
@@ -1635,24 +1640,32 @@ def _selected_workflow_template_error(session, order, workflow):
 
 def _workflow_menu_amount_resolution(session, order, workflow, *, _analysis=None, _read_operation=None):
     from src.services.initial_saved_import_service import get_binding
-    imported = get_binding(session, order.id, template_version_id=order.template_version_id)
+    from src.services.facility_master_service import get_snapshot
+    master = _inspection_call("facility_master_snapshot", get_snapshot).master
+    imported = get_binding(session, order.id, template_version_id=order.template_version_id, master=master)
     if imported is not None:
         return {"status": "preserved", "source": "initial_saved_import/v1", "affected_lines": []}
     if workflow is None:
         return menu_amount_resolution(order)
-    template_error = _selected_workflow_template_error(session, order, workflow)
-    if template_error:
-        return {"status": "unresolved", "blocker": template_error, "message": template_error, "affected_lines": []}
+    meta = _workflow_meta(workflow, copy_meta=False)
+    pending = _workflow_template_selection_pending(workflow, meta)
+    if not pending:
+        version, error = _require_authored_template_version(
+            session, order=order, workflow=workflow, meta=meta, master=master,
+        )
+        if error:
+            return {"status": "unresolved", "blocker": error, "message": error, "affected_lines": []}
     if not workflow.draft_id:
         return menu_amount_resolution(order)
     draft = session.get(OrderSheetDraft, workflow.draft_id)
-    error = None
     if draft is None or draft.order_id != order.id:
         error = "saved_sheet_missing"
     else:
-        version, error = _require_existing_workflow_template_version(
-            session, order=order, workflow=workflow, meta=_workflow_meta(workflow),
-        )
+        # For a pending context a missing draft takes precedence over a version error.
+        if pending:
+            version, error = _require_authored_template_version(
+                session, order=order, workflow=workflow, meta=meta, master=master,
+            )
         if error is None and _normalize_id(draft.template_version_id) != version:
             error = "saved_sheet_template_mismatch"
     if error is None:

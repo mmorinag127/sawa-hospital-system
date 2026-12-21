@@ -12,7 +12,7 @@ function actual(name,context){
   expression ??= require('./helpers/workflow-declaration-source.cjs').importedExpression(ast,name);
   assert.ok(expression,name);
   const code=ts.transpileModule(`exports.fn=${expression}`,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
-  const exports={},bindings={process:undefined,fetch:undefined,require:undefined,global:undefined,module:undefined,Buffer:undefined,globalThis:undefined,...context,exports};
+  const exports={},bindings={runtime:context,process:undefined,fetch:undefined,require:undefined,global:undefined,module:undefined,Buffer:undefined,globalThis:undefined,...context,exports};
   vm.compileFunction(code,Object.keys(bindings))(...Object.values(bindings));return exports.fn;
 }
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -405,7 +405,7 @@ function refreshHarness(){
   Object.assign(h.context,{refreshGenerationRef:{current:0},sheetDirtyRef:{current:false},pendingSheetCellEditsRef:{current:new Map()},
     faxHistoryRequestRef:{current:0},faxHistoryAbortRef:{current:null},setFaxHistoryLoading:()=>{},
     ocrHistoryRequestRef:{current:0},ocrHistoryAbortRef:{current:null},setOcrHistoryLoading:()=>{},setOcrHistoryBeforeId:()=>{},
-    initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
+    transitionReadRef:{current:null},initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
     stepIndexForState:actual('stepIndexForState',{}),
     displayReadyRef:{current:''},setDisplayEpoch:()=>{},
     ocrDetailRequestRef:{current:0},ocrDetailAbortRef:{current:null},rawInspectionRequestRef:{current:0},

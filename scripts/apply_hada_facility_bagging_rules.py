@@ -10,14 +10,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from src.services.separate_sauce_policy import SEPARATE_SAUCE_FACILITIES as TARGETS, SEPARATE_SAUCE_SPECS
 from src.services.config_validator import (
-    _SEPARATE_SAUCE_SPECS,
     _validate_bagging_exceptions,
     validate_facility_master,
 )
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "backend/src/data/facility_master.template.json"
-TARGETS = {"FAC00004", "FAC00014"}
 
 
 def _load_validated_rules(template_path: Path = TEMPLATE) -> dict[str, list[dict]]:
@@ -49,7 +48,7 @@ def _load_validated_rules(template_path: Path = TEMPLATE) -> dict[str, list[dict
             "".join(unicodedata.normalize("NFKC", r["menu_pattern"]).split())
             for r in rules[fid]
         }
-        if len(rules[fid]) != len(_SEPARATE_SAUCE_SPECS) or len(patterns) != len(_SEPARATE_SAUCE_SPECS):
+        if len(rules[fid]) != len(SEPARATE_SAUCE_SPECS) or len(patterns) != len(SEPARATE_SAUCE_SPECS):
             raise ValueError(f"{fid}: template must define exact 5 distinct separate-sauce rules")
     return rules
 

@@ -996,3 +996,36 @@ def test_month_only_week_stays_unselected_with_menu_date_options(readonly_databa
         assert selection["resolved_week_value"] is None
         assert selection["blocker_code"] == "week_choice_required"
         assert order_service._resolve_order_current_sheet_week_value(order) is None
+
+
+def test_menu_read_reuses_validated_version_before_independent_materialization(readonly_database, monkeypatch):
+    from src.services.workflow_v2 import commands
+
+    seed()
+    seed_order("Dish")
+    with db.session_scope() as session:
+        order = session.get(Order, "operator-order")
+        canonical_inputs.save_source(session, order, "Dish")
+    before = snapshot(readonly_database)
+    calls = []
+    validate = commands._require_authored_template_version
+
+    def observe(session, **kwargs):
+        calls.append(kwargs["workflow"].template_version_id)
+        return validate(session, **kwargs)
+
+    build = commands._build_materialization_candidate_for_saved_sheet
+
+    def check_boundary(**kwargs):
+        assert calls == [kwargs["order"].template_version_id]
+        return build(**kwargs)
+
+    monkeypatch.setattr(commands, "_require_authored_template_version", observe)
+    monkeypatch.setattr(commands, "_build_materialization_candidate_for_saved_sheet", check_boundary)
+    with db.session_scope() as session:
+        order = session.get(Order, "operator-order")
+        workflow = session.get(OrderWorkflowState, order.id)
+        result = commands._workflow_menu_amount_resolution(session, order, workflow)
+        assert result["status"] == "resolved"
+        assert calls[:2] == [order.template_version_id, order.template_version_id]
+    assert snapshot(readonly_database) == before

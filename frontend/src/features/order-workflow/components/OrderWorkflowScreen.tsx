@@ -151,7 +151,15 @@ export function OrderWorkflowScreen({ controller }: WorkflowPanelProps) {
         inputKey={[quadContextGenerationRef.current, workingInputGenerationRef.current, sheetEditGenerationRef.current, outputEditorSignature()]}
         captureOwner={() => { const own=captureOutputInput(); return () => ownsOutputInput(own); }} /> : null}
 
-      <LineagePanel controller={controller} />
+      <LineagePanel
+        orderId={controller.orderId}
+        workflow={controller.workflow}
+        rawInspection={controller.rawInspection}
+        rawInspectionJson={controller.rawInspectionJson}
+        navigation={controller.navigation}
+        currentStateLabel={controller.currentStateLabel}
+        loadRawInspection={controller.loadRawInspection}
+      />
 
       <OrderWorkflowStyles />
     </main>

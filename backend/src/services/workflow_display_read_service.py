@@ -18,6 +18,7 @@ from src.models.ocr_display_projection_v1 import JOB_KEYS, VERSION_KEYS
 from src.services import order_workflow_v2_service as workflow
 from src.services import order_output_artifact_service
 from src.services.ocr_history_read import read_history_summary
+from src.services.workflow_v2.commands import _require_authored_template_version
 
 
 def _saved_reference(session, model, identity, order_id, *columns):
@@ -29,7 +30,8 @@ def _saved_reference(session, model, identity, order_id, *columns):
 
 
 def _reference_error(session, order, state, meta, *, reads=None, include_overlay=False):
-    if workflow._workflow_template_selection_pending(state, meta) and not state.draft_id:
+    pending = workflow._workflow_template_selection_pending(state, meta)
+    if pending and not state.draft_id:
         return None
     from src.services.initial_saved_import_service import get_binding
     from src.services.facility_master_service import get_snapshot
@@ -39,9 +41,9 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
         if reads is not None:
             reads["initial_saved_binding"] = imported
         return None
-    if workflow._workflow_template_selection_pending(state, meta):
+    if pending:
         return None
-    version, error = workflow._require_existing_workflow_template_version(
+    version, error = _require_authored_template_version(
         session, order=order, workflow=state, meta=meta, master=master,
     )
     if error:

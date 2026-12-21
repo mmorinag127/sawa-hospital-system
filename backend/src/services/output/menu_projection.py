@@ -30,33 +30,29 @@ from .normalization import (
     _normalize_unit_type,
 )
 
-_SEPARATE_SAUCE_FACILITIES = frozenset({"FAC00004", "FAC00014"})
-_SEPARATE_SAUCE_SPECS = {
-    "豆腐ハンバーグ和風あん": ("豆腐ハンバーグ", "count", 2.0, "和風あん", "g", 40.0),
-    "オムレツミートソース": ("オムレツ", "count", 1.0, "ミートソース", "g", 40.0),
-    "オムレツの野菜あん": ("オムレツ", "count", 1.0, "野菜あん", "g", 40.0),
-    "オムレツのカニ玉風": ("オムレツ", "count", 1.0, "カニ玉あん", "g", 40.0),
-    "煮込みハンバーグ": ("ハンバーグ", "count", 1.0, "煮込みソース", "g", 40.0),
-}
+from src.services.separate_sauce_policy import (
+    SEPARATE_SAUCE_FACILITIES,
+    matches_serving_quantity,
+    separate_sauce_parts,
+)
 
 
 def _is_valid_separate_sauce_spec(rule: dict) -> bool:
     if rule.get("match_type") != "exact":
         return False
-    spec = _SEPARATE_SAUCE_SPECS.get(rule.get("menu_pattern"))
-    if spec is None:
+    parts = separate_sauce_parts(rule.get("menu_pattern"))
+    if not parts:
         return False
-    main = rule.get("main")
-    sauce = rule.get("sauce")
-    if not isinstance(main, dict) or not isinstance(sauce, dict):
-        return False
-    for part, (exp_name, exp_unit, exp_qty) in ((main, spec[:3]), (sauce, spec[3:])):
+    for kind, (exp_name, exp_unit, exp_qty) in parts.items():
+        part = rule.get(kind)
+        if not isinstance(part, dict):
+            return False
         if part.get("menu_name") != exp_name:
             return False
         if part.get("unit_type") != exp_unit:
             return False
         qty = part.get("qty_per_serving")
-        if type(qty) not in (int, float) or float(qty) != exp_qty:
+        if not matches_serving_quantity(qty, exp_qty):
             return False
     return True
 
@@ -64,7 +60,7 @@ def _is_valid_separate_sauce_spec(rule: dict) -> bool:
 def _is_allowed_separate_sauce_rule(rule: dict, facility_config: dict | None) -> bool:
     if (
         not isinstance(facility_config, dict)
-        or facility_config.get("facility_id") not in _SEPARATE_SAUCE_FACILITIES
+        or facility_config.get("facility_id") not in SEPARATE_SAUCE_FACILITIES
     ):
         return False
     return _is_valid_separate_sauce_spec(rule)
@@ -909,7 +905,7 @@ def _apply_bag_size_defaults(lines: list[dict], bag_types: list[dict]) -> list[d
 
 def _limit_later_broth_bags(lines: list[dict], config: dict, facility_id: str) -> None:
     names = config.get("later_broth_menus") if isinstance(config, dict) else None
-    if (not names or not isinstance(names, list) or facility_id not in _SEPARATE_SAUCE_FACILITIES
+    if (not names or not isinstance(names, list) or facility_id not in SEPARATE_SAUCE_FACILITIES
             or config.get("facility_id", facility_id) != facility_id
             or not all(isinstance(name, str) and name.strip() for name in names)):
         return
@@ -979,7 +975,7 @@ def _exception_applies(
         if isinstance(facility_config, dict) and "facility_id" in facility_config:
             vals.append(facility_config["facility_id"])
         if not vals or any(
-            not isinstance(v, str) or v not in _SEPARATE_SAUCE_FACILITIES
+            not isinstance(v, str) or v not in SEPARATE_SAUCE_FACILITIES
             for v in vals
         ):
             return False

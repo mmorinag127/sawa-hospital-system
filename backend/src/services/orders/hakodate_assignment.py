@@ -120,8 +120,6 @@ def build_order_hakodate_assignment(
     facility_config, template, effective_template_id, template_error = _resolve_effective_sheet_template(
         order_id=order_id,
         facility_id=facility_id,
-        ocr_payload=payload,
-        log_context="Hakodate assignment template lookup failed",
         facility_config=(captured_config or {}).get("facility"),
     )
     if not facility_config:
@@ -250,8 +248,6 @@ def build_order_hakodate_template_candidate(
     facility_config, template, effective_template_id, template_error = _resolve_effective_sheet_template(
         order_id=order_id,
         facility_id=facility_id,
-        ocr_payload=payload,
-        log_context="Hakodate template candidate lookup failed",
     )
     if not facility_config:
         return None, template_error or "facility_not_found"

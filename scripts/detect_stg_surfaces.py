@@ -14,8 +14,8 @@ def surfaces(paths):
     backend = frontend = False
     for path in paths:
         if path.startswith(("docs/", "tests/", "backend/tests/", "frontend/tests/", "frontend/e2e/",
-                            "infra/ci/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
-            "AGENTS.md", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
+                            "infra/ci/tests/", "experiments/agent_assistant/tests/", "scripts/run_local_", "scripts/test_local_")) or path in {
+            "AGENTS.md", "infra/ci/staging_backend_scope.json", "scripts/local_hospital_test_runner.py", "scripts/local_hospital_test_manifest.json",
         }:
             continue
         if path.startswith(("frontend/", "agent_runtime/", "experiments/agent_assistant/")):
@@ -92,7 +92,7 @@ def main():
         if source not in compared:
             subprocess.run(["git", "fetch", "origin", source], check=True, capture_output=True)
             subprocess.run(["git", "merge-base", "--is-ancestor", source, head], check=True)
-            paths = subprocess.check_output(["git", "diff", "--name-only", "-z", source, head], text=True)
+            paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", source, head], text=True)
             compared[source] = surfaces([path for path in paths.split("\0") if path])
         selected.append(compared[source][index])
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:

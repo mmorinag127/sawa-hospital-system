@@ -353,10 +353,6 @@ def _load_current_sheet_facility_template(
     facility_config, template, _template_id, _template_error = _resolve_effective_sheet_template(
         order_id=order_id,
         facility_id=facility_id,
-        ocr_payload=ocr_payload,
-        draft_template_id=draft_template_id,
-        allow_workflow_resolution=False,
-        log_context="Facility config lookup failed for current sheet template",
     )
     return facility_config, template
 

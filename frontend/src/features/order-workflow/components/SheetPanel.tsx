@@ -106,11 +106,43 @@ export function SheetPanel({ controller }: WorkflowPanelProps) {
           </p>
           {sheetPayload ? (
             <div className={`step3-workspace ${step3LayoutMode}`}>
-              <SheetReviewOverlay controller={controller} />
+              <SheetReviewOverlay
+                pdfError={controller.pdfError}
+                ocrPreviewMode={controller.ocrPreviewMode}
+                setOcrPreviewMode={controller.setOcrPreviewMode}
+                focusedSheetCell={controller.focusedSheetCell}
+                setOverlayImageSize={controller.setOverlayImageSize}
+                overlayImageRef={controller.overlayImageRef}
+                selectedOcr={controller.selectedOcr}
+                step3PreviewImageUrl={controller.step3PreviewImageUrl}
+                step3PreviewPdfUrl={controller.step3PreviewPdfUrl}
+                canRenderSheetReviewValues={controller.canRenderSheetReviewValues}
+                sheetReviewItems={controller.sheetReviewItems}
+                focusedTargetBox={controller.focusedTargetBox}
+                focusedRowBox={controller.focusedRowBox}
+                focusedColumnBox={controller.focusedColumnBox}
+              />
               <div className="step3-sheet-pane">
                 <SheetReviewTools controller={controller} />
                 <div className="sheet-table-wrap">
-                  <SheetGrid controller={controller} />
+                  <SheetGrid
+                    sheetPayload={controller.sheetPayload}
+                    busy={controller.busy}
+                    setOcrPreviewMode={controller.setOcrPreviewMode}
+                    setFocusedSheetCell={controller.setFocusedSheetCell}
+                    pendingSheetCellEditsRef={controller.pendingSheetCellEditsRef}
+                    ocrConfidenceDisplayMode={controller.ocrConfidenceDisplayMode}
+                    selectedAutoEditIndex={controller.selectedAutoEditIndex}
+                    selectedAnomalyIndex={controller.selectedAnomalyIndex}
+                    pendingQuantityKeys={controller.pendingQuantityKeys}
+                    anomalyCellMap={controller.anomalyCellMap}
+                    autoEditCellMap={controller.autoEditCellMap}
+                    ocrOverlayItemMap={controller.ocrOverlayItemMap}
+                    flushPendingSheetCellEdits={controller.flushPendingSheetCellEdits}
+                    updateSheetCell={controller.updateSheetCell}
+                    confirmQuantityBlank={controller.confirmQuantityBlank}
+                    handleSheetInputKeyDown={controller.handleSheetInputKeyDown}
+                  />
                 </div>
               </div>
             </div>

@@ -88,6 +88,10 @@ class ReceiptContractTest(unittest.TestCase):
     def test_deploy_surfaces_separate_runtime_from_local_verification_changes(self):
         for paths, expected in (
             (['docs/review.md', 'scripts/run_local_agent_tests.py', 'backend/tests/unit/test_a.py'], (False, False)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'infra/ci/staging_backend_scope.json'], (False, False)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'experiments/agent_assistant/runtime.py'], (False, True)),
+            (['experiments/agent_assistant/tests/test_recovery.py', 'backend/src/api/orders.py'], (True, True)),
+            (['.dockerignore'], (True, True)),
             (['frontend/src/pages/orders.tsx'], (False, True)),
             (['agent_runtime/native/shift/backend/shift_scheduler_backend/main.py'], (False, True)),
             (['backend/src/api/orders.py'], (True, True)),
@@ -1472,3 +1476,24 @@ class ReceiptContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_agent_tests_excluded_only_from_runtime_image():
+    ignore = (RUNNER.ROOT / ".dockerignore").read_text().splitlines()
+    assert "experiments/agent_assistant/tests" in ignore
+    assert "experiments/agent_assistant" not in ignore
+    runner = (RUNNER.ROOT / "scripts/run_local_agent_tests.py").read_text()
+    assert 'f"{ROOT}:{ROOT}:ro"' in runner
+    assert 'selection["targets"]' in runner
+    assert DEPLOY_SURFACES.surfaces(["experiments/agent_assistant/tests/test_agent.py"]) == (False, False)
+    assert DEPLOY_SURFACES.surfaces(["experiments/agent_assistant/requirements.lock"]) == (False, True)
+
+
+def test_slim_read_and_facility_changes_select_their_behavior_suites():
+    from backend_test_scope import select_modules
+    for source in ("current_sheet", "order_config", "hakodate_assignment"):
+        scope = select_modules(RUNNER.ROOT, [f"backend/src/services/orders/{source}.py"])
+        assert {"page-read-results-and-response-ownership", "revision-history-and-output-isolation",
+                "ocr-original-targets-artifacts-and-operator-values"} <= set(scope["groups"])
+    scope = select_modules(RUNNER.ROOT, ["backend/src/services/separate_sauce_policy.py"])
+    assert "backend/tests/unit/test_separate_sauce_components.py" in scope["modules"]

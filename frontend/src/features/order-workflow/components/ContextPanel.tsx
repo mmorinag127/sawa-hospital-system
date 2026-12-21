@@ -440,6 +440,9 @@ export function ContextPanel({ controller }: WorkflowPanelProps) {
               </div>
             ) : null}
           </div>
-          <OriginalPdfPanel controller={controller} />
+          <OriginalPdfPanel
+            pdfError={controller.pdfError}
+            pdfUrl={controller.pdfUrl}
+          />
         </section>);
 }

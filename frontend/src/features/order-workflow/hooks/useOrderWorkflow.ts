@@ -15,7 +15,7 @@ import {
   normalizeWeekValue,
 } from "../../../features/orders/orderDetailUtils";
 import { browserSessionKey, subscribeBrowserSession } from "../../../services/browserSession";
-import type { WorkflowRuntime, ActionAdoption } from "../runtime";
+import type { WorkflowRuntime, ActionAdoption, TransitionRead } from "../runtime";
 
 export function useOrderWorkflow(runtime: WorkflowRuntime) {
 const { orderId } = runtime;
@@ -34,6 +34,7 @@ const { orderId } = runtime;
   const [displayLoading, setDisplayLoading] = useState(false);
   const displayRequestRef = useRef(0);
   const displayReadyRef = useRef("");
+  const transitionReadRef = useRef<TransitionRead | null>(null);
   const initialDisplayReadRef = useRef<{scope: string; revision: number; order: string; document: string; route: string; auth: string | null; inputGeneration: number} | null>(null);
   const summaryDocumentRef = useRef<{order: string; route: string; document: string} | null>(null);
   const [storedPdfUrl, setPdfUrl] = useState<string>("");
@@ -46,33 +47,30 @@ const { orderId } = runtime;
   const [llmCustomModel, setLlmCustomModel] = useState<string>("");
   const [ocrPrompt, setOcrPrompt] = useState<string>("");
 
-  const invokeCaptureActionInput = ((...args: any[]) => {
+  const captureActionInput = () => {
     const { pendingSheetCellEditsRef, sheetEditGenerationRef, workflowRevisionRef, selectedOcrResultRef, capturePageOwner, outputEditorSignature } = runtime;
-    const captureActionInput = () => ({
-    page: capturePageOwner(),
-    sheetGeneration: sheetEditGenerationRef.current,
-    selectedOcrResult: selectedOcrResultRef.current,
-    revision: workflowRevisionRef.current,
-    editors: outputEditorSignature(),
-    pendingEdits: Array.from(pendingSheetCellEditsRef.current.values()),
-  });
-    return captureActionInput(...args as Parameters<typeof captureActionInput>);
-  }) as WorkflowRuntime["captureActionInput"];
+    return {
+      page: capturePageOwner(),
+      sheetGeneration: sheetEditGenerationRef.current,
+      selectedOcrResult: selectedOcrResultRef.current,
+      revision: workflowRevisionRef.current,
+      editors: outputEditorSignature(),
+      pendingEdits: Array.from(pendingSheetCellEditsRef.current.values()),
+    };
+  };
 
-  const invokeOwnsActionInput = ((...args: any[]) => {
-    const { pendingSheetCellEditsRef, sheetEditGenerationRef, workflowRevisionRef, selectedOcrResultRef, ownsPageInput, outputEditorSignature, captureActionInput } = runtime;
-    const ownsActionInput = (input: ReturnType<typeof captureActionInput>) => ownsPageInput(input.page)
+  const ownsActionInput = (input: ReturnType<typeof captureActionInput>) => {
+    const { pendingSheetCellEditsRef, sheetEditGenerationRef, workflowRevisionRef, selectedOcrResultRef, ownsPageInput, outputEditorSignature } = runtime;
+    return ownsPageInput(input.page)
     && input.sheetGeneration === sheetEditGenerationRef.current
     && input.selectedOcrResult === selectedOcrResultRef.current
     && sameRecordedValue(input.revision, workflowRevisionRef.current)
     && sameRecordedValue(input.editors, outputEditorSignature())
     && sameRecordedValue(input.pendingEdits, Array.from(pendingSheetCellEditsRef.current.values()));
-    return ownsActionInput(...args as Parameters<typeof ownsActionInput>);
-  }) as WorkflowRuntime["ownsActionInput"];
+  };
 
-  const invokeAdoptReadWorkflow = ((...args: any[]) => {
+  const adoptReadWorkflow = (next: WorkflowV2 | null | undefined) => {
     const { orderId, setError, workflowRevisionRef, selectedOcrResultRef, retireOutput } = runtime;
-    const adoptReadWorkflow = (next: WorkflowV2 | null | undefined) => {
     if (!next) return;
     selectedOcrResultRef.current = next.selected_ocr_result_id;
     workflowJobRef.current={orderId:next.order_id,workflowOrderId:next.order_id,jobOrderId:next.ocr_job?.order_id ?? null,
@@ -90,21 +88,15 @@ const { orderId } = runtime;
     workflowRevisionRef.current = null;
     setError("workflow revision が不正です。再読込してから操作してください。");
   };
-    return adoptReadWorkflow(...args as Parameters<typeof adoptReadWorkflow>);
-  }) as WorkflowRuntime["adoptReadWorkflow"];
 
-  const invokeJumpToQuantityReview = ((...args: any[]) => {
+  const jumpToQuantityReview = () => {
     const { orderId, quantityJumpRef, effectiveSelectedDocumentId } = runtime;
-    const jumpToQuantityReview = () => {
     quantityJumpRef.current = {orderId, documentId: effectiveSelectedDocumentId};
     setVisibleStep(3);
   };
-    return jumpToQuantityReview(...args as Parameters<typeof jumpToQuantityReview>);
-  }) as WorkflowRuntime["jumpToQuantityReview"];
 
-  const invokeResolveTargetOverlayBox = ((...args: any[]) => {
+  const resolveTargetOverlayBox = (item: TargetCellMapItem | null | undefined): OverlayBox | null => {
     const { overlayImageSize, overlayCoordinateMax, overlayCoordinateTransform } = runtime;
-    const resolveTargetOverlayBox = (item: TargetCellMapItem | null | undefined): OverlayBox | null => {
     const bbox = item?.bbox;
     if (!bbox || bbox.length !== 4 || !overlayImageSize.width || !overlayImageSize.height) return null;
     const center = Array.isArray(item?.center) && item.center.length >= 2 ? item.center : null;
@@ -159,23 +151,24 @@ const { orderId } = runtime;
       centerTop: center ? center[1] * scaleY : top + height / 2,
     };
   };
-    return resolveTargetOverlayBox(...args as Parameters<typeof resolveTargetOverlayBox>);
-  }) as WorkflowRuntime["resolveTargetOverlayBox"];
 
-  const invokeRefreshAll = ((...args: any[]) => {
-    const { orderId, selectedDocumentId, activeOrderIdRef, orderDetail, setOrderDetail, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setInspection, setRawInspection, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
-    const refreshAll = async (
+  const refreshAll = async (
     callerCurrent: () => boolean = () => true,
     expectedJob: {jobId:string;attemptId:string} | NativeOcrOwner | null = null,
     adopt: ActionAdoption = (publish) => publish(),
     displayScope: "initial" | "summary" | "ocr" | "sheet" | "output" = "summary",
     signal?: AbortSignal,
+    transition = false,
   ) => {
+    const { orderId, selectedDocumentId, activeOrderIdRef, orderDetail, setOrderDetail, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, setOcrHistoryBeforeId, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, setInspection, setRawInspection, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, setContextForm, setWeekDraft, setExpandedCellCopyMode, setSheetJsonStale, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, sheetEditGenerationRef, workflowRevisionRef, capturePageOwner, ownsPageInput, adoptReadWorkflow, canAdoptReadEditorInput, discardSheetDraft, applyPreSaveState, loadRawInspection } = runtime;
     if (!orderId) return;
     const own=capturePageOwner();
     if (!ownsPageInput(own) || !callerCurrent()) return;
     const requestedOrderId = orderId;
-    if (displayScope === "initial") initialDisplayReadRef.current = null;
+    if (displayScope === "initial") {
+      initialDisplayReadRef.current = null;
+      transitionReadRef.current = null;
+    }
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
     faxHistoryRequestRef.current += 1;
@@ -208,7 +201,7 @@ const { orderId } = runtime;
     const initialStep = stepIndexForState(workflowRes.data.state);
     const expectedScope = initial ? (initialStep === 2 ? "ocr" : initialStep === 3 ? "sheet" : initialStep === 4 ? "output" : "summary") : displayScope;
     if (inspectionRes.data.display_scope !== expectedScope) throw new Error("表示範囲の読取応答が不正です。");
-    if (initial && expectedScope !== "summary" && !inspectionRes.data.loaded_sections?.includes(expectedScope)) {
+    if ((initial || transition) && expectedScope !== "summary" && !inspectionRes.data.loaded_sections?.includes(expectedScope)) {
       throw new Error("表示範囲の読取応答が不完全です。");
     }
     if (!initial && displayScope !== "summary" && requestedRevision !== workflowRes.data.revision) {
@@ -256,10 +249,10 @@ const { orderId } = runtime;
         setOcrResults(candidates.results);
         setOcrHistoryBeforeId(candidates.next_before_id || null);
       }
-      setInspection((previous) => initial || displayScope === "summary" ? inspectionData : {...previous, ...inspectionData});
-      if (initial || displayScope === "summary") {
+      setInspection((previous) => initial || transition || displayScope === "summary" ? inspectionData : {...previous, ...inspectionData});
+      if (initial || transition || displayScope === "summary") {
         displayReadyRef.current = "";
-        initialDisplayReadRef.current = initial ? {scope: expectedScope, revision: workflowRes.data.revision,
+        initialDisplayReadRef.current = initial || transition ? {scope: expectedScope, revision: workflowRes.data.revision,
           order: own.context.orderId, document: own.context.documentId || String(orderHeader.current_version?.document_id
             || orderHeader.versions?.find((version) => version.is_current)?.document_id || "").trim(),
           route: own.context.route, auth: own.auth, inputGeneration: own.inputGeneration} : null;
@@ -306,12 +299,8 @@ const { orderId } = runtime;
     if (adopted && rawInspectionOpenRef.current) void loadRawInspection(true);
     return adopted;
   };
-    return refreshAll(...args as Parameters<typeof refreshAll>);
-  }) as WorkflowRuntime["refreshAll"];
 
-  const invokeRunAction = ((...args: any[]) => {
-    const { setRawInspection, rawInspectionRequestRef, contextForm, busyGenerationRef, quadAliveRef, setBusy, setMessage, error, setError, setSheetConflict, setQuantityOutputBlocked, workflowRevisionRef, sheetAutoEditJobInputRef, pageOperationGenerationRef, capturePageOwner, ownsPageInput, confirmWorkflowReplacement, createActionBoundary, refreshAll, loadFacilityTemplateStatus, readSheetConflict, settleOwnedSheetJob } = runtime;
-    const runAction = async (
+  const runAction = async (
     label: string,
     action: (boundary: {
       current: () => boolean;
@@ -321,6 +310,7 @@ const { orderId } = runtime;
     }) => Promise<void>,
     options: { successMessage?: string; nextStep?: number; refreshAfter?: boolean; replacesInput?: boolean; preservedEditor?: string } = {},
   ) => {
+    const { setRawInspection, rawInspectionRequestRef, contextForm, busyGenerationRef, quadAliveRef, setBusy, setMessage, error, setError, setSheetConflict, setQuantityOutputBlocked, workflowRevisionRef, sheetAutoEditJobInputRef, pageOperationGenerationRef, capturePageOwner, ownsPageInput, confirmWorkflowReplacement, createActionBoundary, refreshAll, loadFacilityTemplateStatus, readSheetConflict, settleOwnedSheetJob } = runtime;
     if (workflowRevisionRef.current === null) {
       setError(WORKFLOW_READ_PENDING_MESSAGE);
       return;
@@ -354,7 +344,29 @@ const { orderId } = runtime;
       await action({ current, assertCurrent, adopt, captureContinuation });
       if (!current()) return;
       if (options.refreshAfter !== false) {
-        await refreshAll(current, null, adopt);
+        const target = options.nextStep === 3 ? "sheet" : options.nextStep === 4 ? "output" : null;
+        if (target && workflowRevisionRef.current) {
+          // A detail response includes the header. Only adopt the committed revision.
+          const pending: TransitionRead = {order: orderId, revision: workflowRevisionRef.current.revision};
+          transitionReadRef.current = pending;
+          try {
+            if (!await refreshAll(current, null, adopt, target, undefined, true)) return;
+          } catch (error) {
+            // The mutation already committed. A rejected display must not trigger
+            // another automatic read of either the old or the destination step.
+            if (current() && transitionReadRef.current === pending) {
+              pending.failedStep = options.nextStep;
+              displayReadyRef.current = "";
+              setVisibleStep(options.nextStep!);
+              setDisplayEpoch(epoch => epoch + 1);
+            }
+            throw error;
+          } finally {
+            if (!pending.failedStep && transitionReadRef.current === pending) transitionReadRef.current = null;
+          }
+        } else {
+          await refreshAll(current, null, adopt);
+        }
       }
       if (!current()) return;
       if (options.nextStep) {
@@ -392,13 +404,10 @@ const { orderId } = runtime;
       if (operation===pageOperationGenerationRef.current && busyOwner===busyGenerationRef.current && quadAliveRef.current) setBusy("");
     }
   };
-    return runAction(...args as Parameters<typeof runAction>);
-  }) as WorkflowRuntime["runAction"];
 
-  const invokeRunOcr = ((...args: any[]) => {
+  const runOcr = () => {
     const { orderId, effectiveSelectedDocumentId, effectiveFaxRotation, executeWorkflowMutation, contextFacilityResolution, resolvedLlmModel, runAction } = runtime;
-    const runOcr = () =>
-    runAction(
+    return runAction(
       "Step1 OCR run",
       async ({ adopt }) => {
         if (contextFacilityResolution.status !== "ready") {
@@ -432,13 +441,11 @@ const { orderId } = runtime;
         replacesInput: true,
       },
     );
-    return runOcr(...args as Parameters<typeof runOcr>);
-  }) as WorkflowRuntime["runOcr"];
+  };
 
-  const invokeSelectOcr = ((...args: any[]) => {
+  const selectOcr = (ocrResultId: string) => {
     const { orderId, executeWorkflowMutation, runAction } = runtime;
-    const selectOcr = (ocrResultId: string) =>
-    runAction(
+    return runAction(
       "Step2 OCR select",
       async ({ adopt }) => {
         await executeWorkflowMutation("ocrSelection", (config) => apiClient.post(`/orders/${orderId}/workflow-v2/ocr-results/${ocrResultId}/select`, undefined, config), adopt);
@@ -449,21 +456,17 @@ const { orderId } = runtime;
         replacesInput: true,
       },
     );
-    return selectOcr(...args as Parameters<typeof selectOcr>);
-  }) as WorkflowRuntime["selectOcr"];
+  };
 
-  const invokeDeleteOcr = ((...args: any[]) => {
+  const deleteOcr = (ocrResultId: string) => {
     const { orderId, executeWorkflowMutation, runAction } = runtime;
-    const deleteOcr = (ocrResultId: string) =>
-    runAction("OCR result delete", async ({ adopt }) => {
+    return runAction("OCR result delete", async ({ adopt }) => {
       await executeWorkflowMutation("ocrDelete", (config) => apiClient.delete(`/orders/${orderId}/workflow-v2/ocr-results/${ocrResultId}`, config), adopt);
     }, { replacesInput: true });
-    return deleteOcr(...args as Parameters<typeof deleteOcr>);
-  }) as WorkflowRuntime["deleteOcr"];
+  };
 
-  const invokeResetOcrSelection = ((...args: any[]) => {
+  const resetOcrSelection = () => {
     const { orderId, setError, workflowRevisionRef, quadAuth, hasUnsavedWorkflowInput } = runtime;
-    const resetOcrSelection = () => {
     if (hasUnsavedWorkflowInput()) {
       setError("未保存の編集があります。保存してからOCR選択を解除してください。");
       return;
@@ -471,12 +474,9 @@ const { orderId } = runtime;
     if (!orderId || workflowRevisionRef.current === null) return;
     setOcrResetPrompt({orderId,revision:workflowRevisionRef.current,auth:quadAuth()});
   };
-    return resetOcrSelection(...args as Parameters<typeof resetOcrSelection>);
-  }) as WorkflowRuntime["resetOcrSelection"];
 
-  const invokeConfirmOcrReset = ((...args: any[]) => {
+  const confirmOcrReset = () => {
     const { orderId, setError, workflowRevisionRef, quadAuth, hasUnsavedWorkflowInput, executeWorkflowMutation, runAction } = runtime;
-    const confirmOcrReset = () => {
     const prompt = ocrResetPrompt;
     setOcrResetPrompt(null);
     if (!prompt || prompt.orderId !== orderId || prompt.revision !== workflowRevisionRef.current || prompt.auth !== quadAuth()) {
@@ -492,22 +492,17 @@ const { orderId } = runtime;
         `/orders/${orderId}/workflow-v2/ocr-reset`, undefined, config), adopt);
     }, {replacesInput:true, nextStep:1, successMessage:"履歴を保持してOCR選択を解除し、要確認に戻しました"});
   };
-    return confirmOcrReset(...args as Parameters<typeof confirmOcrReset>);
-  }) as WorkflowRuntime["confirmOcrReset"];
 
-  const invokeRestoreOcrSelection = ((...args: any[]) => {
+  const restoreOcrSelection = () => {
     const { orderId, setError, hasUnsavedWorkflowInput, executeWorkflowMutation, runAction } = runtime;
-    const restoreOcrSelection = () => {
     if (hasUnsavedWorkflowInput()) {setError("未保存の編集を保存してから選択を復元してください。");return;}
     void runAction("OCR selection restore", async ({adopt}) => {
       await executeWorkflowMutation("ocrRestore", config => apiClient.post(
         `/orders/${orderId}/workflow-v2/ocr-reset/restore`, undefined, config), adopt);
     }, {replacesInput:true,successMessage:"履歴に保持したOCRと保存シートの選択を復元しました"});
   };
-    return restoreOcrSelection(...args as Parameters<typeof restoreOcrSelection>);
-  }) as WorkflowRuntime["restoreOcrSelection"];
 
-  return { workflow, setWorkflow, ocrResetPrompt, setOcrResetPrompt, workflowJobRef, ocrResults, setOcrResults, ocrCompletionRefreshRef, visibleStep, setVisibleStep, visibleStepReady, setVisibleStepReady, displayEpoch, setDisplayEpoch, displayLoading, setDisplayLoading, displayRequestRef, displayReadyRef, initialDisplayReadRef, summaryDocumentRef, storedPdfUrl, setPdfUrl, pdfError, setPdfError, refreshGenerationRef, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset, setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt, setOcrPrompt, captureActionInput: invokeCaptureActionInput, ownsActionInput: invokeOwnsActionInput, adoptReadWorkflow: invokeAdoptReadWorkflow, jumpToQuantityReview: invokeJumpToQuantityReview, resolveTargetOverlayBox: invokeResolveTargetOverlayBox, refreshAll: invokeRefreshAll, runAction: invokeRunAction, runOcr: invokeRunOcr, selectOcr: invokeSelectOcr, deleteOcr: invokeDeleteOcr, resetOcrSelection: invokeResetOcrSelection, confirmOcrReset: invokeConfirmOcrReset, restoreOcrSelection: invokeRestoreOcrSelection };
+  return { workflow, setWorkflow, ocrResetPrompt, setOcrResetPrompt, workflowJobRef, ocrResults, setOcrResults, ocrCompletionRefreshRef, visibleStep, setVisibleStep, visibleStepReady, setVisibleStepReady, displayEpoch, setDisplayEpoch, displayLoading, setDisplayLoading, displayRequestRef, displayReadyRef, transitionReadRef, initialDisplayReadRef, summaryDocumentRef, storedPdfUrl, setPdfUrl, pdfError, setPdfError, refreshGenerationRef, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset, setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt, setOcrPrompt, captureActionInput, ownsActionInput, adoptReadWorkflow, jumpToQuantityReview, resolveTargetOverlayBox, refreshAll, runAction, runOcr, selectOcr, deleteOcr, resetOcrSelection, confirmOcrReset, restoreOcrSelection };
 }
 
 export function useOrderWorkflowEffect15(runtime: WorkflowRuntime) {
@@ -617,9 +612,16 @@ export function useOrderWorkflowEffect22(runtime: WorkflowRuntime) {
 }
 
 export function useOrderWorkflowEffect23(runtime: WorkflowRuntime) {
-  const { orderId, workflow, visibleStep, visibleStepReady, leavingAfterConfirmRef, displayEpoch, setDisplayLoading, displayRequestRef, displayReadyRef, initialDisplayReadRef, setError, workflowRevisionRef, capturePageOwner, ownsPageInput, refreshAll } = runtime;
+  const { orderId, workflow, visibleStep, visibleStepReady, leavingAfterConfirmRef, displayEpoch, setDisplayLoading, displayRequestRef, displayReadyRef, transitionReadRef, initialDisplayReadRef, setError, workflowRevisionRef, capturePageOwner, ownsPageInput, refreshAll } = runtime;
   useEffect(() => {
     if (leavingAfterConfirmRef.current || !workflowRevisionRef.current || !visibleStepReady || !orderId || workflow?.order_id !== orderId || !Number.isInteger(workflow?.revision)) return;
+    const pending = transitionReadRef.current;
+    if (pending && pending.order === orderId && pending.revision === workflow.revision) {
+      if (pending.failedStep === visibleStep) transitionReadRef.current = null;
+      displayReadyRef.current = "";
+      setDisplayLoading(false);
+      return;
+    }
     const scope = visibleStep === 2 ? "ocr" : visibleStep === 3 ? "sheet" : visibleStep === 4 ? "output" : null;
     if (!scope) { setDisplayLoading(false); displayReadyRef.current = "summary"; return; }
     const own = capturePageOwner();

@@ -26,7 +26,11 @@ function sourceLoader(frontend, packages, navigation, api) {
       assert.ok(component?.body, `Actual component ${probe.component}`);
       const returned = component.body.statements.filter(ts.isReturnStatement).at(-1);
       assert.ok(returned, 'Observe the actual component, do not substitute its return or hooks');
-      edits.push([returned.getStart(source), `__observe({${probe.bindings.join(',')}});\n`]);
+      const bindings = probe.bindings.join(',');
+      const observe = probe.component === 'OrderWorkflowV2Page'
+        ? `{ const {${bindings}} = controller; __observe({${bindings}}); }`
+        : `__observe({${bindings}});`;
+      edits.push([returned.getStart(source), observe + '\n']);
       probes.set(file, probe);
     }
     let input = original;
