@@ -1635,7 +1635,7 @@ class ReceiptContractTest(unittest.TestCase):
                  patch.object(BACKEND_RUNNER, 'DEDICATED_MODULES', {}), patch.object(sys, 'argv', ['runner', '--contracts']), \
                  patch.dict(os.environ, {'SAWA_LOCAL_TEST_BASELINE_RECEIPT':str(proof),
                      'SAWA_CONTRACT_MODULES':json.dumps(selected), 'SAWA_LOCAL_TEST_MODE':'focused',
-                     'SAWA_LOCAL_EVIDENCE_DIR':str(root/'.git')}):
+                     'SAWA_LOCAL_EVIDENCE_DIR':str(root/'.git'), 'PYTHONDONTWRITEBYTECODE':'1'}):
                 self.assertEqual(BACKEND_RUNNER.main(), 0)
             self.assertEqual((root/'.git/executed').read_text(), 'changed contract')
 
