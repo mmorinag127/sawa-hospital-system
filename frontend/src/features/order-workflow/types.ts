@@ -1,8 +1,11 @@
 import type { useOrderWorkflowController } from "./hooks/useOrderWorkflowController";
 
-export type OrderWorkflowController = ReturnType<typeof useOrderWorkflowController>;
-export type WorkflowPanelProps = { controller: OrderWorkflowController };
+type Screen = ReturnType<typeof useOrderWorkflowController>;
+type Panel = "workflowStepper" | "quadReviewPanel" | "headerAxisPanel" | "rowAxisPanel" | "ocrSelectionPanel" | "workflowStatusPanel" | "contextPanel" | "sheetPanel" | "outputPanel";
+export type WorkflowScreenProps = { controller: Screen };
+export type WorkflowPanelProps<K extends Panel> = { controller: Screen[K] };
 
-export type WorkflowViewModel = Pick<OrderWorkflowController,
-  "workflow" | "visibleStep" | "commonJobStatus" | "sheetPayload" | "inspection" | "ocrResults"
->;
+// Shared leaf components use Pick to declare just the values they render.
+export type OrderWorkflowController = Omit<Screen, Panel> & Screen["workflowStatusPanel"]
+  & Screen["contextPanel"] & Screen["sheetPanel"] & Screen["outputPanel"]
+  & Screen["workflowStepper"] & Screen["quadReviewPanel"] & Screen["headerAxisPanel"] & Screen["rowAxisPanel"] & Screen["ocrSelectionPanel"];

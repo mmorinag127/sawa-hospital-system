@@ -1,7 +1,7 @@
 ARG BASE_IMAGE
 # BASE_IMAGE must be the fingerprint-verified backend dependency base, not the
 # deployed backend application image. Every application source is copied below.
-FROM ${BASE_IMAGE}
+FROM ${BASE_IMAGE} AS runtime-base
 USER root
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -21,15 +21,33 @@ RUN for environment in hospital gateway shift school-lunch; do \
 RUN for environment in hospital gateway shift school-lunch; do \
     /opt/agent/$environment/bin/python -m pip install --no-cache-dir --upgrade --no-deps setuptools==84.2.1 || exit 1; \
     done
+
+FROM runtime-base AS hospital-deps
 RUN /opt/agent/hospital/bin/pip install --no-cache-dir httpx==0.28.1 psutil==7.2.2
+
+FROM runtime-base AS gateway-deps
 COPY experiments/agent_assistant/requirements.lock /tmp/agent-requirements.lock
 RUN /opt/agent/gateway/bin/pip install --no-cache-dir -r /tmp/agent-requirements.lock psycopg2-binary==2.9.11
+
+FROM runtime-base AS shift-deps
 COPY agent_runtime/native/shift/backend/requirements.txt /opt/sawa-agent/native/shift/backend/requirements.txt
 RUN /opt/agent/shift/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/shift/backend/requirements.txt
 RUN /opt/agent/shift/bin/pip install --no-cache-dir httpx==0.28.1 psutil==7.2.2
+RUN /opt/agent/shift/bin/pip install --no-cache-dir pyasn1==0.6.5 \
+ && /opt/agent/shift/bin/pip check
+
+FROM runtime-base AS school-lunch-deps
 COPY agent_runtime/native/school-lunch/backend/requirements.txt /opt/sawa-agent/native/school-lunch/backend/requirements.txt
 COPY agent_runtime/school-onnx-requirements.txt /tmp/school-onnx-requirements.txt
 RUN /opt/agent/school-lunch/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/school-lunch/backend/requirements.txt -r /tmp/school-onnx-requirements.txt psutil
+
+FROM runtime-base AS packaged
+COPY --from=hospital-deps /opt/agent/hospital /opt/agent/hospital
+COPY --from=gateway-deps /opt/agent/gateway /opt/agent/gateway
+COPY --from=shift-deps /opt/agent/shift /opt/agent/shift
+COPY --from=school-lunch-deps /opt/agent/school-lunch /opt/agent/school-lunch
+COPY --from=gateway-deps /tmp/agent-requirements.lock /tmp/agent-requirements.lock
+COPY --from=school-lunch-deps /tmp/school-onnx-requirements.txt /tmp/school-onnx-requirements.txt
 # Domain hosts run outside /app with a clean environment. Both OCR interpreters
 # must resolve the sealed ONNX package without inheriting the gateway PYTHONPATH.
 RUN for domain in hospital school-lunch; do \
@@ -37,8 +55,6 @@ RUN for domain in hospital school-lunch; do \
       site="$("$python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"; \
       ln -s /app/yomitoku "$site/yomitoku" && "$python" -I /app/verify_ocr.py || exit 1; \
     done
-RUN /opt/agent/shift/bin/pip install --no-cache-dir pyasn1==0.6.5 \
- && /opt/agent/shift/bin/pip check
 COPY scripts/verify_tls_trust.py /tmp/verify_tls_trust.py
 RUN for environment in hospital gateway shift school-lunch; do \
     /opt/agent/$environment/bin/python /tmp/verify_tls_trust.py --online || exit 1; \

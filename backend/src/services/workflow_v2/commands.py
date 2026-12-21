@@ -434,12 +434,27 @@ def _set_pre_save_check(meta: dict[str, Any], key: str, *, sheet_hash: str, payl
 
 
 
-def _publish_completed_step(workflow: OrderWorkflowState, step: str) -> None:
+def _set_step(workflow: OrderWorkflowState, step: str, headline: str | None, action: str | None) -> None:
     workflow.state = step
-    workflow.headline, workflow.primary_action = _WORKFLOW_STATE_UI[step]
+    workflow.headline = headline
+    workflow.primary_action = action
+
+
+def _publish_completed_step(workflow: OrderWorkflowState, step: str, *, headline: str | None = None) -> None:
+    default, action = ("OCR処理を実行中です", "wait_ocr") if step == "ocr_running" else _WORKFLOW_STATE_UI[step]
+    _set_step(workflow, step, headline if headline is not None else default, action)
     workflow.blockers_json = []
     workflow.warnings_json = []
     workflow.last_transition_at = _now()
+
+
+def _publish_ocr_result(workflow: OrderWorkflowState, error: str | None, detail: str | None, review: dict | None) -> None:
+    if error:
+        _set_step(workflow, "ocr_failed", review["error_user_message"] if review else f"OCR停止: {detail}",
+                  review["recovery_action"] if review else "run_ocr")
+    else:
+        _set_step(workflow, "ocr_completed", *_WORKFLOW_STATE_UI["ocr_completed"])
+    workflow.blockers_json = [error] if error else []
 
 
 def _retire_sheet_outputs(workflow: OrderWorkflowState, *, template_version_id: str | None, clear_checks: bool) -> dict[str, Any]:
@@ -1052,8 +1067,8 @@ def _workflow_v2_meta_or_recovered_lineage_exists(row: OrderWorkflowState, meta:
 
 
 
-def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] | None = None) -> str:
-    state = _normalize_id(row.state)
+def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] | None = None, *, projected_from: str | None = None) -> str:
+    state = _normalize_id(row.state if projected_from is None else projected_from)
     if state in _WORKFLOW_V2_CANONICAL_STATES:
         return state
     if state and state not in _WORKFLOW_V2_LEGACY_STATES:

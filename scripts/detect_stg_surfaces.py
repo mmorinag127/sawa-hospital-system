@@ -109,6 +109,8 @@ def main():
             compared[source] = surfaces([path for path in paths.split("\0") if path])
         selected.append(compared[source][index])
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        if os.environ.get("STG_BUILD_INPUTS") == "1":
+            output.write(f"previous_web_source={sources['frontend'] or ''}\n")
         for name, value in zip(("backend_changed", "frontend_changed"), selected):
             output.write(f"{name}={str(value).lower()}\n")
     print(json.dumps({"base_shas": sources, "source_sha": head,

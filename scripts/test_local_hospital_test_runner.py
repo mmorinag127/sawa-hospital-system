@@ -1509,3 +1509,30 @@ def test_deploy_surface_input_units_cover_shared_files_and_unknowns():
     assert units("agent_runtime/release.json") == ("agent",)
     for path in ("unknown", "ocr_pipeline/main.py", "backend/migrations/001.sql"):
         assert set(units(path)) == {"worker", "producer", "agent", "web"}
+
+
+def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inputs():
+    from stg_web_build import build_inputs, candidate
+    ref = "b" * 40
+    rev = "web-stg-00007-abc"
+    status = {"latestReadyRevisionName": rev, "latestCreatedRevisionName": rev,
+              "traffic": [{"revisionName": rev, "percent": 100}]}
+    descriptor = {"metadata": {"name": rev}}
+    key = build_inputs("agent", {"VERIFIED_BASE": "base-a"})
+    labels = {"sawa.git_sha": ref, "sawa.build_inputs": key}
+
+    def reusable(paths, health=status, revision=descriptor, tags=labels, inputs=key):
+        return candidate("agent", ref, paths, health, revision, tags, inputs)
+
+    web = ["frontend/src/page.tsx"]
+    assert reusable(web)
+    assert not reusable(web, tags={**labels, "sawa.git_sha": "a" * 40})
+    assert not reusable(web, inputs=build_inputs("agent", {"VERIFIED_BASE": "base-b"}))
+    assert not reusable(web, revision={"metadata": {"name": "web-stg-00006-xyz"}})
+    assert not reusable(web, health={**status, "latestCreatedRevisionName": "web-stg-new"})
+    assert not reusable(web, health={**status, "traffic": [{"revisionName": rev, "percent": 80}]})
+    for shared in ("frontend/public/assistant-workflow.css", "backend/src/app.py", "ocr_pipeline/app.py",
+                   "agent_runtime/Dockerfile", "experiments/agent_assistant/runtime.py", "unclassified"):
+        assert not reusable([*web, shared])
+    assert candidate("web", ref, ["agent_runtime/release.json"], status, descriptor, labels, key)
+    assert not candidate("web", ref, ["frontend/public/assistant-workflow.css"], status, descriptor, labels, key)

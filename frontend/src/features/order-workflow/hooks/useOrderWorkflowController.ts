@@ -1,3 +1,4 @@
+import { geometryPresentation } from "../helpers/geometryPresentation";
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource, workflowRevisionTokenFromRead } from "../../../features/orders/workflowContracts";
 import {
@@ -822,59 +823,13 @@ export function useOrderWorkflowController() {
     aggregate: "総量CSV",
   };
 
-  const quadImageSrc = quadReview?.image_png_base64 ? `data:image/png;base64,${quadReview.image_png_base64}` : "";
-
-  const quadImageWidth = Number(quadReview?.image_size?.[0] || 2000);
-
-  const quadImageHeight = Number(quadReview?.image_size?.[1] || 2800);
-
-  const suggestedQuad = (
-    (Array.isArray(quadReview?.suggested_quad_px) && quadReview?.suggested_quad_px?.length === 4)
-      ? quadReview.suggested_quad_px
-      : (Array.isArray(quadReview?.estimate?.refined_quad_px) ? quadReview?.estimate?.refined_quad_px : [])
-  ) as number[][];
-
-  const activeQuad = manualQuadMode ? manualQuadPoints : suggestedQuad;
-
-  const quadPolylinePoints = Array.isArray(activeQuad)
-    ? activeQuad.map((point) => `${Number(point?.[0] || 0)},${Number(point?.[1] || 0)}`).join(" ")
-    : "";
-
-  const headerAxisImageSrc = headerAxisReview?.image_png_base64 ? `data:image/png;base64,${headerAxisReview.image_png_base64}` : "";
-
-  const headerAxisImageWidth = Number(headerAxisReview?.image_size?.[0] || 1400);
-
-  const headerAxisImageHeight = Number(headerAxisReview?.image_size?.[1] || 360);
-
-  const headerAxisCropX0 = Number(headerAxisReview?.crop_box?.[0] || 0);
-
-  const headerAxisCropY0 = Number(headerAxisReview?.crop_box?.[1] || 0);
-
-  const headerAxisYLevels = (Array.isArray(headerAxisReview?.y_levels) ? headerAxisReview?.y_levels : [])
-    .map((value) => Number(value))
-    .filter(Number.isFinite);
-
-  const headerAxisDisplayYLevels = headerAxisYLevels.length
-    ? headerAxisYLevels
-    : [headerAxisCropY0 + headerAxisImageHeight * 0.35, headerAxisCropY0 + headerAxisImageHeight * 0.7];
-
-  const headerAxisExpectedCount = getHeaderAxisExpectedCount();
-
-  const headerAxisCountWarning = headerAxisExpectedCount > 0 && headerAxisXs.length !== headerAxisExpectedCount
-    ? `ヘッダー縦軸の本数がテンプレート期待値と一致していません。期待 ${headerAxisExpectedCount} 本 / 現在 ${headerAxisXs.length} 本。`
-    : "";
-
-  const rowAxisImageSrc = rowAxisReview?.image_png_base64 ? `data:image/png;base64,${rowAxisReview.image_png_base64}` : "";
-
-  const rowAxisImageWidth = Number(rowAxisReview?.image_size?.[0] || 1400);
-
-  const rowAxisImageHeight = Number(rowAxisReview?.image_size?.[1] || 2200);
-
-  const rowAxisQuality = rowAxisReview?.row_height_quality || null;
-
-  const rowAxisWarning = rowAxisQuality?.manual_review_required
-    ? `行の縦幅に外れ値があります。外れ値 ${rowAxisQuality.outlier_count ?? 0} 件 / 中央値 ${rowAxisQuality.median_height ?? "-"}px。行推定を手動確認してください。`
-    : "";
+  const {
+    quadImageSrc, quadImageWidth, quadImageHeight, suggestedQuad, activeQuad, quadPolylinePoints,
+    headerAxisImageSrc, headerAxisImageWidth, headerAxisImageHeight, headerAxisCropX0, headerAxisCropY0,
+    headerAxisYLevels, headerAxisDisplayYLevels, headerAxisExpectedCount, headerAxisCountWarning,
+    rowAxisImageSrc, rowAxisImageWidth, rowAxisImageHeight, rowAxisQuality, rowAxisWarning,
+  } = geometryPresentation(quadReview, manualQuadMode, manualQuadPoints,
+    headerAxisReview, headerAxisXs, getHeaderAxisExpectedCount, rowAxisReview);
 
   const currentFaxVersion = orderDetail?.current_version || null;
 
@@ -890,6 +845,102 @@ export function useOrderWorkflowController() {
 
   const workflowInputReady = Boolean(workflow && workflow.order_id === orderId && workflowRevisionTokenFromRead(workflow));
 
-  return { router, orderId, activeOrderIdRef, workflow, setWorkflow, ocrResetPrompt, setOcrResetPrompt, workflowJobRef, orderDetail, setOrderDetail, faxHistoryLoading, setFaxHistoryLoading, faxHistoryRequestRef, faxHistoryAbortRef, ocrResults, setOcrResults, ocrHistoryBeforeId, setOcrHistoryBeforeId, ocrHistoryLoading, setOcrHistoryLoading, ocrHistoryRequestRef, ocrHistoryAbortRef, inspection, setInspection, rawInspection, setRawInspection, ocrCompletionRefreshRef, ocrDetailRequestRef, ocrDetailAbortRef, rawInspectionRequestRef, rawInspectionAbortRef, rawInspectionOpenRef, rawInspectionJson, contextForm, setContextForm, weekDraft, setWeekDraft, weekOptions, setWeekOptions, weekOptionsLoading, setWeekOptionsLoading, weekOptionsError, setWeekOptionsError, facilityOptions, setFacilityOptions, facilityOptionsLoading, setFacilityOptionsLoading, facilityOptionsError, setFacilityOptionsError, facilityTemplateStatus, setFacilityTemplateStatus, facilityResolvedConfig, setFacilityResolvedConfig, facilityTemplateColumns, setFacilityTemplateColumns, facilityTemplateColumnDraft, setFacilityTemplateColumnDraft, facilityTemplateMessage, setFacilityTemplateMessage, facilityTemplateSaving, setFacilityTemplateSaving, showFacilityTemplateEditor, setShowFacilityTemplateEditor, facilityTemplateSwapLeft, setFacilityTemplateSwapLeft, facilityTemplateSwapRight, setFacilityTemplateSwapRight, expandedCellCopyMode, setExpandedCellCopyMode, expandedCellCopySaving, setExpandedCellCopySaving, showExceptionRange, setShowExceptionRange, customWeekRangeStart, setCustomWeekRangeStart, customWeekRangeEnd, setCustomWeekRangeEnd, sheetJson, setSheetJson, sheetJsonStale, setSheetJsonStale, sheetPayload, setSheetPayloadState, visibleStep, setVisibleStep, visibleStepReady, setVisibleStepReady, leavingAfterConfirmRef, displayEpoch, setDisplayEpoch, displayLoading, setDisplayLoading, displayRequestRef, displayReadyRef, initialDisplayReadRef, summaryDocumentRef, storedQuadReview, setQuadReview, quadReviewLoading, setQuadReviewLoading, quadReviewMessage, setQuadReviewMessage, manualQuadMode, setManualQuadMode, manualQuadPoints, setManualQuadPoints, faxRotation, setFaxRotation, storedHeaderAxisReview, setHeaderAxisReview, headerAxisLoading, setHeaderAxisLoading, headerAxisMessage, setHeaderAxisMessage, headerAxisXs, setHeaderAxisXs, draggingHeaderAxisIndex, setDraggingHeaderAxisIndex, headerAxisTimeoutSeconds, setHeaderAxisTimeoutSeconds, selectedHeaderAxisIndex, setSelectedHeaderAxisIndex, headerAxisAddMode, setHeaderAxisAddMode, storedRowAxisReview, setRowAxisReview, rowAxisLoading, setRowAxisLoading, rowAxisMessage, setRowAxisMessage, rowAxisYs, setRowAxisYs, rowDayBoundaries, setRowDayBoundaries, recognitionReview, setRecognitionReview, recognitionValues, setRecognitionValues, recognitionReviewMode, setRecognitionReviewMode, draggingRowAxisIndex, setDraggingRowAxisIndex, selectedRowAxisIndex, setSelectedRowAxisIndex, rowAxisAddMode, setRowAxisAddMode, storedPdfUrl, setPdfUrl, pdfError, setPdfError, selectedDocumentId, setSelectedDocumentIdState, busy, setBusyState, busyGenerationRef, quadContextGenerationRef, quadReadGenerationRef, quadCommandGenerationRef, quadAliveRef, quadBusyOwnerRef, busyActionRef, setBusy, setSelectedDocumentId, message, setMessage, error, setError, sheetConflict, setSheetConflict, quantityOutputBlocked, setQuantityOutputBlocked, quantityJumpRef, step3LayoutMode, setStep3LayoutMode, ocrPreviewMode, setOcrPreviewMode, preSaveChecks, setPreSaveChecks, preSaveStatus, setPreSaveStatus, focusedSheetCell, setFocusedSheetCell, sheetPayloadRef, setSheetPayload, pendingSheetCellEditsRef, sheetDirtyRef, unsavedSessionRef, sheetEditGenerationRef, refreshGenerationRef, workflowRevisionRef, selectedOcrResultRef, workflowEditorVersionsRef, sheetDirty, setSheetDirty, ocrConfidenceDisplayMode, setOcrConfidenceDisplayMode, sheetAutoEditResult, setSheetAutoEditResult, localAnomalyReview, setLocalAnomalyReview, selectedAutoEditIndex, setSelectedAutoEditIndex, selectedAnomalyIndex, setSelectedAnomalyIndex, columnFillTarget, setColumnFillTarget, columnFillValue, setColumnFillValue, swapLeftColumn, setSwapLeftColumn, swapRightColumn, setSwapRightColumn, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset, setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt, setOcrPrompt, downloadMessage, setDownloadMessage, outputPreview, setOutputPreview, outputPreviewMessage, setOutputPreviewMessage, outputPreviewLoading, setOutputPreviewLoading, overlayImageSize, setOverlayImageSize, overlayImageRef, sheetAutoEditPollRef, sheetAutoEditJobInputRef, selectedOcr, documentVersionOptions, currentDocumentId, effectiveSelectedDocumentId, effectiveFaxRotation, quadContextRef, quadSourceRef, quadAuth, workingInputGenerationRef, pageOperationGenerationRef, facilitySaveGenerationRef, copySaveGenerationRef, facilityReadGenerationRef, capturePageOwner, ownsPageContext, ownsPageInput, outputGenerationsRef, outputEditorSignature, captureActionInput, ownsActionInput, captureOutputInput, outputOwnersRef, ownsOutputInput, retireOutput, beginOutput, ownsOutputPopup, captureOutputPopup, pdfSourceOwnerRef, recognitionReviewOwnerRef, pdfUrl, renderedInputGeneration, axisReadGenerationRef, captureAxisOwner, ownsAxisInput, axisSourceRef, captureQuadOwner, ownsQuadContext, ownsQuadInput, quadSource, quadReview, headerAxisReview, rowAxisReview, selectedDocumentVersion, invalidateSheetPreSaveChecks, markSheetDirty, markSheetJsonStale, markSheetClean, editorVersion, hasDirtyWorkflowEditor, hasUnsavedWorkflowInput, navigation, confirmWorkflowReplacement, beginWorkflowEditorEdit, finishWorkflowEditorEdit, adoptReadWorkflow, canAdoptReadEditorInput, captureWorkflowInputVersion, workflowMutationConfig, workflowFromMutationResponse, adoptOwnWorkflowCommandResponse, createActionBoundary, executeWorkflowMutation, executeSheetValidation, discardSheetDraft, retireReplacedWorkflowInput, applyPreSaveState, selectedOcrSheetReviewBaseUrl, selectedOcrOverlayUrl, step3SheetReviewImageUrl, step3PreviewImageUrl, step3PreviewPdfUrl, canRenderSheetReviewValues, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet, getHeaderAxisTimeoutMs, getHeaderAxisExpectedCount, selectedWeekValue, contextSuggestion, selectedWeekRange, effectiveWeekStart, effectiveWeekEnd, contextFacilityResolution, contextReady, workflowContextConfirmed, facilityConfigReadKey, facilityConfigReadKeyRef, facilitySaveReadOwnerRef, facilityConfigLoadedKey, setFacilityConfigLoadedKey, workflowBlockers, menuAmountResolution, menuAmountBlocker, menuAmountUnresolved, nativeStatusOwner, commonJobStatus, quantityContentEditable, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewStep, geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, currentStateLabel, canReviewQuad, quadReviewRequired, stepLabels, ocrPrerequisiteBlockers, selectedFacility, workflowFacilityOption, workflowFacilityLabel, contextFacilityLabel, facilityTemplateMissing, facilityTemplateDirty, facilityTemplateQuantitySummary, facilityTemplateColumnsUnresolved, facilityTemplateReadyForOcr, quantityColumnOptions, bagRows, bagSummaryRows, bagSummaryGroups, anomalyReview, pendingQuantityKeys, jumpToQuantityReview, anomalyWarnings, anomalyCellMap, autoEditPatches, autoEditCellMap, ocrOverlayItemMap, targetCells, targetCellMap, focusedTargetCell, overlayCoordinateMax, overlayCoordinateTransform, resolveTargetOverlayBox, renderedTargetCells, sheetReviewItems, focusedTargetBox, focusedField, focusedFieldAliases, focusedRowBox, focusedColumnBox, resolvedLlmModel, applyWeekValue, applyCanonicalFacilityContext, applyContextSuggestion, refreshAll, loadFaxHistoryPage, loadOcrHistoryPage, loadOcrResultDetail, loadRawInspection, loadFacilityTemplateStatus, runAction, loadRecognitionReview, saveRecognitionReview, openRecognitionResume, loadRecognitionAcceptance, acceptRecognitionReview, recognitionDisplayCells, canEditRecognitionReview, beginRecognitionEdit, closeRecognitionReview, confirmContext, updateFacilityTemplateColumn, applyFacilityTemplateColumnSwap, applySelectedFacilityTemplateColumnSwap, appendFacilityTemplateColumn, deleteFacilityTemplateColumn, saveFacilityTemplateColumns, updateExpandedCellCopyMode, applyCustomWeekRange, loadQuadReview, saveQuadAndRerun, loadAxisReview, saveAxisAndRerun, loadHeaderAxisReview, saveHeaderAxisAndRerun, loadRowAxisReview, saveRowAxisAndRerun, handleQuadImageClick, headerAxisPointerToCanvasX, moveHeaderAxis, normalizeHeaderAxisXs, addHeaderAxisAt, deleteSelectedHeaderAxis, resetHeaderAxisXs, handleHeaderAxisPointerMove, handleHeaderAxisCanvasClick, rowAxisPointerToCanvasY, normalizeRowAxisYs, moveRowAxis, addRowAxisAt, deleteSelectedRowAxis, resetRowAxisYs, handleRowAxisPointerMove, handleRowAxisCanvasClick, runOcr, selectOcr, deleteOcr, resetOcrSelection, confirmOcrReset, restoreOcrSelection, generateSheetFromSelectedOcr, getSheetPayloadForAction, refreshSheetJsonForDetails, flushPendingSheetCellEdits, updateSheetCell, focusSheetInput, confirmQuantityBlank, handleSheetInputKeyDown, selectAnomalyWarning, selectAutoEditPatch, fillQuantityColumn, swapQuantityColumns, applyVisibleOcrSuggestions, readOwnedSheetJob, acceptSheetJobStatus, readSheetConflict, settleOwnedSheetJob, pollSheetAutoEditJob, proposeSheetAutoEdit, applySheetAutoEditPatches, applySingleSheetAutoEditPatch, dismissSingleSheetAutoEditPatch, applyAnomalyCorrections, applySingleAnomalyCorrection, dismissSingleAnomalyWarning, saveSheet, runBagging, runAnomalyReview, showSheetReview, finalConfirm, extractFilename, openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview, quadImageSrc, quadImageWidth, quadImageHeight, suggestedQuad, activeQuad, quadPolylinePoints, headerAxisImageSrc, headerAxisImageWidth, headerAxisImageHeight, headerAxisCropX0, headerAxisCropY0, headerAxisYLevels, headerAxisDisplayYLevels, headerAxisExpectedCount, headerAxisCountWarning, rowAxisImageSrc, rowAxisImageWidth, rowAxisImageHeight, rowAxisQuality, rowAxisWarning, currentFaxVersion, faxVersionCount, faxVersionLabel, selectedFaxVersionLabel, workflowInputReady, recognitionReviewReason };
-
+  return {
+    router, orderId, workflow, visibleStep, setVisibleStep, quadContextGenerationRef, message, error,
+    sheetConflict, sheetEditGenerationRef, workflowRevisionRef, sheetDirty, effectiveSelectedDocumentId,
+    workingInputGenerationRef, outputEditorSignature, captureOutputInput, ownsOutputInput,
+    effectiveWeekStart, menuAmountResolution, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction,
+    geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, workflowInputReady,
+    rawInspection, rawInspectionJson, navigation, currentStateLabel, loadRawInspection,
+    workflowStepper: {
+      visibleStep, setVisibleStep, stepLabels,
+    },
+    quadReviewPanel: {
+      quadReviewLoading, quadReviewMessage, manualQuadMode, setManualQuadMode, manualQuadPoints,
+      setManualQuadPoints, busy, quadReview, beginWorkflowEditorEdit, loadQuadReview, saveQuadAndRerun,
+      handleQuadImageClick, quadImageSrc, quadImageWidth, quadImageHeight, suggestedQuad, activeQuad,
+      quadPolylinePoints,
+    },
+    headerAxisPanel: {
+      setVisibleStep, headerAxisLoading, headerAxisMessage, setHeaderAxisMessage, headerAxisXs,
+      setDraggingHeaderAxisIndex, headerAxisTimeoutSeconds, setHeaderAxisTimeoutSeconds,
+      selectedHeaderAxisIndex, setSelectedHeaderAxisIndex, headerAxisAddMode, setHeaderAxisAddMode, busy,
+      message, headerAxisReview, loadHeaderAxisReview, saveHeaderAxisAndRerun, deleteSelectedHeaderAxis,
+      resetHeaderAxisXs, handleHeaderAxisPointerMove, handleHeaderAxisCanvasClick, headerAxisImageSrc,
+      headerAxisImageWidth, headerAxisImageHeight, headerAxisCropX0, headerAxisCropY0,
+      headerAxisDisplayYLevels, headerAxisExpectedCount, headerAxisCountWarning,
+    },
+    rowAxisPanel: {
+      setVisibleStep, rowAxisLoading, rowAxisMessage, setRowAxisMessage, rowAxisYs, rowDayBoundaries,
+      setRowDayBoundaries, setDraggingRowAxisIndex, selectedRowAxisIndex, setSelectedRowAxisIndex,
+      rowAxisAddMode, setRowAxisAddMode, busy, message, rowAxisReview, beginWorkflowEditorEdit,
+      loadRowAxisReview, saveRowAxisAndRerun, deleteSelectedRowAxis, resetRowAxisYs,
+      handleRowAxisPointerMove, handleRowAxisCanvasClick, rowAxisImageSrc, rowAxisImageWidth,
+      rowAxisImageHeight, rowAxisWarning,
+    },
+    ocrSelectionPanel: {
+      ocrResults, ocrHistoryBeforeId, ocrHistoryLoading, setVisibleStep, displayLoading, displayReadyRef,
+      pdfError, busy, setError, ocrPreviewMode, setOcrPreviewMode, selectedOcr, pdfUrl, canReviewQuad,
+      loadOcrHistoryPage, loadOcrResultDetail, openRecognitionResume, loadRecognitionAcceptance,
+      selectOcr, deleteOcr,
+    },
+    workflowStatusPanel: {
+      orderId, workflow, ocrResults, inspection, setVisibleStep, busy, setError, selectedOcr, navigation,
+      workflowBlockers, commonJobStatus, quantityContentEditable, ocrJobErrorMessage, ocrJobRecoveryAction,
+      geometryReviewStep, geometryReviewPending, recognitionReviewPending, currentStateLabel, canReviewQuad,
+      workflowFacilityLabel, refreshAll, loadOcrResultDetail, openRecognitionResume, currentFaxVersion,
+      faxVersionLabel, ocrResetPrompt, setOcrResetPrompt, confirmOcrReset, recognitionReview,
+      recognitionValues, setRecognitionValues, recognitionReviewMode, capturePageOwner, ownsPageInput,
+      recognitionReviewOwnerRef, saveRecognitionReview, acceptRecognitionReview, recognitionDisplayCells,
+      canEditRecognitionReview, beginRecognitionEdit, closeRecognitionReview,
+    },
+    contextPanel: {
+      orderId, workflow, orderDetail, faxHistoryLoading, contextForm, setContextForm, weekDraft,
+      weekOptions, weekOptionsLoading, weekOptionsError, facilityOptions, facilityOptionsLoading,
+      facilityOptionsError, facilityTemplateStatus, facilityTemplateColumnDraft, facilityTemplateMessage,
+      facilityTemplateSaving, showFacilityTemplateEditor, setShowFacilityTemplateEditor,
+      facilityTemplateSwapLeft, setFacilityTemplateSwapLeft, facilityTemplateSwapRight,
+      setFacilityTemplateSwapRight, expandedCellCopyMode, expandedCellCopySaving, showExceptionRange,
+      setShowExceptionRange, customWeekRangeStart, setCustomWeekRangeStart, customWeekRangeEnd,
+      setCustomWeekRangeEnd, setQuadReview, setManualQuadPoints, setFaxRotation, pdfError, busy,
+      setSelectedDocumentId, error, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset,
+      setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt,
+      setOcrPrompt, documentVersionOptions, effectiveSelectedDocumentId, effectiveFaxRotation,
+      workingInputGenerationRef, pdfUrl, navigation, confirmWorkflowReplacement, beginWorkflowEditorEdit,
+      selectedWeekValue, contextSuggestion, contextFacilityResolution, contextReady,
+      workflowContextConfirmed, ocrPrerequisiteBlockers, selectedFacility, workflowFacilityLabel,
+      contextFacilityLabel, facilityTemplateMissing, facilityTemplateDirty, facilityTemplateQuantitySummary,
+      facilityTemplateColumnsUnresolved, facilityTemplateReadyForOcr, applyWeekValue,
+      applyCanonicalFacilityContext, applyContextSuggestion, loadFaxHistoryPage, confirmContext,
+      applySelectedFacilityTemplateColumnSwap, appendFacilityTemplateColumn, saveFacilityTemplateColumns,
+      updateExpandedCellCopyMode, applyCustomWeekRange, runOcr, resetOcrSelection, restoreOcrSelection,
+      selectedFaxVersionLabel, updateFacilityTemplateColumn, applyFacilityTemplateColumnSwap,
+      deleteFacilityTemplateColumn,
+    },
+    sheetPanel: {
+      workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale,
+      setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy,
+      step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty,
+      step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet,
+      canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode,
+      generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank,
+      proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, saveSheet, runAnomalyReview,
+      showSheetReview, pdfError, ocrPreviewMode, setOcrPreviewMode, focusedSheetCell, setOverlayImageSize,
+      overlayImageRef, selectedOcr, step3PreviewPdfUrl, canRenderSheetReviewValues, sheetReviewItems,
+      focusedTargetBox, focusedRowBox, focusedColumnBox, message, error, ocrConfidenceDisplayMode,
+      setOcrConfidenceDisplayMode, sheetAutoEditResult, selectedAutoEditIndex, selectedAnomalyIndex,
+      columnFillTarget, setColumnFillTarget, columnFillValue, setColumnFillValue, swapLeftColumn,
+      setSwapLeftColumn, swapRightColumn, setSwapRightColumn, quantityColumnOptions, anomalyReview,
+      ocrOverlayItemMap, selectAnomalyWarning, selectAutoEditPatch, fillQuantityColumn, swapQuantityColumns,
+      applyVisibleOcrSuggestions, applySingleSheetAutoEditPatch, dismissSingleSheetAutoEditPatch,
+      applySingleAnomalyCorrection, dismissSingleAnomalyWarning, setFocusedSheetCell, pendingQuantityKeys,
+      anomalyCellMap, autoEditCellMap, flushPendingSheetCellEdits, updateSheetCell, handleSheetInputKeyDown,
+    },
+    outputPanel: {
+      orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked,
+      downloadMessage, outputPreview, outputPreviewMessage, outputPreviewLoading, menuAmountUnresolved,
+      bagRows, bagSummaryGroups, pendingQuantityKeys, jumpToQuantityReview, runBagging, finalConfirm,
+      openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview,
+    },
+  };
 }

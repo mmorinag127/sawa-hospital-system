@@ -14,7 +14,7 @@ import type { WorkflowPanelProps } from "../types";
 import { OcrResetDialog } from "./OcrResetDialog";
 import { RecognitionReviewDialog } from "./RecognitionReviewDialog";
 
-export function WorkflowStatusPanel({ controller }: WorkflowPanelProps) {
+export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflowStatusPanel">) {
   const { orderId, workflow, ocrResults, inspection, setVisibleStep, busy, setError, selectedOcr, navigation, workflowBlockers, commonJobStatus, quantityContentEditable, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewStep, geometryReviewPending, recognitionReviewPending, currentStateLabel, canReviewQuad, workflowFacilityLabel, refreshAll, loadOcrResultDetail, openRecognitionResume, currentFaxVersion, faxVersionLabel } = controller;
   return (<section className="panel state-panel">
         <div className="state-panel-main">

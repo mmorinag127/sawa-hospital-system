@@ -342,12 +342,7 @@ def run_bagging(order_id: str, *, confirm: bool = False) -> tuple[dict[str, Any]
                 session.rollback()
             return result, error
         _write_workflow_meta(workflow, meta)
-        workflow.state = "output_review"
-        workflow.headline = "袋分け結果と出力内容を確認してください"
-        workflow.primary_action = "final_confirm"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "output_review", headline="袋分け結果と出力内容を確認してください")
         revision_error = _finalize_workflow_mutation(session, workflow)
         if revision_error:
             return {"workflow": _serialize_workflow(workflow)}, revision_error

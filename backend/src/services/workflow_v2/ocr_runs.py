@@ -117,9 +117,7 @@ def _refresh_ocr_prerequisite_state(
     ocr_job_id = _normalize_id(meta.get("ocr_job_id"))
     ocr_job = session.get(OcrJob, ocr_job_id) if ocr_job_id else None
     if blocker:
-        row.state = "ocr_blocked"
-        row.headline = _ocr_prerequisite_headline(blocker)
-        row.primary_action = "run_ocr"
+        state._set_step(row, "ocr_blocked", _ocr_prerequisite_headline(blocker), "run_ocr")
         row.blockers_json = [blocker]
         row.warnings_json = []
         row.last_transition_at = _now()
@@ -128,9 +126,7 @@ def _refresh_ocr_prerequisite_state(
     if row.state == "ocr_blocked" or any(item in _OCR_PREREQUISITE_BLOCKERS for item in current_blockers) or (
         row.state == "ocr_failed" and _is_prerequisite_failure_job(ocr_job)
     ):
-        row.state = "context_confirmed"
-        row.headline = "施設・週次・テンプレートが確定しました"
-        row.primary_action = "run_ocr"
+        state._set_step(row, "context_confirmed", *state._WORKFLOW_STATE_UI["context_confirmed"])
         row.blockers_json = [
             item
             for item in current_blockers
@@ -222,7 +218,7 @@ def mark_ocr_run_queued(
 
         def finalize_queue_blocker(blocker: str, job: OcrJob | None = None, *, prerequisite: bool = False, invalidate_sources: bool = True) -> tuple[dict[str, Any], str | None]:
             if prerequisite:
-                workflow.state = "ocr_blocked"
+                state._set_step(workflow, "ocr_blocked", workflow.headline, workflow.primary_action)
             else:
                 _apply_template_lineage_blocker(workflow, blocker, invalidate_sources=invalidate_sources)
             _write_workflow_meta(workflow, meta)
@@ -352,12 +348,7 @@ def mark_ocr_run_queued(
         # until the operator explicitly selects the new evidence.
         workflow.template_version_id = template_version.id
         session.flush()
-        workflow.state = "ocr_running"
-        workflow.headline = "OCR処理を実行中です"
-        workflow.primary_action = "wait_ocr"
-        workflow.blockers_json = []
-        workflow.warnings_json = []
-        workflow.last_transition_at = _now()
+        state._publish_completed_step(workflow, "ocr_running")
         meta["ocr_job_id"] = normalized_job_id
         if workflow_attempt_id is not None:
             meta["ocr_job_attempt_id"] = workflow_attempt_id
@@ -509,18 +500,11 @@ def mark_ocr_run_completed(
         if normalized_error:
             from src.services.ocr_row_recovery_service import failure_details
             geometry_review = failure_details(normalized_error)
-            workflow.state = "ocr_failed"
             detail = _normalize_id((ocr_job.metrics or {}).get("error_detail")) or normalized_error
-            workflow.headline = geometry_review["error_user_message"] if geometry_review else f"OCR停止: {detail}"
-            workflow.primary_action = geometry_review["recovery_action"] if geometry_review else "run_ocr"
-            workflow.blockers_json = [normalized_error]
-            workflow.warnings_json = []
+            state._publish_ocr_result(workflow, normalized_error, detail, geometry_review)
         else:
-            workflow.state = "ocr_completed"
-            workflow.headline = "OCR結果が作成されました。正解OCRを一つ選択してください"
-            workflow.primary_action = "select_ocr"
-            workflow.blockers_json = []
-            workflow.warnings_json = []
+            state._publish_ocr_result(workflow, None, None, None)
+        workflow.warnings_json = []
         workflow.template_version_id = workflow_template_version_id or workflow.template_version_id
         workflow.last_transition_at = _now()
         meta["ocr_job_id"] = normalized_job_id

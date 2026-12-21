@@ -346,21 +346,13 @@ def set_expanded_cell_copy_mode(order_id: str, mode: str) -> tuple[dict[str, Any
         if _normalize_id(order.status) == "確定":
             order.status = "要確認"
         if workflow.draft_id:
-            workflow.state = "sheet_saved"
-            workflow.headline = "拡大セル設定を変更しました。保存済みシートを保持しています。出力を再確認してください"
-            workflow.primary_action = "run_bagging"
+            state._set_step(workflow, "sheet_saved", "拡大セル設定を変更しました。保存済みシートを保持しています。出力を再確認してください", "run_bagging")
         elif workflow.evidence_run_id:
-            workflow.state = "ocr_selected"
-            workflow.headline = "拡大セル設定を変更しました。選択OCRからシートを作成できます"
-            workflow.primary_action = "edit_sheet"
+            state._set_step(workflow, "ocr_selected", "拡大セル設定を変更しました。選択OCRからシートを作成できます", "edit_sheet")
         elif _workflow_meta_has_confirmed_context(meta) and _workflow_meta_has_resolved_template(meta):
-            workflow.state = "context_confirmed"
-            workflow.headline = "拡大セル設定を変更しました。OCRを実行してください"
-            workflow.primary_action = "run_ocr"
+            state._set_step(workflow, "context_confirmed", "拡大セル設定を変更しました。OCRを実行してください", "run_ocr")
         else:
-            workflow.state = "uploaded"
-            workflow.headline = "PDFと施設・週次を確認してください"
-            workflow.primary_action = "confirm_context"
+            state._set_step(workflow, "uploaded", "PDFと施設・週次を確認してください", "confirm_context")
         workflow.last_transition_at = _now()
         _write_workflow_meta(workflow, meta)
         revision_error = _finalize_workflow_mutation(session, workflow, retired_bagging_proof=prior_proof)
@@ -447,10 +439,7 @@ def select_ocr_result(
             if workflow.state == "ocr_failed" and KEY in (ocr_result.artifact_manifest_json or {}):
                 # Reconcile only the reviewed OCR failure, using existing lineage
                 # and saved-sheet readiness. Unrelated blockers remain visible.
-                previous_state = workflow.state
-                workflow.state = "draft_ready"
-                next_state = _canonical_workflow_v2_state(workflow, meta)
-                workflow.state = previous_state
+                next_state = _canonical_workflow_v2_state(workflow, meta, projected_from="draft_ready")
                 next_headline, next_action = _WORKFLOW_STATE_UI.get(next_state, (workflow.headline, workflow.primary_action))
                 review_blockers = {"evidence_unusable", "ocr_result_execution_lineage_mismatch", "hakodate_ocr_quantity_unresolved"}
                 remaining = [item for item in (workflow.blockers_json or []) if item not in review_blockers]
@@ -463,12 +452,8 @@ def select_ocr_result(
                     remaining.append(resolution["blocker"])
                 # Source capture may refresh this identity-map row. Publish the
                 # transition only after all shared readiness reads have finished.
-                workflow.state = next_state
-                workflow.headline = next_headline
-                workflow.primary_action = next_action
+                state._set_step(workflow, next_state, next_headline, "edit_sheet" if remaining else next_action)
                 workflow.blockers_json = remaining
-                if remaining:
-                    workflow.primary_action = "edit_sheet"
             workflow.last_transition_at = _now()
             revision_error = _finalize_workflow_mutation(session, workflow)
             return _serialize_workflow(workflow), revision_error
@@ -537,9 +522,9 @@ def reset_ocr_selection(order_id: str, *, actor: str) -> tuple[dict[str, Any] | 
         workflow.evidence_run_id = None
         workflow.draft_id = None
         workflow.confirmed_snapshot_id = None
-        workflow.state = "context_confirmed" if _workflow_meta_has_confirmed_context(meta) else "uploaded"
-        workflow.headline = "履歴を保持してOCR選択を解除しました。OCRを再実行してください"
-        workflow.primary_action = "run_ocr" if workflow.state == "context_confirmed" else "confirm_context"
+        next_step = "context_confirmed" if _workflow_meta_has_confirmed_context(meta) else "uploaded"
+        state._set_step(workflow, next_step, "履歴を保持してOCR選択を解除しました。OCRを再実行してください",
+                        _WORKFLOW_STATE_UI[next_step][1])
         workflow.blockers_json = []
         workflow.warnings_json = []
         workflow.confidence_band = None
@@ -669,13 +654,10 @@ def delete_ocr_result(order_id: str, ocr_result_id: str) -> tuple[dict[str, Any]
             workflow.draft_id = None
             workflow.confirmed_snapshot_id = None
             meta = _workflow_meta(workflow)
-            workflow.state = (
-                "context_confirmed"
-                if _workflow_meta_has_confirmed_context(meta) and _workflow_meta_has_resolved_template(meta)
-                else "uploaded"
-            )
-            workflow.headline = "正解OCRが削除されました。OCRを再実行してください"
-            workflow.primary_action = "run_ocr"
+            next_step = "context_confirmed" if (
+                _workflow_meta_has_confirmed_context(meta) and _workflow_meta_has_resolved_template(meta)
+            ) else "uploaded"
+            state._set_step(workflow, next_step, "正解OCRが削除されました。OCRを再実行してください", "run_ocr")
             workflow.blockers_json = []
             workflow.warnings_json = []
             meta["bagging_result_id"] = None

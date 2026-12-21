@@ -1,6 +1,6 @@
 """Compatibility facade for output services."""
 from src.services._compat_facade import install_compat_facade
-from .output import state, normalization, menu_projection, accepted_inputs, bagging, xlsx_package, delivery, labels, weekly_weight, bundles
+from .output import menu_sources, state, normalization, menu_projection, accepted_inputs, bagging, xlsx_package, delivery, labels, weekly_weight, bundles
 
 from .output.state import (
     Alignment,
@@ -135,6 +135,15 @@ from .output.normalization import (
     _validate_accepted_read_receipt,
     _workflow_v2_materialization_candidate,
 )
+from .output.menu_sources import (
+    _source_snapshot,
+    _capture_output_sources,
+    _read_captured_menu_defaults,
+    _validate_output_sources,
+    _collect_current_menu_items_for_week,
+    _collect_current_menu_entries_for_week,
+    _resolve_current_menu_defaults,
+)
 from .output.menu_projection import (
     _apply_bag_size_defaults,
     _apply_bagging_exceptions,
@@ -151,11 +160,8 @@ from .output.menu_projection import (
     _build_menu_entry_indexes,
     _build_monthly_entry_physical_rows,
     _canonical_monthly_entry_menu_name,
-    _capture_output_sources,
     _captured_monthly_categories,
     _clear_stale_menu_qty_from_monthly_entry,
-    _collect_current_menu_entries_for_week,
-    _collect_current_menu_items_for_week,
     _derived_accessory,
     _exception_applies,
     _is_daily_label_garnish_category,
@@ -174,15 +180,11 @@ from .output.menu_projection import (
     _normalize_ocr_text,
     _normalize_output_daypart,
     _normalize_rule_text,
-    _read_captured_menu_defaults,
     _resolve_bag_types,
-    _resolve_current_menu_defaults,
     _resolve_monthly_entry_by_source_row,
     _rule_applies,
     _select_menu_item_for_line,
-    _source_snapshot,
     _split_garnish_name,
-    _validate_output_sources,
     build_order_lines_for_outputs,
 )
 from .output.accepted_inputs import (
@@ -377,5 +379,5 @@ from .output.bundles import (
     rebuild_bags,
 )
 
-_SUBMODULES = (state, normalization, menu_projection, accepted_inputs, bagging, xlsx_package, delivery, labels, weekly_weight, bundles,)
+_SUBMODULES = (state, menu_sources, normalization, menu_projection, accepted_inputs, bagging, xlsx_package, delivery, labels, weekly_weight, bundles,)
 install_compat_facade(__name__, _SUBMODULES, live_attrs={'OUTPUT_DIR': (state, 'OUTPUT_DIR')})

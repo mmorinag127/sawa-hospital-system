@@ -7,7 +7,7 @@ import { SheetReviewOverlay } from "./SheetReviewOverlay";
 import { SheetReviewTools } from "./SheetReviewTools";
 import { SheetGrid } from "./SheetGrid";
 
-export function SheetPanel({ controller }: WorkflowPanelProps) {
+export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
   const { workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale, setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy, step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty, step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet, canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode, generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank, proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, saveSheet, runAnomalyReview, showSheetReview } = controller;
   return (<section className="panel step3-panel">
           {displayLoading ? <p role="status">編集シートを取得中...</p> : null}
