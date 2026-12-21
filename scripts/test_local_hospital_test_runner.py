@@ -457,6 +457,28 @@ class ReceiptContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Map backend changes'):
             select_modules(RUNNER.ROOT, ['scripts/verify_stg_ocr_upload.py', 'backend/unmapped.py'])
 
+    def test_supplemental_sources_are_real_and_reach_their_declared_modules(self):
+        from backend_test_scope import direct_imports, select_modules
+        root = RUNNER.ROOT
+        index = direct_imports(root)
+        config = json.loads((root / 'infra/ci/staging_backend_scope.json').read_text())
+        for source, targets in config['supplemental_targets'].items():
+            with self.subTest(source=source):
+                self.assertTrue((root / source).is_file())
+                scope = select_modules(root, [source], import_index=index)
+                self.assertTrue(set(targets) <= set(scope['modules']))
+        for source, target in (
+            ('scripts/diagnose_reviewed_ocr.py', 'unit/test_reviewed_ocr_diagnostic.py'),
+            ('scripts/verify_stg_monthly_menus.py', 'unit/test_stg_monthly_menu_verification.py'),
+            ('backend/src/db.py', 'unit/test_db_engine_config.py'),
+            ('backend/src/api/menu_rules.py', 'contract/test_menu_rule_openapi_contract.py'),
+            ('backend/tests/integration/sqlite_fixture_template.py', 'integration/test_sqlite_fixture_template.py'),
+            ('scripts/import_prod_menu_upload_to_stg.py', 'unit/test_prod_monthly_menu_saved_import.py'),
+            ('backend/src/services/ocr_registry_service.py', 'unit/test_ocr_registry_retirement.py'),
+            ('backend/src/services/_compat_facade.py', 'unit/test_compat_facade.py'),
+        ):
+            self.assertIn('backend/tests/' + target, config['supplemental_targets'][source])
+
     def test_guard_exception_usage_and_retained_failure_are_selected_once(self):
         from backend_test_scope import select_modules
         target = ('backend/tests/integration/test_workflow_state_service.py::'
