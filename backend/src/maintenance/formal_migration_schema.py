@@ -260,8 +260,17 @@ def read_catalog(connection, *, inspector=None):
             # Missing reflection entries are failures, never empty constraints.
             tables[name] = _clean({key: values[(None, name)] for key, values in reflected.items()})
     else:
+        # Keep dialect-native ordering and predicate representation for ordinary
+        # indexes. Only expression indexes require the separate DDL reader.
+        expression_tables = set()
+        if connection.dialect.name == "sqlite":
+            expression_tables = set(connection.exec_driver_sql(
+                "SELECT DISTINCT i.tbl_name FROM sqlite_schema AS i "
+                "JOIN pragma_index_xinfo(i.name) AS k ON k.cid=-2 "
+                "WHERE i.type='index' AND i.sql IS NOT NULL"
+            ).scalars())
         for name in names:
-            if connection.dialect.name == "sqlite":
+            if name in expression_tables:
                 unique, indexes = sqlite_index_catalog(connection, name)
             else:
                 unique, indexes = inspector.get_unique_constraints(name), inspector.get_indexes(name)

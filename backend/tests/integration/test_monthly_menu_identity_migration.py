@@ -691,3 +691,14 @@ def test_sqlite_expression_catalog_roundtrip_and_rejection_without_reflection_wa
         create_recognized_index(connection, LEGACY_INDEX)
         with pytest.raises(MonthlyMenuIdentitySchemaError):
             require_canonical_identity_schema(connection)
+
+
+def test_sqlite_ordinary_partial_index_keeps_dialect_representation():
+    from src.maintenance.formal_migration_schema import _clean, read_catalog
+    with sa.create_engine("sqlite://").begin() as connection:
+        connection.exec_driver_sql("CREATE TABLE records (a INTEGER UNIQUE, b TEXT UNIQUE)")
+        connection.exec_driver_sql("CREATE UNIQUE INDEX active_record ON records(a) WHERE b IS NOT NULL")
+        inspector = sa.inspect(connection)
+        actual = read_catalog(connection)["tables"]["records"]
+        assert actual["indexes"] == _clean(inspector.get_indexes("records"))
+        assert actual["unique"] == _clean(inspector.get_unique_constraints("records"))
