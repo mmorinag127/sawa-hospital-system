@@ -1,4 +1,7 @@
 """Normalization implementation for output_builder."""
+from src.services.order_flow import OrderSource
+from src.services.processing_rules import ProcessingRules
+from src.services.order_snapshot import confirmed_output
 from .state import Any
 
 from . import state as state
@@ -513,13 +516,16 @@ def _accepted_output_candidate(order: dict, *, write_session=None) -> dict:
         workflow = session.get(OrderWorkflowState, order_id)
         if workflow is None or not workflow.draft_id:
             raise ValueError("accepted saved sheet missing")
-        draft = session.get(OrderSheetDraft, workflow.draft_id)
-        if draft is None or draft.order_id != order_id:
+        draft = OrderSource.selected(order_id, workflow).draft(session)
+        if draft is None:
             raise ValueError("accepted saved sheet mismatch")
         if not draft.template_version_id or workflow.template_version_id != draft.template_version_id:
             raise ValueError("accepted template identity missing or mismatched")
-        candidate = _workflow_v2_materialization_candidate(session, order, workflow, draft)
-        _validate_accepted_read_receipt(session, order_id, workflow, draft, candidate)
+        candidate = _stored_bagging_candidate(session, order, workflow, draft)
+        sealed = _validate_accepted_read_receipt(session, order_id, workflow, draft, candidate)
+        if sealed is not None:
+            from copy import deepcopy
+            return deepcopy(sealed)
         return candidate
 
 
@@ -551,8 +557,7 @@ def _validate_accepted_read_receipt(session, order_id, workflow, draft, candidat
     if (workflow.confirmed_snapshot_id or workflow.state == "confirmed" or order.status == "確定"
             or meta.get("confirmed_snapshot_id") or (isinstance(output, dict) and output.get("confirmed_snapshot_id"))):
         snapshot = session.get(OrderConfirmedSnapshot, workflow.confirmed_snapshot_id) if workflow.confirmed_snapshot_id else None
-        _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, current_input, candidate)
-        return
+        return _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, current_input, candidate)
     _, start = _accepted_bagging_start_input(meta, workflow.revision, candidate)
     if (start.get("order_id") != order_id or start.get("draft_id") != draft.id
             or start.get("evidence_run_id") != evidence.id):
@@ -577,18 +582,13 @@ def _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, curr
     if snapshot is None or snapshot.order_id != order_id or snapshot.saved_sheet_id != current_input["draft_id"]:
         raise ValueError("output original confirmed receipt missing")
     payload = snapshot.snapshot_json
-    if not isinstance(payload, dict) or snapshot.snapshot_digest != _canonical_payload_digest(payload):
-        raise ValueError("output original confirmed receipt mismatch")
+    sealed = confirmed_output(snapshot, candidate)
     if order_output_artifact_service.confirmed_snapshot_artifact_payloads(session, snapshot, expected_order_id=order_id) is None:
         raise ValueError("output original confirmed artifact mismatch")
     if not snapshots_equal(payload.get("saved_sheet"), current_input["draft"]["draft_sheet_json"]) or payload.get("selected_ocr_result_id") != current_input["evidence_run_id"] or snapshot.template_version_id != current_input["draft"]["template_version_id"]:
         raise ValueError("output original confirmed sheet mismatch")
-    bagging = payload.get("bagging_result", {})
-    # The top-level candidate also carries the final materialization input receipt.
-    # Compare the accepted bagging candidate; the snapshot digest covers both.
     if (snapshot.bagging_result_id != meta.get("bagging_result_id")
-            or snapshot.output_bundle_id != meta.get("output_bundle_id")
-            or not snapshots_equal(bagging.get("materialization_candidate"), candidate)):
+            or snapshot.output_bundle_id != meta.get("output_bundle_id")):
         raise ValueError("output original confirmed candidate mismatch")
     order = session.get(Order, order_id)
     current_lines = [_serialize_materialized_order_line(line) for line in sorted(order.lines, key=lambda line: line.id)]
@@ -598,6 +598,7 @@ def _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, curr
             or not snapshots_equal(current_lines, sorted(saved_lines, key=lambda line: line["id"]))
             or any(line.confirmed_snapshot_id != snapshot.id for line in order.lines)):
         raise ValueError("output original confirmed lines mismatch")
+    return sealed
 
 
 
@@ -623,6 +624,10 @@ def _workflow_v2_materialization_candidate(
     imported = get_binding(session, order["id"], template_version_id=order.get("template_version_id"))
     if imported is not None:
         return output_candidate(imported)
+    return _stored_bagging_candidate(session, order, workflow, draft)
+
+
+def _stored_bagging_candidate(session, order, workflow, draft):
     meta = workflow.secondary_actions_json if isinstance(workflow.secondary_actions_json, dict) else {}
     workflow_meta = meta.get("workflow_v2") if isinstance(meta.get("workflow_v2"), dict) else {}
     workflow_meta = order_output_artifact_service.enrich_workflow_meta_with_artifacts(session, workflow_meta, expected_order_id=order["id"])
@@ -652,16 +657,15 @@ def _workflow_v2_materialization_candidate(
     if bagging_result.get("materialization_digest") != _canonical_payload_digest(candidate):
         raise ValueError("saved-sheet acceptance receipt mismatch")
     configured = candidate["configured_input"]
-    if not isinstance(configured.get("facility"), dict) or not isinstance(configured.get("policy"), dict):
-        raise ValueError("saved-sheet acceptance configuration incomplete")
+    rules = ProcessingRules.captured(configured, error="saved-sheet acceptance configuration incomplete")
     authored = configured.get("selected_authored_version")
     if not isinstance(authored, dict):
         raise ValueError("saved-sheet acceptance authored version missing")
     selected = config_service.validate_selected_authored_facility_config(
-        configured["facility"].get("facility_id"), authored,
+        rules.facility.get("facility_id"), authored,
     )
     from src.services.workflow_attempt_guard_service import snapshots_equal
-    if not snapshots_equal(selected, configured["facility"]):
+    if not snapshots_equal(selected, rules.facility):
         raise ValueError("saved-sheet acceptance configuration mismatch")
     from copy import deepcopy
     return deepcopy(candidate)

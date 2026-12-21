@@ -1,5 +1,6 @@
 """Confirmation implementation for order_workflow_v2_service."""
 from __future__ import annotations
+from src.services.order_snapshot import confirmation_payload
 from .commands import _selected_draft
 from .commands import Any
 
@@ -11,8 +12,6 @@ from .commands import (
     OrderSheetDraft,
     candidate_menu_amount_resolution,
     copy,
-    hashlib,
-    json,
     order_output_artifact_service,
     session_scope,
 )
@@ -40,7 +39,6 @@ from .materialization import (
     _canonical_payload_digest,
     _current_bagging_result,
     _order_line_digest,
-    _serialize_materialized_order_line,
 )
 
 
@@ -191,21 +189,11 @@ def confirm_prepared(session, order, workflow, meta, confirmed_by):
     invalidate_orders_cache = getattr(order_service_module, "_invalidate_orders_cache", None)
     if callable(invalidate_orders_cache):
         invalidate_orders_cache()
-    snapshot_json = {
-        "source": "workflow_v2",
-        "order_id": order.id,
-        "template_version_id": draft_template_version_id or workflow_template_version_id or None,
-        "selected_ocr_result_id": workflow.evidence_run_id,
-        "saved_sheet_id": draft.id,
-        "saved_sheet": draft.draft_sheet_json if isinstance(draft.draft_sheet_json, dict) else {},
-        "bagging_result": bagging_result,
-        "output_bundle": output_bundle,
-        "materialization_candidate": materialization_candidate,
-        "order_lines": [_serialize_materialized_order_line(line) for line in materialized_lines],
-    }
-    digest = hashlib.sha256(
-        json.dumps(snapshot_json, ensure_ascii=False, sort_keys=True).encode("utf-8")
-    ).hexdigest()
+    snapshot_json = confirmation_payload(
+        order, workflow, draft, draft_template_version_id or workflow_template_version_id or None,
+        bagging_result, output_bundle, materialization_candidate, materialized_lines,
+    )
+    digest = _canonical_payload_digest(snapshot_json)
     snapshot = OrderConfirmedSnapshot(
         id=_new_id("OCS"),
         order_id=order.id,

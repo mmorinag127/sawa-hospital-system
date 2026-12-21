@@ -142,6 +142,7 @@ export const describeWorkflowBlocker = (code: string) => {
   return labels[normalized] || normalized;
 };
 
+// Older API responses predate server-provided navigation.
 export const stepIndexForState = (state?: string | null) => {
   const normalized = String(state || "").trim();
   if (["uploaded", "context_confirmed", "ocr_blocked", "ocr_running", "ocr_failed"].includes(normalized)) return 1;

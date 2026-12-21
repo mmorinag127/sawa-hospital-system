@@ -12,6 +12,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
  && rm -rf /var/lib/apt/lists/*
 COPY agent_runtime/create-environment.sh /tmp/create-environment.sh
 
+# Hospital HTTP service. No assistant gateway, other businesses or trial data.
+FROM runtime-base AS hospital-api
+COPY backend/src /app/src
+COPY backend/alembic.ini /app/alembic.ini
+COPY backend/alembic /app/alembic
+COPY backend/migrations /app/migrations
+COPY backend/pyproject.toml /app/pyproject.toml
+COPY ocr_pipeline /app/ocr_pipeline
+COPY scripts/verify_tls_trust.py /tmp/verify_tls_trust.py
+RUN python /tmp/verify_tls_trust.py --online && python /app/verify_ocr.py \
+ && python -c 'from src.maintenance.formal_migration_schema import formal_revision_chain; from src.maintenance.prepared_migration_source import write; write(formal_revision_chain()[-1])' \
+ && python -m compileall -q src migrations ocr_pipeline
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+ENV SAWA_PREPARED_RUNTIME=1
+CMD ["uvicorn", "src.http_entrypoint:app", "--host", "0.0.0.0", "--port", "8080", "--ws", "none"]
+
 FROM runtime-base AS hospital-deps
 RUN sh /tmp/create-environment.sh hospital --system-site-packages
 RUN /opt/agent/hospital/bin/pip install --no-cache-dir httpx==0.28.1 psutil==7.2.2

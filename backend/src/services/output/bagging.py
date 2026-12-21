@@ -1,5 +1,6 @@
 """Bagging implementation for output_builder."""
 
+from src.services.processing_rules import ProcessingRules
 from . import state as state
 from .state import (
     Any,
@@ -402,9 +403,8 @@ def build_bag_rows_for_outputs(
     frozen_lines = build_order_lines_for_outputs(order, accepted_candidate=accepted)
     if order_lines is not None and order_lines != frozen_lines:
         raise ValueError("accepted output lines mismatch")
-    if not isinstance(configured.get("facility"), dict) or not isinstance(configured.get("policy"), dict):
-        raise ValueError("accepted bag configuration missing")
-    resolved_facility_config = configured["facility"]
+    rules = ProcessingRules.captured(configured, error="accepted bag configuration missing")
+    resolved_facility_config = rules.facility
     if facility_config is not None and facility_config != resolved_facility_config:
         raise ValueError("accepted bag configuration mismatch")
 
@@ -422,15 +422,14 @@ def build_bag_rows_for_materialization(
     """Generate new rows only for an explicit materialization command."""
     if not isinstance(order_lines, list):
         raise ValueError("producer output lines required")
-    if not isinstance(configured_input.get("facility"), dict) or not isinstance(configured_input.get("policy"), dict):
-        raise ValueError("accepted bag configuration missing")
-    resolved_facility_config = configured_input["facility"]
+    rules = ProcessingRules.captured(configured_input, error="accepted bag configuration missing")
+    resolved_facility_config = rules.facility
     if facility_config is not None and facility_config != resolved_facility_config:
         raise ValueError("accepted bag configuration mismatch")
     facility_id = order.get("facility")
 
-    packaging_policy = resolved_facility_config.get("packaging_policy", {})
-    quantity_rules = configured_input["policy"].get("quantity_rules", {})
+    packaging_policy = rules.packaging
+    quantity_rules = rules.quantities
 
     resolved_lines = order_lines
     order_for_outputs = {**order, "lines": resolved_lines}

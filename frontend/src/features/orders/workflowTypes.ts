@@ -7,6 +7,7 @@ export type WorkflowV2 = {
   revision?: number | null;
   source?: string | null;
   state: string;
+  navigation?: { step: 1 | 2 | 3 | 4; scope: "summary" | "ocr" | "sheet" | "output" };
   headline?: string | null;
   primary_action?: string | null;
   selected_ocr_result_id?: string | null;

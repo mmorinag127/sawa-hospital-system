@@ -189,8 +189,13 @@ const { orderId } = runtime;
     if (staleRead) return;
     if (!workflowRes.data) throw new Error("workflow 読取応答が不正です。");
     const initial = displayScope === "initial";
-    const initialStep = stepIndexForState(workflowRes.data.state);
-    const expectedScope = initial ? (initialStep === 2 ? "ocr" : initialStep === 3 ? "sheet" : initialStep === 4 ? "output" : "summary") : displayScope;
+    const navigation = workflowRes.data.navigation;
+    const initialStep = navigation ? navigation.step : stepIndexForState(workflowRes.data.state);
+    const scopeForStep = (["summary", "ocr", "sheet", "output"] as const)[initialStep - 1];
+    if (!scopeForStep || (navigation && navigation.scope !== scopeForStep)) {
+      throw new Error("注文の表示手順が一致しません。注文画面を再読込してください。");
+    }
+    const expectedScope = initial ? scopeForStep : displayScope;
     if (inspectionRes.data.display_scope !== expectedScope) throw new Error("表示範囲の読取応答が不正です。");
     if ((initial || transition) && expectedScope !== "summary" && !inspectionRes.data.loaded_sections?.includes(expectedScope)) {
       throw new Error("表示範囲の読取応答が不完全です。");
@@ -911,10 +916,10 @@ export function useOrderWorkflowEffect34(runtime: WorkflowRuntime) {
   const { workflow, setVisibleStep, setVisibleStepReady, geometryReviewStep, geometryReviewPending } = runtime;
   useEffect(() => {
     if (workflow?.state) {
-      setVisibleStep(geometryReviewPending ? geometryReviewStep : stepIndexForState(workflow.state));
+      setVisibleStep(geometryReviewPending ? geometryReviewStep : (workflow.navigation?.step ?? stepIndexForState(workflow.state)));
       setVisibleStepReady(true);
     }
-  }, [workflow?.state, geometryReviewPending, geometryReviewStep]);
+  }, [workflow?.state, workflow?.navigation?.step, geometryReviewPending, geometryReviewStep]);
 }
 
 export function useOrderWorkflowEffect35(runtime: WorkflowRuntime) {

@@ -10,6 +10,7 @@ import pytest
 
 from test_modernization_real_bagging_confirmation import actual_bagging, owned_bagging
 from test_modernization_workflow_surface_parity import database_snapshot, surface
+from src.services.output import normalization
 from src.models.order_output_artifact import OrderBaggingResult
 from src.services import order_output_artifact_service as artifacts
 from src.services import order_workflow_v2_service as workflow
@@ -67,7 +68,7 @@ def test_construction_exception_is_not_reclassified(owned_bagging, monkeypatch):
         # Fault injection immediately at construction, not a successful mock.
         raise cause
 
-    monkeypatch.setattr(output, "_workflow_v2_materialization_candidate", reject)
+    monkeypatch.setattr(normalization, "_stored_bagging_candidate", reject)
     with pytest.raises(ValueError) as caught:
         output._accepted_output_candidate({"id": fixture.order_id})
     assert caught.value is cause

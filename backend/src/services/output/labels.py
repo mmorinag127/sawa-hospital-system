@@ -2,6 +2,7 @@
 from .state import Path
 from .state import dt_date
 
+from src.services.processing_rules import ProcessingRules
 from . import state as state
 from .state import (
     Alignment,
@@ -898,19 +899,20 @@ def _prepare_output_context(
     imported = accepted_candidate.get("initial_saved_import") is not None
     if imported:
         include_ocr_menu_meta = False
-    facility_config = accepted_candidate["configured_input"]["facility"]
+    rules = ProcessingRules.captured(accepted_candidate.get("configured_input"), error="accepted output facility configuration missing")
+    facility_config = rules.facility
     if timings is not None:
         timings["prepare_facility_config_ms"] = round((time.perf_counter() - facility_started) * 1000, 1)
     if not facility_config:
         raise ValueError("accepted output facility configuration missing")
 
-    packaging_policy = facility_config.get("packaging_policy", {})
-    label_profile = facility_config.get("label_profile", {})
+    packaging_policy = rules.packaging
+    label_profile = rules.labels
     invoice_template = _resolve_captured_invoice_template(facility_config, order_id=order_id,
         accepted_candidate=accepted_candidate) if require_invoice else None
     facility_config = _label_config_with_receipt(facility_config, accepted_candidate.get("label_comparison"))
     policy_started = time.perf_counter()
-    quantity_rules = accepted_candidate["configured_input"]["policy"].get("quantity_rules", {})
+    quantity_rules = rules.quantities
     if timings is not None:
         timings["prepare_ingest_policy_ms"] = round((time.perf_counter() - policy_started) * 1000, 1)
 

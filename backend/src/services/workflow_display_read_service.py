@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import JSON, case, cast, column, func, literal, or_, select, true, type_coerce
 
+from src.services.order_flow import OrderSource, phase, present
 from src.db import retain_read_models, session_scope
 from src.models.ocr_job import OcrJob
 from src.models.order import Order
@@ -62,7 +63,7 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
             return "selected_ocr_missing"
         if evidence.template_version_id != version:
             return "template_version_mismatch"
-    if canonical == "confirmed" or workflow._workflow_state_requires_saved_sheet(canonical):
+    if phase(canonical).confirmed or phase(canonical).sheet:
         saved = _saved_reference(session, OrderSheetDraft, state.draft_id, order.id,
                                 OrderSheetDraft.template_version_id, OrderSheetDraft.base_evidence_run_id,
                                 OrderSheetDraft.edited_at, OrderSheetDraft.created_at)
@@ -75,8 +76,8 @@ def _reference_error(session, order, state, meta, *, reads=None, include_overlay
         if saved.base_evidence_run_id != state.evidence_run_id:
             return "saved_sheet_evidence_lineage_mismatch"
     for model, key, required, prefix in (
-        (workflow.OrderBaggingResult, "bagging_result_id", canonical == "confirmed" or workflow._workflow_state_requires_bagging(canonical), "bagging_result"),
-        (workflow.OrderOutputBundle, "output_bundle_id", canonical == "confirmed" or workflow._workflow_state_requires_output_review(canonical), "output_bundle"),
+        (workflow.OrderBaggingResult, "bagging_result_id", phase(canonical).confirmed or phase(canonical).bagging, "bagging_result"),
+        (workflow.OrderOutputBundle, "output_bundle_id", phase(canonical).confirmed or phase(canonical).review, "output_bundle"),
     ):
         if not required and not meta.get(key):
             continue
@@ -354,12 +355,9 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
                             state=workflow._canonical_workflow_v2_state(state, meta)))
             serialized["ocr_job"], serialized["ocr_job_binding_error"], serialized["common_job_status"] = workflow._inspection_call("display_job", _job_summary, session, order, state, meta)
         serialized["validation_state"] = "references_only"
+        present(serialized)
         if scope == "initial":
-            current_state = serialized.get("state")
-            scope = ("ocr" if current_state == "ocr_completed" else
-                     "sheet" if current_state == "ocr_selected" else
-                     "output" if current_state in {"sheet_saved", "bagging_ready", "bagging_confirmed", "output_review", "confirmed"} else
-                     "summary")
+            scope = serialized["navigation"]["scope"]
         workflow._inspection_next("display_header")
         from src.services.order_serialization_service import order_version_metadata_page
         version_page = order_version_metadata_page(session, order.id, selected_document_id=selected_document_id)
@@ -379,10 +377,7 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
                     "versions_next_before_id": version_page['next_before_id'],
                     "current_version": version_page['current_version']},
                   "ocr_result_count": count, "loaded_sections": [],
-                  "artifact_lineage": {"selected_ocr_result_id": state.evidence_run_id if state else None,
-                    "saved_sheet_id": state.draft_id if state else None,
-                    "confirmed_snapshot_id": state.confirmed_snapshot_id if state else None,
-                    "bagging_result_id": meta.get("bagging_result_id"), "output_bundle_id": meta.get("output_bundle_id")}}
+                  "artifact_lineage": OrderSource.selected(order.id, state).lineage(meta)}
         review_sheet = None
         if state and state.draft_id:
             saved = reads.get("saved_sheet") if "saved_sheet" in reads else _saved_reference(

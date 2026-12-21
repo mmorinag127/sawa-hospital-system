@@ -1,4 +1,5 @@
 """Accepted inputs implementation for output_builder."""
+from src.services.order_flow import OrderSource
 from .state import Path
 
 from . import state as state
@@ -164,8 +165,8 @@ def _workflow_v2_lines_for_outputs(
             if not workflow.draft_id:
                 raise ValueError("workflow-v2 saved sheet is missing")
             # A persisted draft is the canonical source even in legacy workflow states.
-            draft = session.get(OrderSheetDraft, workflow.draft_id)
-            if draft is None or draft.order_id != order_id:
+            draft = OrderSource.selected(order_id, workflow).draft(session)
+            if draft is None:
                 raise ValueError("workflow-v2 saved sheet is missing")
             workflow_template_version_id = str(getattr(workflow, "template_version_id", "") or "").strip()
             draft_template_version_id = str(getattr(draft, "template_version_id", "") or "").strip()

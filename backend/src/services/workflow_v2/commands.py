@@ -1,6 +1,7 @@
 """Commands implementation for order_workflow_v2_service."""
 from __future__ import annotations
 
+from src.services.order_flow import OrderSource, phase, present, transition as _set_step, _WORKFLOW_STATE_UI
 from src.staging_data import order_runtime_setting as _runtime_setting
 
 
@@ -213,18 +214,6 @@ _WORKFLOW_V2_LEGACY_STATES = {
 }
 
 
-_WORKFLOW_STATE_UI: dict[str, tuple[str | None, str | None]] = {
-    "uploaded": ("PDFから施設・週次を確認してください", "confirm_context"),
-    "context_confirmed": ("施設・週次・テンプレートが確定しました", "run_ocr"),
-    "ocr_completed": ("OCR結果が作成されました。正解OCRを一つ選択してください", "select_ocr"),
-    "ocr_selected": ("正解OCRが選択されました", "edit_sheet"),
-    "sheet_saved": ("シートが保存されました", "run_bagging"),
-    "bagging_ready": ("袋分け結果を確認してください", "confirm_bagging"),
-    "output_review": ("出力内容を確認してください", "final_confirm"),
-    "confirmed": ("注文が確定されました", None),
-}
-
-
 _OCR_PROGRESS_STEPS: dict[str, tuple[int, str]] = {
     "queued": (1, "OCR準備中"),
     "document_load": (2, "PDF読込"),
@@ -432,12 +421,6 @@ def _set_pre_save_check(meta: dict[str, Any], key: str, *, sheet_hash: str, payl
     checks[key] = entry
     meta["pre_save_checks"] = checks
 
-
-
-def _set_step(workflow: OrderWorkflowState, step: str, headline: str | None, action: str | None) -> None:
-    workflow.state = step
-    workflow.headline = headline
-    workflow.primary_action = action
 
 
 def _publish_completed_step(workflow: OrderWorkflowState, step: str, *, headline: str | None = None) -> None:
@@ -998,7 +981,7 @@ def _serialize_workflow(
     confirmed_snapshot_id = row.confirmed_snapshot_id or (
         _normalize_id(output_bundle.get("confirmed_snapshot_id")) if output_bundle else None
     )
-    return {
+    return present({
         "order_id": row.order_id,
         "revision": _workflow_revision(row),
         "state": row.state,
@@ -1030,7 +1013,7 @@ def _serialize_workflow(
         "warnings": list(row.warnings_json or []),
         "updated_at": _serialize_datetime(row.last_transition_at),
         "source": "workflow_v2",
-    }
+    })
 
 
 
@@ -1076,22 +1059,10 @@ def _canonical_workflow_v2_state(row: OrderWorkflowState, meta: dict[str, Any] |
     workflow_meta = meta if isinstance(meta, dict) else _workflow_meta(row)
     if not _workflow_v2_meta_or_recovered_lineage_exists(row, workflow_meta):
         return state
-    if row.confirmed_snapshot_id:
-        return "confirmed"
-    if _confirmed_snapshot_id_from_meta(workflow_meta):
-        return "confirmed"
-    if _normalize_id(workflow_meta.get("output_bundle_id")) and isinstance(workflow_meta.get("output_bundle"), dict):
-        return "output_review"
-    if _normalize_id(workflow_meta.get("bagging_result_id")) and isinstance(workflow_meta.get("bagging_result"), dict):
-        return "bagging_ready"
-    if row.draft_id:
-        return "sheet_saved"
-    if row.evidence_run_id:
-        return "ocr_selected"
-    if _workflow_meta_has_confirmed_context(workflow_meta):
-        return "context_confirmed"
-    return state or "uploaded"
-
+    return OrderSource.selected(row.order_id, row).recovered_state(
+        workflow_meta, confirmed_id=_confirmed_snapshot_id_from_meta(workflow_meta),
+        context_ready=_workflow_meta_has_confirmed_context(workflow_meta), previous=state,
+    )
 
 
 def _apply_canonical_workflow_state_projection(
@@ -1113,7 +1084,7 @@ def _apply_canonical_workflow_state_projection(
     projected["warnings"] = []
     projected["legacy_state"] = current_state or None
     projected["source"] = "workflow_v2_lineage_projection"
-    return projected
+    return present(projected)
 
 
 
@@ -1202,38 +1173,24 @@ def _workflow_blocker_projection(serialized: dict[str, Any], error: str) -> dict
         projected["state"] = normalized_error
         projected["headline"] = normalized_error
         projected["primary_action"] = "confirm_context"
-    return projected
+    return present(projected)
 
 
 
 def _workflow_state_requires_selected_ocr(state: str) -> bool:
-    return state in {
-        "ocr_selected",
-        "sheet_saved",
-        "bagging_ready",
-        "output_review",
-        "confirmed",
-    }
-
+    return phase(state).evidence
 
 
 def _workflow_state_requires_saved_sheet(state: str) -> bool:
-    return state in {
-        "sheet_saved",
-        "bagging_ready",
-        "output_review",
-    }
-
+    return phase(state).sheet
 
 
 def _workflow_state_requires_bagging(state: str) -> bool:
-    return state in {"bagging_ready", "output_review"}
-
+    return phase(state).bagging
 
 
 def _workflow_state_requires_output_review(state: str) -> bool:
-    return state in {"output_review"}
-
+    return phase(state).review
 
 
 def _workflow_lineage_error(
@@ -1395,10 +1352,7 @@ def _serialize_workflow_checked(
 
 def _selected_draft(session, order: Order, workflow: OrderWorkflowState) -> OrderSheetDraft | None:
     """Only the workflow pointer selects a draft. Never substitute order history."""
-    if not workflow.draft_id:
-        return None
-    draft = session.get(OrderSheetDraft, workflow.draft_id)
-    return draft if draft is not None and draft.order_id == order.id else None
+    return OrderSource.selected(order.id, workflow).draft(session)
 
 
 def _get_order_or_error(session: Any, order_id: str) -> tuple[Order | None, str | None]:
@@ -1572,7 +1526,7 @@ def _finalize_workflow_mutation(
 
 
 def _serialize_uninitialized_workflow(order: Order) -> dict[str, Any]:
-    return {
+    return present({
         "order_id": order.id,
         "revision": 0,
         "state": "not_initialized",
@@ -1597,7 +1551,7 @@ def _serialize_uninitialized_workflow(order: Order) -> dict[str, Any]:
         "warnings": [],
         "updated_at": None,
         "source": "workflow_v2_projection",
-    }
+    })
 
 
 

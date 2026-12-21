@@ -5,6 +5,7 @@ from .menu_sources import (
     _capture_output_sources,
     _read_captured_menu_defaults,
 )
+from src.services.processing_rules import ProcessingRules
 from . import state as state
 from .state import (
     Any,
@@ -956,8 +957,7 @@ def build_order_lines_for_outputs(
             raise ValueError("accepted output facility receipt missing")
         return daily_output_override_service.apply_overrides_to_lines(copied, facility_id)
     configured = producer_candidate.get("configured_input")
-    if not isinstance(configured, dict) or not isinstance(configured.get("facility"), dict) or not isinstance(configured.get("policy"), dict):
-        raise ValueError("bagging captured configuration required")
+    ProcessingRules.captured(configured, error="bagging captured configuration required")
     total_started = time.perf_counter()
     facility_id = configured["facility"].get("facility_id")
     if not isinstance(facility_id, str) or not facility_id.strip():
