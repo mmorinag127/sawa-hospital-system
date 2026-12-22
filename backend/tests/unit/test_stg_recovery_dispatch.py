@@ -24,6 +24,9 @@ def central_step(step):
                       .replace("GCP_WORKLOAD_IDENTITY_PROVIDER_STG", "GCP_WORKLOAD_IDENTITY_PROVIDER")
                       .replace("= mmorinag127/sawa-hospital-system", "= mmorinag127/sawa-platform")
                       .replace("= refs/heads/develop", "= refs/heads/main"))
+    if step.get("id") == "build":
+        step["run"] = "".join(line for line in step["run"].splitlines(True)
+                              if not line.strip().startswith(("--build-arg SHIFT_WEB_PROXY_TARGET=", "--build-arg SCHOOL_LUNCH_WEB_PROXY_TARGET=")))
     if step.get("uses") == "actions/checkout@v6":
         step.setdefault("with", {}).update(repository="mmorinag127/sawa-hospital-system",
                                            ref="${{ inputs.expected_source_sha }}")

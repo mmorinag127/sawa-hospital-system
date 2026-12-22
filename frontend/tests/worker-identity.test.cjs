@@ -49,15 +49,16 @@ test("user bearer and cookie survive removal of client service credentials", () 
   assert.equal(result.has("x-serverless-authorization"), false);
 });
 
-test("IAM routes use the handler for both API prefixes, preserving dedicated portal and sibling services", async () => {
+test("IAM routes use the handler for both API prefixes, preserving the dedicated portal only", async () => {
   const env = {SAWA_WORKER_IAM:"1", API_PROXY_TARGET:worker, SHIFT_WEB_PROXY_TARGET:"https://shift.example",
     PORTAL_AUTH_PROXY_TARGET:"https://portal.example", SCHOOL_LUNCH_WEB_PROXY_TARGET:"https://school.example"};
   const config = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../next.config.js"), "utf8"), {module:config, process:{env}, __dirname});
   const routes = (await config.exports.rewrites()).beforeFiles;
   assert.ok(!routes.some(r => r.destination.startsWith(worker)));
-  for (const prefix of ["https://portal.example", "https://school.example", "https://shift.example"]) {
-    assert.ok(routes.some(r => r.destination.startsWith(prefix)));
+  assert.ok(routes.some(r => r.destination.startsWith("https://portal.example")));
+  for (const prefix of ["https://school.example", "https://shift.example"]) {
+    assert.ok(!routes.some(r => r.destination.startsWith(prefix)));
   }
 });
 

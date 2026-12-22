@@ -11,7 +11,7 @@ from detect_stg_surfaces import affected_units
 
 def build_inputs(component, env):
     keys = {
-        "web": ("PORTAL_AUTH_PROXY_TARGET", "WORKER_URL", "SHIFT_WEB_URL", "SCHOOL_LUNCH_WEB_URL", "GOOGLE_OAUTH_CLIENT_ID"),
+        "web": ("PORTAL_AUTH_PROXY_TARGET", "WORKER_URL", "GOOGLE_OAUTH_CLIENT_ID"),
         "agent": ("VERIFIED_BASE",),
     }[component]
     if not all(env.get(key) for key in keys):
