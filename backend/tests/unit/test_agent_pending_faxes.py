@@ -56,6 +56,7 @@ def test_pending_queue_has_no_first_hundred_cutoff_and_hides_secrets(isolated_fo
             original_filename='synthetic.pdf', storage_uri='not-a-real-source', received_at=datetime(2026, 10, 19), status='failed'))
     queue = ingest.pending_faxes()
     assert queue['total'] == 105
+    assert all(item['received_date_jst'] == '2026-10-19' for item in queue['items'])
     assert queue['items'][-1]['id'] == 'component-104'
     assert all('lease_token' not in item and 'storage_uri' not in item for item in queue['items'])
 
@@ -90,3 +91,13 @@ def test_review_queue_includes_unconfirmed_ocr_but_never_confirmed_orders(isolat
                 original_filename='synthetic.pdf',storage_uri='synthetic-non-ocr-source',
                 received_at=datetime(2026,10,19),status='completed',current_order_id=ident))
     assert {item['id'] for item in ingest.review_faxes()['items']} == {'review-uploaded','review-ready_for_review'}
+
+
+@pytest.mark.parametrize('instant, day', [
+    ('2026-12-31T14:59:59.999999', '2026-12-31'),
+    ('2026-12-31T15:00:00', '2027-01-01'),
+    ('2027-01-01T00:00:00+09:00', '2027-01-01'),
+])
+def test_pending_fax_receipt_day_in_japan(instant, day):
+    from datetime import datetime
+    assert ingest._fax_received_date(datetime.fromisoformat(instant)) == day

@@ -2,7 +2,7 @@ from src.staging_data import order_runtime_setting as _runtime_setting
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import Any
 
 
@@ -40,6 +40,13 @@ from src.services import order_service, week_candidate_service
 router = APIRouter()
 
 
+def _fax_received_date(value: datetime) -> str:
+    # UploadedPdf stores UTC without an offset, including browser ISO uploads.
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone(timedelta(hours=9))).date().isoformat()
+
+
 @router.get("/pending-faxes", dependencies=[Depends(require_role("operator"))])
 def pending_faxes():
     """Unfinished intake and OCR results awaiting workflow confirmation; no cutoff."""
@@ -54,6 +61,7 @@ def pending_faxes():
                 (UploadedPdf.status == "completed") & or_(OrderWorkflowState.state != "confirmed", OrderWorkflowState.order_id.is_(None))
             )).order_by(UploadedPdf.received_at, UploadedPdf.id)).scalars().all()
         items = [{"id": row.id, "name": row.original_filename, "facility": row.facility_name,
+                  "received_date_jst": _fax_received_date(row.received_at),
                   "facility_id": row.facility_hint, "week": row.week_hint, "status": row.status,
                   "sha256": row.content_sha256, "order_id": row.current_order_id,
                   "document_id": row.current_document_id, "skip_ocr": row.skip_ocr} for row in rows]
