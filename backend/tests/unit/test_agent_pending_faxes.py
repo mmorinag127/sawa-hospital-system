@@ -56,7 +56,7 @@ def test_pending_queue_has_no_first_hundred_cutoff_and_hides_secrets(isolated_fo
             original_filename='synthetic.pdf', storage_uri='not-a-real-source', received_at=datetime(2026, 10, 19), status='failed'))
     queue = ingest.pending_faxes()
     assert queue['total'] == 105
-    assert all(item['received_date_jst'] == '2026-10-19' for item in queue['items'])
+    assert queue['unknown_weeks'] == 105 and queue['weeks'] == []
     assert queue['items'][-1]['id'] == 'component-104'
     assert all('lease_token' not in item and 'storage_uri' not in item for item in queue['items'])
 
@@ -93,32 +93,24 @@ def test_review_queue_includes_unconfirmed_ocr_but_never_confirmed_orders(isolat
     assert {item['id'] for item in ingest.review_faxes()['items']} == {'review-uploaded','review-ready_for_review'}
 
 
-@pytest.mark.parametrize('instant, day', [
-    ('2026-12-31T14:59:59.999999', '2026-12-31'),
-    ('2026-12-31T15:00:00', '2027-01-01'),
-    ('2027-01-01T00:00:00+09:00', '2027-01-01'),
-])
-def test_pending_fax_receipt_day_in_japan(instant, day):
+def test_pending_order_week_is_independent_of_receipt_time(isolated_formal_schema):
     from datetime import datetime
-    assert ingest._fax_received_date(datetime.fromisoformat(instant)) == day
-
-
-def test_pending_period_includes_both_japan_days(isolated_formal_schema):
-    from datetime import date, datetime
     from src.db import session_scope
     from src.models.uploaded_pdf import UploadedPdf
+    first = '2026-12@2026-12-01~2026-12-05'
+    second = '2026-12@2026-12-06~2026-12-12'
     with session_scope() as session:
-        for i, instant in enumerate(['2026-12-30T14:59:59','2026-12-30T15:00:00',
-                                     '2027-01-01T14:59:59','2027-01-01T15:00:00']):
+        for i, hint in enumerate([first, second, None, '2026-12', first]):
             session.add(UploadedPdf(id=str(i), message_id=f'period-{i}', content_sha256='component-hash',
-                original_filename='synthetic.pdf', storage_uri='not-a-real-source',
-                received_at=datetime.fromisoformat(instant), status='pending'))
-    start, end = date(2026,12,31), date(2027,1,1)
-    for a,b,expected in [(start,end,['1','2']),(start,None,['1','2','3']),(None,end,['0','1','2']),
-                         (start,start,['1']),(None,None,['0','1','2','3'])]:
-        result=ingest.pending_faxes(a,b)
-        assert [item['id'] for item in result['items']]==expected
-        assert result['total']==len(expected)
-    with pytest.raises(HTTPException) as error:
-        ingest.pending_faxes(end,start)
-    assert error.value.status_code==422
+                original_filename='synthetic.pdf', storage_uri='not-a-real-source', week_hint=hint,
+                received_at=datetime(2026, 11, 1 if i < 4 else 29), status='pending'))
+    result = ingest.pending_faxes(first)
+    assert result['selected_week'] == first
+    assert [item['id'] for item in result['items']] == ['0', '4']
+    assert result['weeks'] == [dict(week=second, count=1), dict(week=first, count=2)]
+    assert result['unknown_weeks'] == 2
+    assert ingest.pending_faxes()['total'] == 5
+    for invalid in ('2026-12', '2026-12@2026-12-06~2026-12-01', ''):
+        with pytest.raises(HTTPException) as error:
+            ingest.pending_faxes(invalid)
+        assert error.value.status_code == 422

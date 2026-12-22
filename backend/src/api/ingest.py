@@ -2,7 +2,7 @@ from src.staging_data import order_runtime_setting as _runtime_setting
 
 import asyncio
 import json
-from datetime import date, datetime, timezone, timedelta
+from datetime import datetime
 from typing import Any
 
 
@@ -40,41 +40,37 @@ from src.services import order_service, week_candidate_service
 router = APIRouter()
 
 
-def _fax_received_date(value: datetime) -> str:
-    # UploadedPdf stores UTC without an offset, including browser ISO uploads.
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone(timedelta(hours=9))).date().isoformat()
-
-
 @router.get("/pending-faxes", dependencies=[Depends(require_role("operator"))])
-def pending_faxes(received_from: date | None = None, received_to: date | None = None):
-    """Filter the registered intake by inclusive Japan calendar dates."""
-    if received_from and received_to and received_from > received_to:
-        raise HTTPException(status_code=422, detail="終了日は開始日以降にしてください")
-    def midnight(day):
-        return datetime.combine(day, datetime.min.time()) - timedelta(hours=9)
+def pending_faxes(week: str | None = None):
+    """Group registered FAXes by the order week captured before processing."""
+    from collections import Counter
     from src.models.uploaded_pdf import UploadedPdf
-    bounds = []
-    if received_from and received_from > date.min:
-        bounds.append(UploadedPdf.received_at >= midnight(received_from))
-    if received_to and received_to < date.max:
-        bounds.append(UploadedPdf.received_at < midnight(received_to + timedelta(days=1)))
+    from src.services.sheet_week_service import parse_sheet_week_value
+
+    def valid_week(value):
+        month, start, end = parse_sheet_week_value(value)
+        return start is not None and end is not None and value == f"{month}@{start}~{end}"
+
+    if week is not None and not valid_week(week):
+        raise HTTPException(422, "注文週を一覧から選択してください")
     from sqlalchemy import or_, select
     from src.db import session_scope
     from src.models.order_workflow_state import OrderWorkflowState
     with session_scope() as session:
         rows = session.execute(select(UploadedPdf).outerjoin(OrderWorkflowState,
-            OrderWorkflowState.order_id == UploadedPdf.current_order_id).where(*bounds, or_(
+            OrderWorkflowState.order_id == UploadedPdf.current_order_id).where(or_(
                 UploadedPdf.status.in_(["pending", "processing"]),
                 (UploadedPdf.status == "completed") & or_(OrderWorkflowState.state != "confirmed", OrderWorkflowState.order_id.is_(None))
-            )).order_by(UploadedPdf.received_at, UploadedPdf.id)).scalars().all()
+            )).order_by(UploadedPdf.week_hint, UploadedPdf.id)).scalars().all()
+        counts = Counter(row.week_hint for row in rows if valid_week(row.week_hint))
+        weeks = [{"week": key, "count": counts[key]} for key in sorted(counts, reverse=True)]
         items = [{"id": row.id, "name": row.original_filename, "facility": row.facility_name,
-                  "received_date_jst": _fax_received_date(row.received_at),
                   "facility_id": row.facility_hint, "week": row.week_hint, "status": row.status,
                   "sha256": row.content_sha256, "order_id": row.current_order_id,
-                  "document_id": row.current_document_id, "skip_ocr": row.skip_ocr} for row in rows]
-    return {"items": items, "total": len(items)}
+                  "document_id": row.current_document_id, "skip_ocr": row.skip_ocr} for row in rows
+                 if week is None or row.week_hint == week]
+    return {"items": items, "total": len(items), "selected_week": week,
+            "weeks": weeks, "unknown_weeks": len(rows) - sum(counts.values())}
 
 
 @router.get("/review-faxes", dependencies=[Depends(require_role("operator"))])
