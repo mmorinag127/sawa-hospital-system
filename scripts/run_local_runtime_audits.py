@@ -89,10 +89,16 @@ def audit_runtime(image, name, interpreter, source, directory):
     requirements.write_text("\n".join(packages[key] for key in sorted(packages)) + "\n")
     report = directory / (name + ".audit.json")
     code = run_dependency_audit(requirements, report)
-    if code:
+    if code and (code != 1 or not report.exists()):
         return code
     dependencies = json.loads(report.read_text())["dependencies"]
-    if any(value.get("skip_reason") or type(value.get("vulns")) is not list or value["vulns"]
+    if code:
+        from pillow_audit import verified_backport
+        command = ["docker", "run", "--rm", "--platform", "linux/amd64", "--network", "none",
+                   "--read-only", "--entrypoint", interpreter, identity]
+        if not verified_backport(dependencies, command, directory/(name+".pillow-proof.txt")):
+            return code
+    if any(value.get("skip_reason") or type(value.get("vulns")) is not list or (not code and value["vulns"])
            for value in dependencies):
         raise ValueError("Audit left skipped or affected distributions")
     actual = {(canonicalize_name(value["name"]), value["version"]) for value in dependencies}

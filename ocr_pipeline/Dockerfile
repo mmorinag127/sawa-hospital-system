@@ -1,3 +1,7 @@
+FROM python:3.11-trixie AS pillow-fix
+COPY scripts/pillow_backport.py /fix.py
+RUN python /fix.py build /imagingmath.so
+
 FROM python:3.11-slim-trixie AS trusted-base
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
@@ -29,6 +33,9 @@ FROM trusted-base AS runtime
 WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
+COPY --from=pillow-fix /fix.py /opt/pillow_fix.py
+COPY --from=pillow-fix /imagingmath.so /tmp/imagingmath.so
+RUN python /opt/pillow_fix.py install /tmp/imagingmath.so && rm /tmp/imagingmath.so
 COPY --from=export-ocr /export/runtime/yomitoku /app/yomitoku
 COPY scripts/onnx_ocr/verify.py /app/verify_ocr.py
 RUN python /app/verify_ocr.py

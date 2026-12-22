@@ -101,3 +101,24 @@ def test_review_queue_includes_unconfirmed_ocr_but_never_confirmed_orders(isolat
 def test_pending_fax_receipt_day_in_japan(instant, day):
     from datetime import datetime
     assert ingest._fax_received_date(datetime.fromisoformat(instant)) == day
+
+
+def test_pending_period_includes_both_japan_days(isolated_formal_schema):
+    from datetime import date, datetime
+    from src.db import session_scope
+    from src.models.uploaded_pdf import UploadedPdf
+    with session_scope() as session:
+        for i, instant in enumerate(['2026-12-30T14:59:59','2026-12-30T15:00:00',
+                                     '2027-01-01T14:59:59','2027-01-01T15:00:00']):
+            session.add(UploadedPdf(id=str(i), message_id=f'period-{i}', content_sha256='component-hash',
+                original_filename='synthetic.pdf', storage_uri='not-a-real-source',
+                received_at=datetime.fromisoformat(instant), status='pending'))
+    start, end = date(2026,12,31), date(2027,1,1)
+    for a,b,expected in [(start,end,['1','2']),(start,None,['1','2','3']),(None,end,['0','1','2']),
+                         (start,start,['1']),(None,None,['0','1','2','3'])]:
+        result=ingest.pending_faxes(a,b)
+        assert [item['id'] for item in result['items']]==expected
+        assert result['total']==len(expected)
+    with pytest.raises(HTTPException) as error:
+        ingest.pending_faxes(end,start)
+    assert error.value.status_code==422

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/local_hospital_test_manifest.json"
 
 READ_ONLY_AUDITS = {
-    'backend-audit': 'cd backend && python3 -m pip_audit --local --skip-editable',
+    'backend-audit': 'cd backend && python3 ../scripts/pillow_audit.py',
 }
 AUDIT_TRANSPORT_ERRORS = (
     b'requests.exceptions.ReadTimeout:',

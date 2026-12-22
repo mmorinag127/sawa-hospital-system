@@ -2,7 +2,7 @@ from src.staging_data import order_runtime_setting as _runtime_setting
 
 import asyncio
 import json
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from typing import Any
 
 
@@ -48,15 +48,24 @@ def _fax_received_date(value: datetime) -> str:
 
 
 @router.get("/pending-faxes", dependencies=[Depends(require_role("operator"))])
-def pending_faxes():
-    """Unfinished intake and OCR results awaiting workflow confirmation; no cutoff."""
+def pending_faxes(received_from: date | None = None, received_to: date | None = None):
+    """Filter the registered intake by inclusive Japan calendar dates."""
+    if received_from and received_to and received_from > received_to:
+        raise HTTPException(status_code=422, detail="終了日は開始日以降にしてください")
+    def midnight(day):
+        return datetime.combine(day, datetime.min.time()) - timedelta(hours=9)
+    from src.models.uploaded_pdf import UploadedPdf
+    bounds = []
+    if received_from and received_from > date.min:
+        bounds.append(UploadedPdf.received_at >= midnight(received_from))
+    if received_to and received_to < date.max:
+        bounds.append(UploadedPdf.received_at < midnight(received_to + timedelta(days=1)))
     from sqlalchemy import or_, select
     from src.db import session_scope
-    from src.models.uploaded_pdf import UploadedPdf
     from src.models.order_workflow_state import OrderWorkflowState
     with session_scope() as session:
         rows = session.execute(select(UploadedPdf).outerjoin(OrderWorkflowState,
-            OrderWorkflowState.order_id == UploadedPdf.current_order_id).where(or_(
+            OrderWorkflowState.order_id == UploadedPdf.current_order_id).where(*bounds, or_(
                 UploadedPdf.status.in_(["pending", "processing"]),
                 (UploadedPdf.status == "completed") & or_(OrderWorkflowState.state != "confirmed", OrderWorkflowState.order_id.is_(None))
             )).order_by(UploadedPdf.received_at, UploadedPdf.id)).scalars().all()

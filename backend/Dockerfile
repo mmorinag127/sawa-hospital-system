@@ -1,4 +1,8 @@
 ARG BASE_IMAGE
+FROM python:3.11-trixie AS pillow-fix
+COPY ocr_pipeline/scripts/pillow_backport.py /fix.py
+RUN python /fix.py build /imagingmath.so
+
 FROM ${BASE_IMAGE}
 
 # Native PostgreSQL tools preserve schema, sequences, constraints and raw values.
@@ -17,6 +21,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY --from=pillow-fix /fix.py /opt/pillow_fix.py
+COPY --from=pillow-fix /imagingmath.so /tmp/imagingmath.so
+RUN python /opt/pillow_fix.py install /tmp/imagingmath.so && rm /tmp/imagingmath.so
 
 COPY src ./src
 COPY alembic.ini ./alembic.ini

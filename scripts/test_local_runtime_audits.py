@@ -110,3 +110,17 @@ class RuntimeAuditContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackportProof(unittest.TestCase):
+    def test_cannot_accept_other_findings_or_an_unproven_patch(self):
+        from pillow_audit import verified_backport
+        entry = dict(name='Pillow',version='13.0.0',vulns=[dict(id='CVE-2026-137940')])
+        with tempfile.TemporaryDirectory() as tmp, patch('pillow_audit.subprocess.check_output',return_value='') as verify:
+            proof=Path(tmp)/'proof'
+            for deps in [[entry,entry],[dict(entry,version='12.0.0')],[dict(entry,vulns=[dict(id='other')])],
+                         [entry,dict(skip_reason='unknown')]]:
+                self.assertFalse(verified_backport(deps,['python'],proof))
+            verify.assert_not_called()
+            self.assertFalse(verified_backport([entry],['python'],proof))
+            self.assertFalse(proof.exists())

@@ -1,9 +1,16 @@
 ARG BASE_IMAGE
 # BASE_IMAGE must be the fingerprint-verified backend dependency base, not the
 # deployed backend application image. Every application source is copied below.
+FROM python:3.11-trixie AS pillow-fix
+COPY ocr_pipeline/scripts/pillow_backport.py /fix.py
+RUN python /fix.py build /imagingmath.so
+
 FROM ${BASE_IMAGE} AS runtime-base
 USER root
 WORKDIR /app
+COPY --from=pillow-fix /fix.py /opt/pillow_fix.py
+COPY --from=pillow-fix /imagingmath.so /tmp/imagingmath.so
+RUN python /opt/pillow_fix.py install /tmp/imagingmath.so && rm /tmp/imagingmath.so
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PIP_CERT=/etc/ssl/certs/ca-certificates.crt \
     GRPC_DEFAULT_SSL_ROOTS_FILE_PATH=/etc/ssl/certs/ca-certificates.crt
@@ -51,6 +58,9 @@ RUN sh /tmp/create-environment.sh school-lunch
 COPY agent_runtime/native/school-lunch/backend/requirements.txt /opt/sawa-agent/native/school-lunch/backend/requirements.txt
 COPY agent_runtime/school-onnx-requirements.txt /tmp/school-onnx-requirements.txt
 RUN /opt/agent/school-lunch/bin/pip install --no-cache-dir -r /opt/sawa-agent/native/school-lunch/backend/requirements.txt -r /tmp/school-onnx-requirements.txt psutil
+
+COPY --from=pillow-fix /imagingmath.so /tmp/imagingmath.so
+RUN /opt/agent/school-lunch/bin/python /opt/pillow_fix.py install /tmp/imagingmath.so
 
 FROM runtime-base AS packaged
 COPY --from=hospital-deps /opt/agent/hospital /opt/agent/hospital

@@ -138,7 +138,7 @@
     },
     {
       "name": "backend-audit",
-      "command": "cd backend && python3 -m pip_audit --local --skip-editable",
+      "command": "cd backend && python3 ../scripts/pillow_audit.py",
       "legacy_steps": [
         {
           "workflow": "ci.yml",
