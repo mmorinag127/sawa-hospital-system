@@ -285,7 +285,7 @@ def test_protection_uses_web_ingress_digest_when_status_digest_is_absent(monkeyp
 
 @pytest.fixture
 def recovery(monkeypatch):
-    monkeypatch.setenv('GITHUB_SHA', SHA)
+    monkeypatch.setenv('ORDER_SOURCE_SHA', SHA)
     monkeypatch.setenv('GITHUB_EVENT_NAME', 'workflow_dispatch')
     monkeypatch.setenv('RECOVERY_CONFIRMATION', r.CONFIRMATION)
     for name in ('require_context', 'verify_candidate_database', 'ensure_policy', 'protect_image',
@@ -370,7 +370,7 @@ def test_workflows_preserve_normal_schema_gate_and_recovery_is_web_only():
     assert normal['concurrency'] == {'group': 'deploy-stg', 'cancel-in-progress': False}
     assert 'concurrency' not in recovery
     assert recovery['needs'] == 'source-gate'
-    assert recovery['if'] == ("github.ref == 'refs/heads/develop' && "
+    assert recovery['if'] == ("github.ref == 'refs/heads/main' && "
                               "github.event_name == 'workflow_dispatch' && "
                               "inputs.mode == 'recover-web-image'")
     assert 'uses' not in recovery
@@ -389,13 +389,13 @@ def test_workflows_preserve_normal_schema_gate_and_recovery_is_web_only():
     assert run.index('stg_image_protection.py') < run.index('deploy_web_with_checks.sh')
 
 
-@pytest.mark.parametrize('variable,value', [('GITHUB_REF', 'refs/heads/main'),
+@pytest.mark.parametrize('variable,value', [('GITHUB_REF', 'refs/heads/develop'),
     ('GITHUB_ACTIONS', 'false'), ('PROJECT_ID', 'other'), ('REGION', 'us-central1'),
     ('GITHUB_REPOSITORY', 'other/repository')])
 def test_context_rejects_before_any_cloud_command(monkeypatch, variable, value):
-    for key, expected in {'GITHUB_REF': 'refs/heads/develop', 'GITHUB_ACTIONS': 'true',
+    for key, expected in {'GITHUB_REF': 'refs/heads/main', 'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main',
                           'PROJECT_ID': p.PROJECT, 'REGION': p.REGION,
-                          'GITHUB_REPOSITORY': 'mmorinag127/sawa-hospital-system'}.items():
+                          'GITHUB_REPOSITORY': 'mmorinag127/sawa-platform'}.items():
         monkeypatch.setenv(key, expected)
     monkeypatch.setenv(variable, value)
     command = Mock(side_effect=AssertionError('must not execute'))

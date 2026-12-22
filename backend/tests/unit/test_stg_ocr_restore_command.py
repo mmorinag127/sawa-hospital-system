@@ -10,8 +10,8 @@ SPEC.loader.exec_module(module)
 
 
 def context():
-    return dict(GITHUB_ACTIONS='true',GITHUB_REPOSITORY='mmorinag127/sawa-hospital-system',
-        GITHUB_EVENT_NAME='workflow_dispatch',GITHUB_REF='refs/heads/develop',
+    return dict(GITHUB_WORKFLOW_REF='mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', GITHUB_ACTIONS='true',GITHUB_REPOSITORY='mmorinag127/sawa-platform',
+        GITHUB_EVENT_NAME='workflow_dispatch',GITHUB_REF='refs/heads/main',
         GITHUB_ACTOR='mmorinag127',GITHUB_TRIGGERING_ACTOR='mmorinag127',
         PROJECT_ID='sawahospitalsystem',WORKER_URL=module.BASE,WORKER_SERVICE='worker-stg',
         RESTORE_CONFIRMATION=module.CONFIRMATION,STG_ID_TOKEN='synthetic-only')

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 _PHASE = "initialization"
 sys.path.insert(0, str(ROOT / "backend"))
 from run_stg_menu_master_migration import (
-    require_staging_context, cloud_sql_proxy, _load_service_db_config,
+    canonical_bootstrap, require_staging_context, cloud_sql_proxy, _load_service_db_config,
     STAGING_INSTANCE, STAGING_DATABASE,
 )
 from staging_db_target import StagingConfigBlocked, verify_connection_target
@@ -65,7 +65,7 @@ def run():
     _PHASE = "staging_context"
     require_staging_context()
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
-    if os.environ.get("GITHUB_SHA") != sha:
+    if os.environ.get("GITHUB_SHA" if canonical_bootstrap() else "ORDER_SOURCE_SHA") != sha:
         raise RuntimeError("adoption blocked: Actions source SHA mismatch")
     _PHASE = "load_service_configuration"
     configs = [_load_service_db_config(os.environ["PROJECT_ID"], os.environ["REGION"], os.environ[key])

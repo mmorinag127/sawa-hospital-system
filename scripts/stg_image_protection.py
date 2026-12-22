@@ -29,11 +29,12 @@ def require(ok, reason):
 
 
 def require_context():
-    for key, value in {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/develop',
-                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-hospital-system',
+    for key, value in {'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main',
+        'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main',
+                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-platform',
                        'PROJECT_ID': PROJECT, 'REGION': REGION}.items():
         require(os.environ.get(key) == value, 'staging_actions_context_required')
-    sha = os.environ.get('GITHUB_SHA', '')
+    sha = os.environ.get('ORDER_SOURCE_SHA', '')
     require(bool(re.fullmatch('[0-9a-f]{40}', sha)), 'source_sha_required')
     require(command(['git', 'rev-parse', 'HEAD']).strip() == sha, 'checkout_source_mismatch')
     require(command(['git', 'rev-parse', 'origin/develop']).strip() == sha, 'develop_source_mismatch')

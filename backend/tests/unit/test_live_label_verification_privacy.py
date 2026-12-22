@@ -20,6 +20,7 @@ def test_hosted_verification_keeps_only_public_attestation(monkeypatch, tmp_path
     monkeypatch.delenv('CI', raising=False)
     if hosted: monkeypatch.setenv(*hosted)
     monkeypatch.setenv('GITHUB_SHA', 'a' * 40)
+    monkeypatch.setenv('ORDER_SOURCE_SHA', 'b' * 40)
     monkeypatch.setenv('VERIFICATION_TOKEN', 'synthetic-not-a-credential')
     monkeypatch.setattr(sys, 'argv', ['verify', '--target', target, '--order-id', 'ORD1234abcd',
                                      '--output-dir', str(tmp_path / 'verification')])
@@ -29,7 +30,7 @@ def test_hosted_verification_keeps_only_public_attestation(monkeypatch, tmp_path
     monkeypatch.setattr(subject.urllib.request, 'urlopen', download)
     subject.main()
     stdout = capsys.readouterr().out
-    expected = {'verification_commit': 'a' * 40, 'csv_sha256': hashlib.sha256(data).hexdigest(), 'verified': True}
+    expected = {'verification_commit': ('b' if target == 'stg' else 'a') * 40, 'csv_sha256': hashlib.sha256(data).hexdigest(), 'verified': True}
     assert json.loads(stdout) == expected
     root = tmp_path / 'verification'
     assert json.loads((root / 'public-attestation.json').read_text()) == expected

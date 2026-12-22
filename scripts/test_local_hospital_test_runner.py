@@ -96,7 +96,7 @@ class ReceiptContractTest(unittest.TestCase):
             (['agent_runtime/native/shift/backend/shift_scheduler_backend/main.py'], (False, True)),
             (['backend/src/api/orders.py'], (True, True)),
             (['ocr_pipeline/app/main.py'], (True, True)),
-            (['.github/workflows/deploy-stg.yml'], (True, True)),
+            (['.github/workflows/deploy-order-stg.yml'], (True, True)),
             (['infra/ci/verify_tls_trust.py'], (True, True)),
             (['scripts/prepare_hakodate_backend_deploy_source.sh'], (True, True)),
             (['unclassified-runtime-input'], (True, True)),
@@ -105,9 +105,9 @@ class ReceiptContractTest(unittest.TestCase):
                 self.assertEqual(DEPLOY_SURFACES.surfaces(paths), expected)
 
     def test_deploy_baseline_requires_successful_normal_same_repository_staging_run(self):
-        run = {'event': 'workflow_dispatch', 'head_branch': 'develop', 'status': 'completed',
-               'conclusion': 'success', 'path': '.github/workflows/deploy-stg.yml',
-               'head_sha': 'a' * 40, 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
+        run = {'event': 'workflow_dispatch', 'head_branch': 'main', 'status': 'completed',
+               'conclusion': 'success', 'path': '.github/workflows/deploy-order-stg.yml',
+               'head_sha': 'f' * 40, 'display_title': 'Hospital stg ' + 'a' * 40, 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
         jobs = {'source-gate': 'success', 'recover-web': 'skipped',
                 'deploy-backend': 'success', 'deploy-frontend': 'success'}
         self.assertEqual(DEPLOY_SURFACES.previous_source([run], jobs), 'a' * 40)
@@ -125,9 +125,9 @@ class ReceiptContractTest(unittest.TestCase):
             for state in (None, 'failure', 'cancelled'):
                 with self.subTest(job=name, state=state), self.assertRaises(ValueError):
                     DEPLOY_SURFACES.previous_source([run], {**jobs, name: state})
-        for key, value in (('event', 'pull_request'), ('head_branch', 'main'),
+        for key, value in (('event', 'pull_request'), ('head_branch', 'develop'),
                            ('status', 'in_progress'), ('conclusion', 'failure'),
-                           ('path', '.github/workflows/deploy-prod.yml'), ('head_sha', 'invalid'),
+                           ('path', '.github/workflows/deploy-prod.yml'), ('head_sha', 'invalid'), ('display_title', 'Hospital stg invalid'),
                            ('head_repository', {'full_name': 'other/repository'})):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 DEPLOY_SURFACES.previous_source([{**run, key: value}], jobs)
@@ -136,9 +136,9 @@ class ReceiptContractTest(unittest.TestCase):
                 DEPLOY_SURFACES.previous_source([run], {**jobs, key: value})
 
     def test_deploy_selection_checks_ancestor_before_writing_outputs(self):
-        run = {'id': 123, 'event': 'workflow_dispatch', 'head_branch': 'develop', 'status': 'completed',
-               'conclusion': 'success', 'path': '.github/workflows/deploy-stg.yml',
-               'head_sha': 'a' * 40, 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
+        run = {'id': 123, 'event': 'workflow_dispatch', 'head_branch': 'main', 'status': 'completed',
+               'conclusion': 'success', 'path': '.github/workflows/deploy-order-stg.yml',
+               'head_sha': 'f' * 40, 'display_title': 'Hospital stg ' + 'a' * 40, 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
         jobs = {'jobs': [{'name': 'source-gate', 'conclusion': 'success'},
                          {'name': 'recover-web', 'conclusion': 'skipped'},
                          {'name': 'deploy-backend', 'conclusion': 'success'},
@@ -147,7 +147,7 @@ class ReceiptContractTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / 'outputs'
                 env = {'GITHUB_REPOSITORY': DEPLOY_SURFACES.REPOSITORY, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
-                       'GITHUB_REF': 'refs/heads/develop', 'GITHUB_SHA': 'b' * 40, 'GITHUB_OUTPUT': str(output)}
+                       'GITHUB_REF': 'refs/heads/main', 'ORDER_SOURCE_SHA': 'b' * 40, 'GITHUB_OUTPUT': str(output)}
 
                 def execute(argv, **kwargs):
                     if conflict and argv[:2] == ['git', 'merge-base']:
@@ -170,10 +170,10 @@ class ReceiptContractTest(unittest.TestCase):
                                   [call.args[0] for call in commands.call_args_list])
 
     def test_deploy_selection_ignores_noop_and_rehearsal_but_stops_at_recovery(self):
-        base = {'event': 'workflow_dispatch', 'head_branch': 'develop', 'status': 'completed',
-                'conclusion': 'success', 'path': '.github/workflows/deploy-stg.yml',
+        base = {'event': 'workflow_dispatch', 'head_branch': 'main', 'status': 'completed',
+                'conclusion': 'success', 'path': '.github/workflows/deploy-order-stg.yml',
                 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
-        runs = [{**base, 'id': index, 'head_sha': letter * 40}
+        runs = [{**base, 'id': index, 'head_sha': 'f' * 40, 'display_title': 'Hospital stg ' + letter * 40}
                 for index, letter in ((3, 'c'), (2, 'b'), (1, 'a'))]
 
         def records(**overrides):
@@ -189,8 +189,8 @@ class ReceiptContractTest(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory:
                 output = Path(directory) / 'outputs'
                 env = {'GITHUB_REPOSITORY': DEPLOY_SURFACES.REPOSITORY,
-                       'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/develop',
-                       'GITHUB_SHA': 'd' * 40, 'GITHUB_OUTPUT': str(output)}
+                       'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+                       'ORDER_SOURCE_SHA': 'd' * 40, 'GITHUB_OUTPUT': str(output)}
                 with patch.dict(os.environ, env), patch.object(DEPLOY_SURFACES, 'github', side_effect=responses), \
                      patch.object(DEPLOY_SURFACES.subprocess, 'check_output',
                                   side_effect=['d' * 40, 'frontend/src/pages/index.tsx\0']), \
@@ -205,10 +205,10 @@ class ReceiptContractTest(unittest.TestCase):
                                       [call.args[0] for call in commands.call_args_list])
 
     def test_deploy_selection_tracks_component_sources_independently(self):
-        base = {'event': 'workflow_dispatch', 'head_branch': 'develop', 'status': 'completed',
-                'conclusion': 'success', 'path': '.github/workflows/deploy-stg.yml',
+        base = {'event': 'workflow_dispatch', 'head_branch': 'main', 'status': 'completed',
+                'conclusion': 'success', 'path': '.github/workflows/deploy-order-stg.yml',
                 'head_repository': {'full_name': DEPLOY_SURFACES.REPOSITORY}}
-        runs = [{**base, 'id': index, 'head_sha': letter * 40}
+        runs = [{**base, 'id': index, 'head_sha': 'f' * 40, 'display_title': 'Hospital stg ' + letter * 40}
                 for index, letter in ((2, 'b'), (1, 'a'))]
         records = []
         for backend in ('skipped', 'success'):
@@ -219,8 +219,8 @@ class ReceiptContractTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'outputs'
             env = {'GITHUB_REPOSITORY': DEPLOY_SURFACES.REPOSITORY,
-                   'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/develop',
-                   'GITHUB_SHA': 'c' * 40, 'GITHUB_OUTPUT': str(output)}
+                   'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_REF': 'refs/heads/main',
+                   'ORDER_SOURCE_SHA': 'c' * 40, 'GITHUB_OUTPUT': str(output)}
             with patch.dict(os.environ, env), \
                  patch.object(DEPLOY_SURFACES, 'github', side_effect=[{'workflow_runs': runs}, *records]), \
                  patch.object(DEPLOY_SURFACES.subprocess, 'check_output',
@@ -240,8 +240,8 @@ class ReceiptContractTest(unittest.TestCase):
         self.assertIn('python3 scripts/detect_stg_surfaces.py', selection['run'])
         self.assertNotIn('echo "backend_changed=true"', selection['run'].split('before=')[0])
         build = next(step for step in workflow['jobs']['build-agent']['steps'] if step.get('id') == 'image')['run']
-        self.assertIn('agent-runtime:stg-$GITHUB_SHA', build)
-        self.assertIn('--build-arg "SOURCE_REVISION=$GITHUB_SHA"', build)
+        self.assertIn('agent-runtime:stg-$ORDER_SOURCE_SHA', build)
+        self.assertIn('--build-arg "SOURCE_REVISION=$ORDER_SOURCE_SHA"', build)
         self.assertIn('cache_args=(--cache-to type=inline)', build)
         self.assertIn('cache_args+=(--cache-from "type=registry,ref=$cache_image")', build)
         self.assertIn('"${cache_args[@]}"', build)
@@ -1565,7 +1565,7 @@ class ReceiptContractTest(unittest.TestCase):
                 gate = next(s['run'] for s in job['steps'] if 'local_hospital_test_runner.py --validate' in s.get('run', ''))
                 env = {**os.environ, 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_ACTOR': 'owner',
                        'GITHUB_REPOSITORY_OWNER': 'owner', 'GITHUB_TRIGGERING_ACTOR': 'owner',
-                       'GITHUB_SHA': 'a' * 40, 'EXPECTED_SOURCE_SHA': 'a' * 40, 'REMOTE_SHA': 'a' * 40,
+                       'ORDER_SOURCE_SHA': 'a' * 40, 'GITHUB_SHA': 'a' * 40, 'EXPECTED_SOURCE_SHA': 'a' * 40, 'REMOTE_SHA': 'a' * 40,
                        'GITHUB_REF_NAME': 'develop', 'RUNNER_TEMP': directory,
                        'LOCAL_TEST_RECEIPT': json.dumps(envelope), 'SAWA_LOCAL_TEST_PUBLIC_KEY': self.public_key,
                        'GOOGLE_OAUTH_CLIENT_ID': '123-staging.apps.googleusercontent.com',
@@ -1578,7 +1578,7 @@ class ReceiptContractTest(unittest.TestCase):
                     if filename == 'deploy-prod.yml':
                         self.assertNotEqual(run({'LOCAL_TEST_RECEIPT': json.dumps(sign(payload))}), 0)
                     for overrides in ({'GITHUB_EVENT_NAME': 'push'}, {'GITHUB_ACTOR': 'foreign'},
-                                      {'GITHUB_TRIGGERING_ACTOR': 'foreign'}, {'GITHUB_SHA': 'c' * 40},
+                                      {'GITHUB_TRIGGERING_ACTOR': 'foreign'}, {('ORDER_SOURCE_SHA' if filename == 'deploy-stg.yml' else 'GITHUB_SHA'): 'c' * 40},
                                       {'SAWA_LOCAL_TEST_PUBLIC_KEY': ''}, {'LOCAL_TEST_RECEIPT': json.dumps(payload)}):
                         self.assertNotEqual(run(overrides), 0, overrides.keys())
                     if filename == 'deploy-dev.yml':
@@ -1854,7 +1854,7 @@ class ReceiptContractTest(unittest.TestCase):
                           if step.get('uses', '').startswith('google-github-actions/auth@'))
         self.assertLess(gate_index, auth_index)
         self.assertIn('vars.SAWA_LOCAL_TEST_PUBLIC_KEY', steps[gate_index]['env']['SAWA_LOCAL_TEST_PUBLIC_KEY'])
-        self.assertIn('test "$EXPECTED_SOURCE_SHA" = "$GITHUB_SHA"', steps[gate_index]['run'])
+        self.assertIn('test "$EXPECTED_SOURCE_SHA" = "$ORDER_SOURCE_SHA"', steps[gate_index]['run'])
 
     def test_live_deployed_source_check_is_post_deploy_not_a_predeploy_cycle(self):
         manifest = json.loads(RUNNER.MANIFEST.read_text())
@@ -1922,7 +1922,7 @@ class StagingUnitsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for failure in ("none", "backend/backend", "ocr-pipeline"):
                 output = Path(d)/failure.replace("/","-")
-                env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA="a"*40, PROJECT_ID="test",
+                env = dict(GITHUB_OUTPUT=str(output), ORDER_SOURCE_SHA="a"*40, PROJECT_ID="test",
                            GITHUB_RUN_ID="2", GITHUB_RUN_ATTEMPT="1", FAIL=failure)
                 stub = """python3() {
                     test "$1" = scripts/stg_backend_cache.py || return 8
@@ -2083,7 +2083,7 @@ docker() {
     for component, expected in [('backend','ocr-pipeline:'), ('ocr-pipeline','backend/backend:')]:
         output = tmp_path/component
         calls = tmp_path/(component+'.calls')
-        env = dict(GITHUB_OUTPUT=str(output), GITHUB_SHA='a'*40, PROJECT_ID='test', BUILDS=str(calls),
+        env = dict(GITHUB_OUTPUT=str(output), ORDER_SOURCE_SHA='a'*40, PROJECT_ID='test', BUILDS=str(calls),
                    GITHUB_RUN_ID='2', GITHUB_RUN_ATTEMPT='1', REUSED=component, REUSE_IMAGE='pinned')
         subprocess.run(['bash','-c',stub+script],env=env,check=True)
         assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()

@@ -7,7 +7,7 @@ import subprocess
 import urllib.request
 
 
-REPOSITORY = "mmorinag127/sawa-hospital-system"
+REPOSITORY = "mmorinag127/sawa-platform"
 
 
 ISOLATED_CONTRACTS = frozenset({
@@ -105,11 +105,11 @@ def previous_source(runs, jobs, component=None):
     if not runs:
         return None
     run = runs[0]
-    source = run.get("head_sha", "")
-    required = {"event": "workflow_dispatch", "head_branch": "develop", "status": "completed",
-                "conclusion": "success", "path": ".github/workflows/deploy-stg.yml"}
+    title = re.fullmatch(r"Hospital stg ([0-9a-f]{40})", run.get("display_title", ""))
+    required = {"event": "workflow_dispatch", "head_branch": "main", "status": "completed",
+                "conclusion": "success", "path": ".github/workflows/deploy-order-stg.yml"}
     if (any(run.get(key) != value for key, value in required.items())
-            or not re.fullmatch("[0-9a-f]{40}", source)
+            or not title or not re.fullmatch("[0-9a-f]{40}", run.get("head_sha", ""))
             or run.get("head_repository", {}).get("full_name") != REPOSITORY
             or jobs.get("source-gate") != "success"):
         raise ValueError("Verified normal staging deployment source is required")
@@ -125,20 +125,22 @@ def previous_source(runs, jobs, component=None):
     if (component is None and deployments != ["success", "success"]
             or component is not None and jobs["deploy-" + component] != "success"):
         return None
-    return source
+    return title[1]
 
 
 def main():
     if (os.environ.get("GITHUB_REPOSITORY") != REPOSITORY
             or os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
-            or os.environ.get("GITHUB_REF") != "refs/heads/develop"):
+            or os.environ.get("GITHUB_REF") != "refs/heads/main"):
         raise ValueError("Staging dispatch context is required")
-    result = github("/actions/workflows/deploy-stg.yml/runs?branch=develop&event=workflow_dispatch&status=success&per_page=100")
+    result = github("/actions/workflows/deploy-order-stg.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100")
     runs = result["workflow_runs"]
     sources = {"backend": None, "frontend": None}
     for run in runs:
         records = github(f"/actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]
-        jobs = {job["name"]: job["conclusion"] for job in records}
+        jobs = {job["name"].removeprefix("deliver / "): job["conclusion"] for job in records}
+        if len(jobs) != len(records):
+            raise ValueError("Ambiguous staging job results")
         for component in sources:
             if sources[component] is None:
                 sources[component] = previous_source([run], jobs, component)
@@ -147,7 +149,7 @@ def main():
         if all(sources.values()) or jobs.get("recover-web") == "success":
             break
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    if head != os.environ.get("GITHUB_SHA"):
+    if head != os.environ.get("ORDER_SOURCE_SHA"):
         raise ValueError("Staging checkout source mismatch")
     selected, compared, changes = [], {}, {}
     for index, source in enumerate(sources.values()):

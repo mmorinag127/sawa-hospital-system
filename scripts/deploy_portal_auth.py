@@ -38,7 +38,7 @@ def main():
         if environment == 'stg':
             step = 'protect_tag'
             subprocess.run(['gcloud', 'artifacts', 'docker', 'tags', 'add', image,
-                            image.split('@')[0] + ':stg-protected-' + os.environ['GITHUB_SHA'], f'--project={project}', '--quiet'], check=True, stdout=subprocess.DEVNULL)
+                            image.split('@')[0] + ':stg-protected-' + os.environ['ORDER_SOURCE_SHA'], f'--project={project}', '--quiet'], check=True, stdout=subprocess.DEVNULL)
         step = 'describe_worker'
         worker = json.loads(run(['gcloud', 'run', 'services', 'describe', f'worker-{environment}', f'--project={project}', f'--region={region}', '--format=json']))
         spec = worker['spec']['template']['spec']

@@ -250,7 +250,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         require(os.environ.get('GITHUB_ACTIONS') == 'true'
-                and os.environ.get('GITHUB_REF') == 'refs/heads/develop', 'staging-actions-required')
+                and os.environ.get('GITHUB_REF') == 'refs/heads/main'
+                and os.environ.get('GITHUB_WORKFLOW_REF') == 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'staging-actions-required')
         config = load_service_db_config(args.project_id, args.region, args.service)
         print(config.instance_connection_name)
         return 0

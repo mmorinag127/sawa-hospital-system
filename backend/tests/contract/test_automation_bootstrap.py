@@ -22,7 +22,9 @@ def _email(environment):
 
 
 def _context(monkeypatch, environment):
-    branch = "develop" if environment == "stg" else "release/prod-20260907"
+    if environment == "stg":
+        monkeypatch.setenv("GITHUB_WORKFLOW_REF", "mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main")
+    branch = "main" if environment == "stg" else "release/prod-20260907"
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_RUN_ID", "123")
     monkeypatch.setenv("GITHUB_REF_NAME", branch)

@@ -263,7 +263,8 @@ def test_staging_agent_sidecar_keeps_ingress_as_database_source(cloud_case,attac
 def test_bootstrap_instance_cli_uses_strict_runtime_target(cloud_case, monkeypatch, capsys, case):
     documents, _, _, _ = cloud_case
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
-    monkeypatch.setenv('GITHUB_REF', 'refs/heads/develop')
+    monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+    monkeypatch.setenv('GITHUB_WORKFLOW_REF', 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main')
     if case == 'multiple':
         test_staging_agent_sidecar_keeps_ingress_as_database_source(
             cloud_case, gate.INSTANCE + ',sawahospitalsystem:asia-northeast2:school-lunch-stg')
@@ -293,7 +294,8 @@ def test_instance_cli_rejects_local_and_masks_unexpected_errors(monkeypatch, cap
     assert gate.main(argv) == 1
     resolver.assert_not_called()
     monkeypatch.setenv('GITHUB_ACTIONS', 'true')
-    monkeypatch.setenv('GITHUB_REF', 'refs/heads/develop')
+    monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+    monkeypatch.setenv('GITHUB_WORKFLOW_REF', 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main')
     assert gate.main(argv) == 1
     output = capsys.readouterr()
     assert output.out == '' and 'private-password' not in output.err
@@ -357,7 +359,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     fifo = tmp_path / 'ready.fifo'
     os.mkfifo(fifo)
     environment = {**os.environ, 'READY_PIPE': str(fifo), 'PATH': str(binaries) + os.pathsep + os.defpath,
-        'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/develop',
+        'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'GITHUB_REF': 'refs/heads/main',
         'AUTOMATION_AUTH_EMAIL': 'synthetic-shift', 'SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL': 'synthetic-school',
         'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'web-stg',
         'CASE': case, 'CALL_LOG': str(log), 'PROXY_TEMPLATE': str(proxy), 'RESOLVED_INSTANCE': instance}
@@ -519,8 +521,9 @@ def test_shared_gate_rejects_before_either_caller_opens_database(cloud_case, mon
     if caller == 'migration':
         # Exercise the Actions-only migration contract without invoking transport.
         monkeypatch.setenv('GITHUB_ACTIONS', 'true')
-        monkeypatch.setenv('GITHUB_REF', 'refs/heads/develop')
-        monkeypatch.setenv('GITHUB_REF_NAME', 'develop')
+        monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+        monkeypatch.setenv('GITHUB_WORKFLOW_REF', 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main')
+        monkeypatch.setenv('GITHUB_REF_NAME', 'main')
         monkeypatch.setenv('GITHUB_RUN_ID', '123')
     else:
         monkeypatch.delenv('GITHUB_ACTIONS', raising=False)

@@ -146,7 +146,7 @@ def staged_run(inputs, monkeypatch):
     import sqlalchemy
 
     for key, value in {
-        "GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "123",
+        "GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW_REF": "mmorinag127/sawa-hospital-system/.github/workflows/bootstrap-stg-canonical.yml@refs/heads/develop", "GITHUB_RUN_ID": "123",
         "GITHUB_REF": "refs/heads/develop", "GITHUB_REF_NAME": "develop",
         "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
         "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg", "GITHUB_SHA": inputs.source_sha,

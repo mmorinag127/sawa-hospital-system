@@ -33,9 +33,15 @@ STAGING_INSTANCE = "sawahospitalsystem:asia-northeast2:orders-stg"
 STAGING_DATABASE = "orders"
 
 
+def canonical_bootstrap() -> bool:
+    return os.environ.get("GITHUB_WORKFLOW_REF") == "mmorinag127/sawa-hospital-system/.github/workflows/bootstrap-stg-canonical.yml@refs/heads/develop"
+
+
 def require_staging_context() -> None:
+    branch = "develop" if canonical_bootstrap() else "main"
     required = {
-        "GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/develop", "GITHUB_REF_NAME": "develop",
+        "GITHUB_WORKFLOW_REF": "mmorinag127/sawa-hospital-system/.github/workflows/bootstrap-stg-canonical.yml@refs/heads/develop" if canonical_bootstrap() else "mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main",
+        "GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/" + branch, "GITHUB_REF_NAME": branch,
         "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
         "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg",
     }

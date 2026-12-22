@@ -124,7 +124,7 @@ def recover(image, expected_revision, expected_image):
     require(bool(re.fullmatch(r'web-stg-[a-z0-9-]+', expected_revision)), 'expected_revision_required')
     PHASE = 'candidate_source'
     config = image_config(image, 'frontend', _access_token())
-    require(config.get('Labels', {}).get('sawa.git_sha') == os.environ['GITHUB_SHA'], 'candidate_source_mismatch')
+    require(config.get('Labels', {}).get('sawa.git_sha') == os.environ['ORDER_SOURCE_SHA'], 'candidate_source_mismatch')
     PHASE = 'capture_settings_identity_traffic'
     initial = service()
     require(ready_revision(initial) == expected_revision, 'original_revision_changed')
@@ -168,7 +168,7 @@ def recover(image, expected_revision, expected_image):
     runtime_preflight()
     PHASE = 'protect_current_stg_images'
     protect_current()
-    return {'status': 'verified', 'source_sha': os.environ['GITHUB_SHA'],
+    return {'status': 'verified', 'source_sha': os.environ['ORDER_SOURCE_SHA'],
             'previous_revision': expected_revision, 'ready_revision': ready, 'image': image}
 
 

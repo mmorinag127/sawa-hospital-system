@@ -37,8 +37,9 @@ def connection(monkeypatch):
     schema = f"automation_bootstrap_{uuid.uuid4().hex}"
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_RUN_ID", "123")
-    monkeypatch.setenv("GITHUB_REF_NAME", "develop")
-    monkeypatch.setenv("GITHUB_REF", "refs/heads/develop")
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv('GITHUB_WORKFLOW_REF', 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main')
     try:
         with engine.connect() as connection:
             require_server(connection, profile)

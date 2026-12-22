@@ -22,8 +22,8 @@ spec.loader.exec_module(runner)
 
 
 CONTEXT = {
-    "GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "12345", "GITHUB_REF": "refs/heads/develop",
-    "GITHUB_REF_NAME": "develop", "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
+    "GITHUB_ACTIONS": "true", 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', "GITHUB_RUN_ID": "12345", "GITHUB_REF": "refs/heads/main",
+    "GITHUB_REF_NAME": "main", "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
     "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg",
 }
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${GITHUB_ACTIONS:-}" != true || "${GITHUB_REF:-}" != refs/heads/develop || "${1:-}" != stg ]]; then
-  echo "Automation bootstrap requires the staging develop workflow" >&2
+if [[ "${GITHUB_ACTIONS:-}" != true || "${GITHUB_REF:-}" != refs/heads/main || "${GITHUB_WORKFLOW_REF:-}" != mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main || "${1:-}" != stg ]]; then
+  echo "Automation bootstrap requires the central staging workflow" >&2
   exit 1
 fi
 case "${2:-shift}" in

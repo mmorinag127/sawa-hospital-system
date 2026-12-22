@@ -161,7 +161,7 @@ if [[ -n "${WORKER_EXTRA_ENV_VARS}" ]]; then
 fi
 WORKER_ENV_ARGS+=("${CANONICAL_FACILITY_ENV_ARG}")
 REUSED_WORKER=""
-if [[ "$SERVICE" == worker-stg && "$PROJECT_ID" == sawahospitalsystem && "$REGION" == asia-northeast2 && "${GITHUB_REF:-}" == refs/heads/develop ]] &&
+if [[ "$SERVICE" == worker-stg && "$PROJECT_ID" == sawahospitalsystem && "$REGION" == asia-northeast2 && "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_WORKFLOW_REF:-}" == mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main ]] &&
    REUSED_WORKER="$(printf '%s\0' "${WORKER_ENV_ARGS[@]}" | uv run --project "$WORKSPACE_DIR/backend" --extra dev --frozen python \
      "$SCRIPT_DIR/stg_worker_retry.py" "$IMAGE" "$WORKER_CPU" "$WORKER_MEMORY" "$WORKER_TIMEOUT" "$WORKER_CONCURRENCY")" &&
    [[ -n "$REUSED_WORKER" && "$REUSED_WORKER" == "$CURRENT_REVISION" ]]; then

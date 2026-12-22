@@ -67,11 +67,11 @@ def test_pinned_traffic_does_not_weaken_revision_readiness_checks(failure):
 def environment(monkeypatch, tmp_path):
     import registry_image_digest
     monkeypatch.setattr(registry_image_digest, 'resolve_image_digest', lambda image: image)
-    for key, value in {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/develop',
-                       'GITHUB_REF_NAME': 'develop', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ID': '123',
+    for key, value in {'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'GITHUB_REF': 'refs/heads/main',
+                       'GITHUB_REF_NAME': 'main', 'GITHUB_EVENT_NAME': 'workflow_dispatch', 'GITHUB_RUN_ID': '123',
                        'GITHUB_REPOSITORY_OWNER': 'mmorinag127', 'GITHUB_ACTOR': 'mmorinag127', 'GITHUB_TRIGGERING_ACTOR': 'mmorinag127',
-                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-hospital-system', 'PROJECT_ID': mod.PROJECT,
-                       'REGION': mod.REGION, 'GITHUB_SHA': SHA, 'RUNNER_TEMP': str(tmp_path)}.items():
+                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-platform', 'PROJECT_ID': mod.PROJECT,
+                       'REGION': mod.REGION, 'ORDER_SOURCE_SHA': SHA, 'RUNNER_TEMP': str(tmp_path)}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv('CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT', raising=False)
 
@@ -123,8 +123,8 @@ def test_other_service_rejected(target):
         mod.replacement(before, IMAGE)
 
 
-@pytest.mark.parametrize('key,value', [('GITHUB_REF', 'refs/heads/main'), ('PROJECT_ID', 'other'),
-    ('REGION', 'asia-northeast1'), ('GITHUB_ACTIONS', 'false'), ('GITHUB_SHA', '0' * 40)])
+@pytest.mark.parametrize('key,value', [('GITHUB_REF', 'refs/heads/develop'), ('PROJECT_ID', 'other'),
+    ('REGION', 'asia-northeast1'), ('GITHUB_ACTIONS', 'false'), ('ORDER_SOURCE_SHA', '0' * 40)])
 def test_wrong_context_rejected_before_command(environment, monkeypatch, key, value):
     monkeypatch.setenv(key, value)
     monkeypatch.setattr(mod, 'command', lambda args: pytest.fail('command executed'))
@@ -254,13 +254,13 @@ def test_deploy_runner_configures_docker_with_existing_wif_before_producer():
     setup = next(i for i, step in enumerate(steps) if step.get('uses') == 'google-github-actions/setup-gcloud@v3')
     producer = next(i for i, step in enumerate(steps) if 'stg_ocr_producer_deploy.py' in step.get('run', ''))
     assert auth < setup < producer
-    assert steps[auth]['with']['workload_identity_provider'] == '${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}'
-    assert steps[auth]['with']['service_account'] == '${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}'
+    assert steps[auth]['with']['workload_identity_provider'] == '${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}'
+    assert steps[auth]['with']['service_account'] == '${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}'
     commands = steps[producer]['run'].strip().splitlines()
     assert commands == [
         'set -euo pipefail',
         'gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet',
-        'uv run --project backend --extra dev --frozen python scripts/stg_ocr_producer_deploy.py --image "$PRODUCER_IMAGE" --source-sha "$GITHUB_SHA"',
+        'uv run --project backend --extra dev --frozen python scripts/stg_ocr_producer_deploy.py --image "$PRODUCER_IMAGE" --source-sha "$ORDER_SOURCE_SHA"',
     ]
 
 

@@ -17,6 +17,19 @@ def baseline(path):
         ['git', 'show', f'{BASE}:{path}'], cwd=ROOT, text=True))
 
 
+def central_step(step):
+    import json
+    step = json.loads(json.dumps(step).replace("GITHUB_SHA", "ORDER_SOURCE_SHA")
+                      .replace("GCP_DEPLOY_SERVICE_ACCOUNT_STG", "GCP_DEPLOY_SERVICE_ACCOUNT")
+                      .replace("GCP_WORKLOAD_IDENTITY_PROVIDER_STG", "GCP_WORKLOAD_IDENTITY_PROVIDER")
+                      .replace("= mmorinag127/sawa-hospital-system", "= mmorinag127/sawa-platform")
+                      .replace("= refs/heads/develop", "= refs/heads/main"))
+    if step.get("uses") == "actions/checkout@v6":
+        step.setdefault("with", {}).update(repository="mmorinag127/sawa-hospital-system",
+                                           ref="${{ inputs.expected_source_sha }}")
+    return step
+
+
 def workflow():
     return yaml.safe_load((ROOT / PATH).read_text())
 
@@ -41,12 +54,13 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
         ),
     }
     current = before_ca_upgrade(workflow())
-    assert set(current[True]) == {'workflow_dispatch'}
+    assert set(current[True]) == {'workflow_call'}
     for name in ('build-backend', 'build-frontend', 'deploy-backend', 'deploy-frontend'):
         assert current['jobs'][name]['permissions'] == baseline['jobs'][name]['permissions']
         for step in baseline['jobs'][name]['steps']:
             if step.get('id') in ('auth-backend', 'auth-frontend') or step.get('name', '').startswith('Deploy '):
                 expected = phase4_worker_step if step.get('name') == 'Deploy worker-stg' else step
+                expected = central_step(expected)
                 if step.get('name') == 'Deploy and verify same-source OCR producer before worker':
                     expected = {**expected, 'if': "needs.build-backend.outputs.reused != 'ocr-pipeline'"}
                     steps = current['jobs'][name]['steps']
@@ -75,7 +89,7 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
                 else:
                     assert expected in current['jobs'][name]['steps']
     assert current['jobs']['recover-web']['needs'] == 'source-gate'
-    assert {'expected_source_sha', 'local_test_receipt'} <= set(current[True]['workflow_dispatch']['inputs'])
+    assert {'expected_source_sha', 'local_test_receipt'} <= set(current[True]['workflow_call']['inputs'])
 
 
 def test_recovery_is_in_authorized_workflow_with_original_steps():
@@ -86,6 +100,7 @@ def test_recovery_is_in_authorized_workflow_with_original_steps():
         ['git', 'show', '6b3ee83058c72bd7c2857fd3034191f575495a05:.github/workflows/deploy-stg.yml'],
         cwd=ROOT))['jobs']['recover-web']['steps']
     for actual, expected in zip(recovery['steps'], expected_steps, strict=True):
+        expected = central_step(expected)
         if expected.get('name') == 'Require explicit staging source and recovery approval':
             assert expected['env'].items() <= actual['env'].items()
             for line in expected['run'].splitlines():
@@ -98,23 +113,29 @@ def test_recovery_is_in_authorized_workflow_with_original_steps():
             assert actual == expected
     assert recovery['needs'] == 'source-gate'
     assert recovery['permissions'] == old['permissions']
-    assert recovery['if'] == ("github.ref == 'refs/heads/develop' && "
+    assert recovery['if'] == ("github.ref == 'refs/heads/main' && "
                              "github.event_name == 'workflow_dispatch' && "
                              "inputs.mode == 'recover-web-image'")
     assert not (ROOT / '.github/workflows/recover-stg-web-image.yml').exists()
     assert 'uses' not in recovery
-    inputs = current[True]['workflow_dispatch']['inputs']
+    inputs = current[True]['workflow_call']['inputs']
     assert inputs['mode']['default'] == 'normal'
-    assert inputs['mode']['options'] == [
+    assert inputs['mode']['type'] == 'string'
+    validation = current['jobs']['source-gate']['steps'][0]['run']
+    for mode in [
         'normal', 'recover-web-image', 'rehearse-retained-worker', 'restore-ocr-selection',
-    ]
+    ]:
+        assert 'workflow_dispatch:' + mode + ')' in validation
 
 
 def environment():
     return {
         'PATH': os.defpath,
-        'GITHUB_REPOSITORY': 'mmorinag127/sawa-hospital-system',
-        'GITHUB_REF': 'refs/heads/develop',
+        'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main',
+        'GITHUB_ACTOR': 'mmorinag127', 'GITHUB_TRIGGERING_ACTOR': 'mmorinag127',
+        'GITHUB_REPOSITORY_OWNER': 'mmorinag127', 'ORDER_SOURCE_SHA': 'a' * 40,
+        'GITHUB_REPOSITORY': 'mmorinag127/sawa-platform',
+        'GITHUB_REF': 'refs/heads/main',
         'GITHUB_EVENT_NAME': 'workflow_dispatch',
         'DEPLOY_MODE': 'recover-web-image',
         'RECOVERY_CONFIRMATION': 'RECOVER_WEB_STG_IMAGE_AND_KEEP_STG_IMAGES',
@@ -133,7 +154,9 @@ def validate(env):
 
 
 @pytest.mark.parametrize('key,value', [
-    ('GITHUB_REPOSITORY', 'other/repo'), ('GITHUB_REF', 'refs/heads/main'),
+    ('GITHUB_WORKFLOW_REF', 'other'), ('ORDER_SOURCE_SHA', 'develop'),
+    ('GITHUB_TRIGGERING_ACTOR', 'foreign'), ('GITHUB_ACTOR', 'foreign'),
+    ('GITHUB_REPOSITORY', 'other/repo'), ('GITHUB_REF', 'refs/heads/develop'),
     ('GITHUB_EVENT_NAME', 'push'), ('DEPLOY_MODE', 'unknown'),
     ('RECOVERY_CONFIRMATION', ''), ('EXPECTED_REVISION', ''),
     ('EXPECTED_REVISION', 'web-prod-00365-n99'), ('EXPECTED_IMAGE', ''),
@@ -170,6 +193,25 @@ def test_normal_default_preserved(event, mode):
 
 def test_diagnostic_and_ui_dispatch_inputs_are_removed():
     current = workflow()
-    inputs = current[True]['workflow_dispatch']['inputs']
+    inputs = current[True]['workflow_call']['inputs']
     assert not any(name.startswith(('diagnose_', 'verify_', 'ocr_', 'menu_')) for name in inputs)
     assert not any(name.startswith('diagnose-') for name in current['jobs'])
+
+
+def test_only_platform_can_start_the_pinned_hospital_checkout():
+    document = workflow()
+    assert set(document[True]) == {"workflow_call"}
+    assert document["env"]["ORDER_SOURCE_SHA"] == "${{ inputs.expected_source_sha }}"
+    jobs = document["jobs"]
+    for name, job in jobs.items():
+        assert job["environment"] == "staging"
+        if name != "source-gate":
+            assert "source-gate" in job["needs"]
+        checkout, = [step["with"] for step in job["steps"] if step.get("uses") == "actions/checkout@v6"]
+        assert checkout["repository"] == "mmorinag127/sawa-hospital-system"
+        assert checkout["ref"] == "${{ inputs.expected_source_sha }}"
+        if "always()" in job.get("if", ""):
+            assert "!failure()" in job["if"] and "!cancelled()" in job["if"]
+    assert "menu-master-migration" in jobs["deploy-backend"]["needs"]
+    assert "deploy-backend" in jobs["deploy-frontend"]["needs"]
+    assert "needs.deploy-backend.result == 'success'" in jobs["deploy-frontend"]["if"]

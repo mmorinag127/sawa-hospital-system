@@ -35,8 +35,8 @@ from test_staging_db_target import install_cloud  # noqa: E402
 
 
 CONTEXT = {
-    "GITHUB_ACTIONS": "true", "GITHUB_RUN_ID": "12345", "GITHUB_REF": "refs/heads/develop",
-    "GITHUB_REF_NAME": "develop", "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
+    "GITHUB_ACTIONS": "true", 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', "GITHUB_RUN_ID": "12345", "GITHUB_REF": "refs/heads/main",
+    "GITHUB_REF_NAME": "main", "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
     "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg",
 }
 KEYS = "monthly_menu_id, name, COALESCE(daypart, ''), COALESCE(category, ''), COALESCE(diet_type, ''), COALESCE(facility_override, '')"
@@ -230,7 +230,7 @@ def test_invalid_revision_not_overwritten(prior, definition):
 
 @pytest.mark.parametrize("key,value", [(key, "") for key in CONTEXT] + [
     ("GITHUB_ACTIONS", "false"), ("GITHUB_RUN_ID", "not-numeric"),
-    ("GITHUB_REF", "refs/tags/develop"), ("GITHUB_REF_NAME", "main"),
+    ("GITHUB_REF", "refs/tags/develop"), ("GITHUB_REF_NAME", "develop"),
     ("PROJECT_ID", "other-project"), ("REGION", "asia-northeast1"),
     ("WEB_SERVICE", "web-prod"), ("WORKER_SERVICE", "worker-prod"),
 ])
@@ -449,8 +449,8 @@ def test_workflow_gates_both_deploy_surfaces_and_retains_bootstraps():
     assert gate["if"] == "needs.source-gate.outputs.backend_changed == 'true'"
     assert gate["permissions"] == {"contents": "read", "id-token": "write"}
     auth_step = next(step for step in gate["steps"] if step.get("uses") == "google-github-actions/auth@v3")
-    assert auth_step["with"]["workload_identity_provider"] == "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}"
-    assert auth_step["with"]["service_account"] == "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}"
+    assert auth_step["with"]["workload_identity_provider"] == "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}"
+    assert auth_step["with"]["service_account"] == "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}"
     migration_command = "uv run --project backend --extra dev --frozen python scripts/run_stg_schema_adoption.py"
     preflight_command = "uv run --project backend --extra dev --frozen python scripts/run_stg_runtime_schema_preflight.py"
     gate_commands = [step["run"] for step in gate["steps"] if "run" in step]
@@ -470,27 +470,29 @@ def test_workflow_gates_both_deploy_surfaces_and_retains_bootstraps():
     assert commands == [gate_commands[0], "bash scripts/bootstrap_automation_user.sh stg",
                         "bash scripts/bootstrap_automation_user.sh stg school-lunch"]
     source = next(step["run"] for step in jobs["source-gate"]["steps"] if step.get("name") == "Assert staging source")
-    for assertion in ('test "${GITHUB_REF_NAME}" = "develop"', 'test -z "$(git status --porcelain)"',
+    for assertion in ('test "${GITHUB_REF_NAME}" = "main"', 'test -z "$(git status --porcelain)"',
                       'test "$(git rev-parse HEAD)" = "$(git rev-parse origin/develop)"'):
         assert assertion in source
-    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert set(workflow["on"]) == {"workflow_call"}
     bootstrap = (ROOT / "scripts/bootstrap_automation_user.sh").read_text()
     assert runner.PROXY_URL in bootstrap and runner.PROXY_SHA256 in bootstrap
 
 
 @pytest.mark.parametrize("backend_changed", [True, False])
-@pytest.mark.parametrize("failed", [None, "source-gate", "build-frontend", "build-agent", "automation-bootstrap", "menu-master-migration", "deploy-backend"])
+@pytest.mark.parametrize("failed", [None, "source-gate", "deploy-portal-auth", "build-frontend", "build-agent", "automation-bootstrap", "menu-master-migration", "deploy-backend"])
 @pytest.mark.parametrize("failure_result", ["failure", "cancelled", "skipped"])
 def test_frontend_condition_allows_only_compatible_dependency_results(backend_changed, failed, failure_result):
     jobs = yaml.load((ROOT / ".github/workflows/deploy-stg.yml").read_text(), Loader=yaml.BaseLoader)["jobs"]
     expression = jobs["deploy-frontend"]["if"]
-    for job in ("source-gate", "build-frontend", "build-agent", "automation-bootstrap", "menu-master-migration", "deploy-backend"):
+    for job in ("source-gate", "deploy-portal-auth", "build-frontend", "build-agent", "automation-bootstrap", "menu-master-migration", "deploy-backend"):
         result = failure_result if failed == job else "skipped" if not backend_changed and job in {"automation-bootstrap", "menu-master-migration", "deploy-backend"} else "success"
         expression = expression.replace(f"needs.{job}.result", repr(result))
     expression = expression.replace("needs.source-gate.outputs.backend_changed", repr(str(backend_changed).lower()))
     expression = expression.replace("needs.source-gate.outputs.frontend_changed", "'true'")
+    expression = expression.replace("!failure()", str(failed is None or failure_result != "failure"))
+    expression = expression.replace("!cancelled()", str(failed is None or failure_result != "cancelled"))
     expression = expression.replace("always()", "True").replace("&&", " and ").replace("||", " or ")
     assert "needs." not in expression
     actual = eval(" ".join(expression.split()), {"__builtins__": {}})
-    expected = failed is None or (not backend_changed and failed in {"automation-bootstrap", "menu-master-migration", "deploy-backend"})
+    expected = failed is None or (failure_result == "skipped" and not backend_changed and failed in {"automation-bootstrap", "menu-master-migration", "deploy-backend"})
     assert actual == expected

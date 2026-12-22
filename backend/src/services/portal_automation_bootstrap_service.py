@@ -25,7 +25,7 @@ def require_automation_context(*, environment: str, email: str) -> None:
     ref = os.getenv("GITHUB_REF", "")
     ref_name = os.getenv("GITHUB_REF_NAME", "")
     allowed = (
-        ref_name == "develop"
+        ref_name == "main" and os.getenv("GITHUB_WORKFLOW_REF") == "mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main"
         if environment == "stg"
         else ref_name.startswith("release/prod-") and len(ref_name) > len("release/prod-")
     )
