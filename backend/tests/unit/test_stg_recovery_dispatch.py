@@ -77,7 +77,8 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
                         'PREVIOUS_BACKEND_SOURCE': '${{ needs.source-gate.outputs.previous_backend_source }}',
                         'VERIFIED_BASE': '${{ needs.build-backend.outputs.verified_base }}',
                         'REUSE_PROOF': '${{ needs.build-backend.outputs.reuse_proof }}'}}
-                if step.get("name") == "Deploy order-web-stg":
+                if step.get("name") == "Deploy web-stg":
+                    expected = {**expected, "name": "Deploy order-web-stg"}
                     actual = next(item for item in current["jobs"][name]["steps"] if item.get("id") == "deploy-web")
                     assert {**actual, "run": expected["run"]} == expected
                     before, after = expected["run"].split('IMAGE="$(uv run', 1)
