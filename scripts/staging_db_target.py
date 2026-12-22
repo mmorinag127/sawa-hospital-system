@@ -114,6 +114,7 @@ def _access_token():
 
 
 def _container(descriptor, service):
+    # Retained pre-cutover revisions are read only. Only ingress owns the DB target.
     containers = descriptor.get('spec', {}).get('containers', [])
     if len(containers) != 1:
         require(service == 'web-stg' and len(containers) == 2
@@ -128,7 +129,7 @@ def _container(descriptor, service):
 
 def revision_image_digest(descriptor, service):
     """Return the verified ingress image; Cloud Run may omit status.imageDigest."""
-    component = 'frontend' if service == 'web-stg' else 'backend' if service == 'worker-stg' else None
+    component = 'frontend' if service == 'web-stg' else 'backend' if service == 'worker-stg' else 'agent-runtime' if service == 'agent-stg' else None
     require(component is not None, 'revision-service-unsupported')
     image = _container(descriptor, service).get('image', '')
     prefix = REGISTRY + '/sawahospitalsystem/backend/' + component + '@'

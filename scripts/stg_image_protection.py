@@ -20,7 +20,7 @@ REPOSITORY = f'projects/{PROJECT}/locations/{REGION}/repositories/backend'
 POLICY_ID = 'keep-explicit-stg-runtime'
 POLICY = {'id': POLICY_ID, 'action': 'KEEP',
           'condition': {'tagState': 'TAGGED', 'tagPrefixes': ['stg-protected-']}}
-SERVICES = {'web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline', 'portal-auth-stg': 'portal-auth'}
+SERVICES = {'agent-stg': 'agent-runtime', 'web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline', 'portal-auth-stg': 'portal-auth'}
 
 
 def require(ok, reason):
@@ -116,7 +116,7 @@ def protect_current():
         for revision in sorted(revisions):
             descriptor = cloud('run', 'revisions', 'describe', revision, f'--region={REGION}')
             image = (revision_image_digest(descriptor, service)
-                     if service in ('web-stg', 'worker-stg')
+                     if service in ('web-stg', 'worker-stg', 'agent-stg')
                      else descriptor.get('status', {}).get('imageDigest', ''))
             protect_image(image, component)
 

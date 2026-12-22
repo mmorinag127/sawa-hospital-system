@@ -148,10 +148,10 @@ test("deploy verification uses ephemeral Google OIDC and keeps positive safety g
   assert.match(prodWorkflow, /--deploy-verification-token "\$DEPLOY_ID_TOKEN"/);
   assert.equal((prodWorkflow.match(/DEPLOY_ID_TOKEN:/g) || []).length, 3);
   assertOidcContract(stgWorkflow, [
-    { jobName: "restore-ocr-selection", id: "auth", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}" },
-    { jobName: "rehearse-retained-worker", id: "auth", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}", audience: "${{ env.WORKER_URL }}", healthOnly: true },
-    { jobName: "deploy-backend", id: "auth-backend", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}" },
-    { jobName: "deploy-frontend", id: "auth-frontend", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}" },
+    { jobName: "restore-ocr-selection", id: "auth", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}" },
+    { jobName: "rehearse-retained-worker", id: "auth", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}", audience: "${{ env.WORKER_URL }}", healthOnly: true },
+    { jobName: "deploy-backend", id: "auth-backend", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}" },
+    { jobName: "deploy-frontend", id: "auth-frontend", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}" },
   ]);
   assertOidcContract(prodWorkflow, [
     { jobName: "online-production", id: "auth", provider: "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_PROD }}", serviceAccount: "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_PROD }}" },
@@ -180,15 +180,15 @@ test("deploy verification uses ephemeral Google OIDC and keeps positive safety g
   assert.equal(jobs["deploy-backend"].if, backendChanged);
   assert.deepEqual(jobs["deploy-frontend"].needs, ["deploy-portal-auth", "source-gate", "automation-bootstrap", "build-frontend", "build-agent", "deploy-backend", "menu-master-migration"]);
   assert.equal(jobs["deploy-frontend"].if.replace(/\s+/g, " ").trim(),
-    "always() && needs.source-gate.result == 'success' && needs.source-gate.outputs.frontend_changed == 'true' && " +
+    "always() && !failure() && !cancelled() && needs.source-gate.result == 'success' && needs.deploy-portal-auth.result == 'success' && needs.source-gate.outputs.frontend_changed == 'true' && " +
     "needs.build-frontend.result == 'success' && needs.build-agent.result == 'success' && (needs.source-gate.outputs.backend_changed == 'false' || " +
     "(needs.automation-bootstrap.result == 'success' && needs.menu-master-migration.result == 'success' && needs.deploy-backend.result == 'success'))");
   assert.deepEqual(jobs["build-agent"].needs, ["source-gate", "build-backend"]);
   assert.deepEqual(jobs["build-agent"].permissions, {contents: "read", "id-token": "write"});
   const agentAuth = jobs["build-agent"].steps.filter(step => step.uses === "google-github-actions/auth@v3");
   assert.equal(agentAuth.length, 1);
-  assert.equal(agentAuth[0].with.workload_identity_provider, "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER_STG }}");
-  assert.equal(agentAuth[0].with.service_account, "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT_STG }}");
+  assert.equal(agentAuth[0].with.workload_identity_provider, "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}");
+  assert.equal(agentAuth[0].with.service_account, "${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}");
   assert.match(prodWorkflow, /python scripts\/portal_automation_db_bootstrap\.py/);
   for (const workflow of [stgWorkflow, prodWorkflow]) {
     assert.doesNotMatch(workflow, /register_automation_user\.py/);
@@ -253,7 +253,7 @@ for (const stage of ['stg', 'prod']) test(stage + " session settings use approve
   assert.match(web, /UPDATE_ENVS="PORTAL_PUBLIC_ORIGIN=\$PORTAL_PUBLIC_ORIGIN"/);
   assert.match(web, /WEB_SESSION_ARGS=\(--update-env-vars="\$UPDATE_ENVS"\)/);
   assert.match(web, /gcloud run deploy[^\n]*"\$\{WEB_SESSION_ARGS\[@\]\}"/);
-  const sidecar = read("scripts/configure_agent_sidecar.py");
+  const sidecar = read("scripts/configure_private_agent.py");
   assert.match(sidecar, /front_env\['PORTAL_PUBLIC_ORIGIN'\]=value\('PORTAL_PUBLIC_ORIGIN',portal_origin\)/);
   assert.match(sidecar, /portal_origin=os.environ\['PORTAL_PUBLIC_ORIGIN'\]/);
 });

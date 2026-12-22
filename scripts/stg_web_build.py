@@ -23,7 +23,7 @@ def candidate(component, source, paths, status, descriptor, labels, fingerprint)
     if not re.fullmatch("[a-f0-9]{40}", source) or any(component in affected_units(p) for p in paths):
         return False
     revision = status.get("latestReadyRevisionName")
-    if (not revision or not revision.startswith("web-stg-") or status.get("latestCreatedRevisionName") != revision
+    if (not revision or not revision.startswith(("agent" if component == "agent" else "web") + "-stg-") or status.get("latestCreatedRevisionName") != revision
             or descriptor.get("metadata", {}).get("name") != revision):
         return False
     serving = [(t.get("revisionName"), t.get("percent")) for t in status.get("traffic", []) if t.get("percent")]
@@ -52,19 +52,19 @@ def main(component):
     paths = [p for p in paths if p]
     if any(component in affected_units(p) for p in paths):
         return
-    service = cloud("run", "services", "describe", "web-stg", f"--region={REGION}")
+    name = component + "-stg"
+    service = cloud("run", "services", "describe", name, f"--region={REGION}")
     status = service["status"]
     revision = status["latestReadyRevisionName"]
-    if not re.fullmatch("web-stg-[a-z0-9-]+", revision):
+    if not re.fullmatch(name + "-[a-z0-9-]+", revision):
         raise ValueError("invalid staging revision")
     descriptor = cloud("run", "revisions", "describe", revision, f"--region={REGION}")
+    if component == "web" and len(descriptor["spec"]["containers"]) != 1:
+        # First split release must build a new standalone Web image.
+        return
     from stg_serving_image import serving_image
     expected = serving_image(service, descriptor, source, "frontend" if component == "web" else "agent-runtime")
-    front = revision_image_digest(descriptor, "web-stg")
-    containers = descriptor["spec"]["containers"]
-    if len(containers) != 2:
-        return
-    image = front if component == "web" else containers[1]["image"]
+    image = revision_image_digest(descriptor, name)
     if image != expected:
         raise ValueError("serving and recorded container digests differ")
     digest = resolve_image_digest(image)

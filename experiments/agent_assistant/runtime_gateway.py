@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import logging
+import os
 
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
@@ -45,6 +46,10 @@ def create_gateway(factory):
                 failed = True
                 logging.getLogger(__name__).error("Agent initialization failed (%s)", type(exc).__name__)
 
+        # A stopped writer must never acquire a ledger epoch or serve mutations.
+        if os.environ.get("SAWA_RELEASE_READ_ONLY") == "1":
+            yield
+            return
         task = asyncio.create_task(initialize())
         try:
             yield

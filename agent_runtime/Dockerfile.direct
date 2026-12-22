@@ -7,8 +7,12 @@ COPY agent_runtime/create-environment.sh /tmp/create-environment.sh
 RUN sh /tmp/create-environment.sh gateway
 COPY experiments/agent_assistant/requirements.lock /tmp/agent-requirements.lock
 RUN /opt/agent/gateway/bin/pip install --no-cache-dir -r /tmp/agent-requirements.lock psycopg2-binary==2.9.11
+COPY scripts/verify_tls_trust.py /tmp/verify_tls_trust.py
+RUN /opt/agent/gateway/bin/python /tmp/verify_tls_trust.py --online
 COPY experiments/agent_assistant/*.py experiments/agent_assistant/preview.html /app/experiments/agent_assistant/
 COPY frontend/public/assistant-workflow.css /app/frontend/public/assistant-workflow.css
 ENV SAWA_ASSISTANT_MODE=direct PYTHONDONTWRITEBYTECODE=1
+ARG SOURCE_REVISION
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
 USER 65532:65532
 CMD ["/opt/agent/gateway/bin/python", "-m", "experiments.agent_assistant.runtime"]

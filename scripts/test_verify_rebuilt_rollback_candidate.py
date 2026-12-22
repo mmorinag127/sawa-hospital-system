@@ -58,7 +58,8 @@ class RebuiltCandidateSpecTests(unittest.TestCase):
         ]}}
         original = deepcopy(revision)
         images = {role: PREFIX + role + "@sha256:" + "a" * 64 for role in ("frontend", "agent-runtime")}
-        result = candidate_containers("web-prod", revision, images)
+        result = [candidate_containers(service, {"spec": {"containers": [container]}}, images)[0]
+                  for service, container in zip(("web-prod", "agent-prod"), revision["spec"]["containers"], strict=True)]
         self.assertEqual(revision, original)
         for new, old in zip(result, original["spec"]["containers"], strict=True):
             self.assertEqual(new["image"], images["agent-runtime" if old["name"] == "agent-runtime" else "frontend"])
@@ -70,5 +71,5 @@ class RebuiltCandidateSpecTests(unittest.TestCase):
             {"name": "portal", "image": PREFIX + "frontend:old"},
             {"name": "unrecognized", "image": PREFIX + "agent-runtime:old"},
         ]}}
-        with self.assertRaisesRegex(ValueError, "agent container identity"):
+        with self.assertRaisesRegex(ValueError, "unexpected original container count"):
             candidate_containers("web-prod", revision, {"frontend": "unused"})

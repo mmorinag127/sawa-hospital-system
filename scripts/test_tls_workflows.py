@@ -53,9 +53,10 @@ class TLSWorkflowTests(unittest.TestCase):
         self.assertIn('verify_tls_trust.mjs', frontend)
 
     def test_all_agent_venvs_are_checked_after_installation(self):
-        dockerfile = (ROOT / "agent_runtime/Dockerfile").read_text()
-        self.assertIn("for environment in hospital gateway shift school-lunch; do", dockerfile)
-        probe = "/opt/agent/$environment/bin/python /tmp/verify_tls_trust.py --online || exit 1"
+        dockerfile = (ROOT / "agent_runtime/Dockerfile.direct").read_text()
+        self.assertIn("RUN sh /tmp/create-environment.sh gateway", dockerfile)
+        self.assertNotIn("agent_runtime/native", dockerfile)
+        probe = "/opt/agent/gateway/bin/python /tmp/verify_tls_trust.py --online"
         self.assertIn(probe, dockerfile)
         self.assertGreater(dockerfile.index(probe), dockerfile.rindex("/bin/pip install"))
 

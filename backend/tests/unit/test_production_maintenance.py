@@ -107,7 +107,7 @@ def test_failure_hold_never_changes_unrelated_traffic(monkeypatch, tmp_path):
     with pytest.raises(RuntimeError, match="unrelated"):
         maintenance.hold_on_failure()
     assert not any(call.args[:3] == ("run", "services", "update-traffic") for call in cloud.call_args_list)
-    assert sum("--scaling=0" in call.args for call in cloud.call_args_list) == 2
+    assert sum("--scaling=0" in call.args for call in cloud.call_args_list) == 3
 
 
 def test_failure_hold_returns_only_to_maintenance(monkeypatch, tmp_path):
@@ -127,7 +127,7 @@ def test_failure_hold_returns_only_to_maintenance(monkeypatch, tmp_path):
     assert json.loads(path.read_text())["held_after_failure"] is True
     verified.assert_called_once()
     stopped.assert_called_once()
-    assert sum("--scaling=0" in call.args for call in cloud.call_args_list) == 2
+    assert sum("--scaling=0" in call.args for call in cloud.call_args_list) == 3
 
 
 def test_promote_rejects_candidate_identity_change(monkeypatch, tmp_path):
@@ -682,6 +682,7 @@ def test_open_writers_checks_release_and_gate_before_mutation(monkeypatch, tmp_p
                   candidate_images=["front"], candidate_url="https://candidate.a.run.app")
     monkeypatch.setattr(maintenance, "verify_display", lambda: None)
     monkeypatch.setitem(sys.modules, "registry_image_digest", SimpleNamespace(resolve_image_digest=lambda image: image))
+    monkeypatch.setenv("PRODUCTION_AGENT_IMAGE", "new-image")
     monkeypatch.setenv("PRODUCTION_BACKEND_IMAGE", "new-image")
     monkeypatch.setenv("PRODUCTION_PRODUCER_IMAGE", "new-image")
     opened = set()

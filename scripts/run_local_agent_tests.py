@@ -89,7 +89,7 @@ def select_test_targets():
             "agent_runtime/native/shift/backend/shift_scheduler_backend/schema_contract.py",
             "agent_runtime/native/school-lunch/backend/src/migration_catalog.py",
         })
-        or path in {"agent_runtime/Dockerfile", "agent_runtime/release.json", "local-checks/agent-tests.Dockerfile"}
+        or path in {"agent_runtime/Dockerfile", "agent_runtime/Dockerfile.direct", "agent_runtime/release.json", "local-checks/agent-tests.Dockerfile"}
         or path == "frontend/public/assistant-workflow.css"
         or "requirements" in Path(path).name or Path(path).name == "pyproject.toml"
         for path in paths

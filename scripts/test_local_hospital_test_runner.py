@@ -1883,10 +1883,11 @@ class StagingUnitsTest(unittest.TestCase):
         from stg_serving_image import PREFIX, serving_image
         import copy
         source = "a"*40
-        name = "web-stg-001"
-        service = {"metadata":{"name":"web-stg"}, "status":{"latestReadyRevisionName":name,
-            "latestCreatedRevisionName":name, "traffic":[{"revisionName":name,"percent":100}]}}
         for component in ("frontend","agent-runtime"):
+            target = "web-stg" if component == "frontend" else "agent-stg"
+            name = target + "-001"
+            service = {"metadata":{"name":target}, "status":{"latestReadyRevisionName":name,
+                "latestCreatedRevisionName":name, "traffic":[{"revisionName":name,"percent":100}]}}
             image = PREFIX+component+"@sha256:"+"b"*64
             revision = {"metadata":{"name":name,"annotations":{"sawa.dev/source":source,
                         "sawa.dev/"+component:image}}, "spec":{"containers":[
@@ -1992,7 +1993,7 @@ def test_deploy_surface_input_units_cover_shared_files_and_unknowns():
 def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inputs():
     from stg_web_build import build_inputs, candidate
     ref = "b" * 40
-    rev = "web-stg-00007-abc"
+    rev = "agent-stg-00007-abc"
     status = {"latestReadyRevisionName": rev, "latestCreatedRevisionName": rev,
               "traffic": [{"revisionName": rev, "percent": 100}]}
     descriptor = {"metadata": {"name": rev}}
@@ -2012,6 +2013,10 @@ def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inpu
     for shared in ("frontend/public/assistant-workflow.css", "backend/src/app.py", "ocr_pipeline/app.py",
                    "agent_runtime/Dockerfile", "experiments/agent_assistant/runtime.py", "unclassified"):
         assert not reusable([*web, shared])
+    rev = "web-stg-00007-abc"
+    status = {"latestReadyRevisionName": rev, "latestCreatedRevisionName": rev,
+              "traffic": [{"revisionName": rev, "percent": 100}]}
+    descriptor = {"metadata": {"name": rev}}
     assert candidate("web", ref, ["agent_runtime/release.json"], status, descriptor, labels, key)
     assert not candidate("web", ref, ["frontend/public/assistant-workflow.css"], status, descriptor, labels, key)
 

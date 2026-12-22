@@ -64,3 +64,11 @@ def test_initialization_failure_never_exposes_or_accepts_business_state(monkeypa
         assert response.status_code == 503
         assert response.json()["code"] == "agent_initialization_failed"
         assert "private diagnostic" not in response.text
+
+
+def test_maintenance_does_not_open_ledger_or_accept_writes(monkeypatch):
+    monkeypatch.setenv('SAWA_RELEASE_READ_ONLY', '1')
+    invoked = []
+    with TestClient(runtime_gateway.create_gateway(lambda: invoked.append(True))) as client:
+        assert client.post('/runs').status_code == 503
+    assert not invoked

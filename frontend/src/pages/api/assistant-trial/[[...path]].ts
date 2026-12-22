@@ -53,16 +53,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (key === "path") continue;
     for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) query.append(key,item);
   }
-  const target = process.env.SAWA_ASSISTANT_TRIAL_URL || "http://127.0.0.1:8128";
-  const endpoint = new URL(target);
-  if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || (endpoint.protocol === "http:" && !["127.0.0.1", "localhost"].includes(endpoint.hostname))) {
-    res.status(503).json({ detail: "試用サービスの接続先設定が不正です" }); return;
-  }
-  const privateAgent = process.env.SAWA_ASSISTANT_IAM === "1";
-  if (privateAgent && !process.env.SAWA_ASSISTANT_TRIAL_URL) {
+  const target = process.env.SAWA_ASSISTANT_TRIAL_URL;
+  if (!target) {
     res.status(503).json({ detail: "試用サービスの接続先が未設定です" }); return;
   }
-  const serviceHeaders = privateAgent ? await agentIdentity(target, process.env.API_PROXY_TARGET) : {};
+  const serviceHeaders = await agentIdentity(target, process.env.API_PROXY_TARGET);
   const isBusinessRequest = segments[0] === "runs" && (
     req.method === "POST" && (segments.length === 3 && ["reply","decision","resume","upgrade-native","stop","rollback","refresh-usage","reconcile-business","resume-fax-review","fax-menu-amount","trial-menu-amount","trial-area-names","trial-invoice-columns"].includes(segments[2])
       || segments.length === 5 && segments[2] === "faxes" && segments[4] === "decision")

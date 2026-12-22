@@ -20,7 +20,8 @@ OBSERVATIONS = (
     "agent_db_backed_configuration",
 )
 EXPECTED_ROLES = {
-    "web-prod": {"frontend", "agent-runtime"},
+    "web-prod": {"frontend"},
+    "agent-prod": {"agent-runtime"},
     "worker-prod": {"backend"},
     "ocr-pipeline-prod": {"ocr-pipeline"},
 }
@@ -171,7 +172,7 @@ def verify_candidate(envelope, *, recorded_originals=None):
     if (set(images) != {"frontend", "backend", "agent-runtime", "ocr-pipeline"}
             or [images["ocr-pipeline"]] != originals["ocr-pipeline-prod"]["images"]
             or any(images[key] in originals[service]["images"] for key, service in (
-                ("backend", "worker-prod"), ("frontend", "web-prod"), ("agent-runtime", "web-prod")))):
+                ("backend", "worker-prod"), ("frontend", "web-prod"), ("agent-runtime", "agent-prod")))):
         raise ValueError("candidate roles or original references do not match")
     repo = cloud("artifacts", "repositories", "describe", "backend", "--location=" + REGION)
     policy = repo.get("cleanupPolicies", {}).get("keep-explicit-prod-release", {})

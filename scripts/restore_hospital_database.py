@@ -14,7 +14,7 @@ from hospital_production_preflight import cloud, require_runtime_act_as, revisio
 from hospital_release_context import PROJECT, REGION, require_context
 from local_receipt_signing import canonical
 
-SERVICES = ("web-prod", "worker-prod", "ocr-pipeline-prod")
+SERVICES = ("web-prod", "worker-prod", "ocr-pipeline-prod", "agent-prod")
 INSTANCE = "orders-prod"
 QUEUES = {"hospital-ingest-prod", "hospital-workflow-ocr-prod"}
 JOBS = {"hospital-ingest-drain-prod", "hospital-workflow-ocr-drain-prod",

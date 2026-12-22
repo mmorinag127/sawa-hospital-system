@@ -12,7 +12,7 @@ from hospital_release_context import PROJECT, REGION, require_context
 from registry_image_digest import IMAGE, resolve_image_digest
 from staging_db_target import NoRedirect, _access_token, read_http
 
-SERVICES = ("worker-prod", "web-prod", "ocr-pipeline-prod")
+SERVICES = ("worker-prod", "web-prod", "ocr-pipeline-prod", "agent-prod")
 TAG_PREFIX = "prod-release-protected-"
 TAG_API = "https://artifactregistry.googleapis.com/v1/"
 

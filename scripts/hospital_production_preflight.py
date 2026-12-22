@@ -134,7 +134,7 @@ def run(capture_only=False):
     master = os.environ.get('FACILITY_MASTER_URI', '')
     if not master.startswith('gs://'+PROJECT+'-prod-templates/'):
         raise RuntimeError('explicit production canonical facility URI required')
-    expected = {'web-prod': 'orders-prod', 'worker-prod': 'orders-prod',
+    expected = {'agent-prod': 'orders-prod', 'web-prod': 'orders-prod', 'worker-prod': 'orders-prod',
                 'ocr-pipeline-prod': 'orders-prod', 'price-api-prod': 'school-lunch-prod',
                 'shift-api-prod': 'shift-prod'}
     maintenance_path = Path(os.environ['RUNNER_TEMP']) / 'hospital-maintenance.json'
@@ -162,7 +162,7 @@ def run(capture_only=False):
         ready = descriptor.get('status',{}).get('latestReadyRevisionName')
         if not ready:
             raise RuntimeError('ready production dependency required: '+name)
-        if name in ('worker-prod','web-prod','ocr-pipeline-prod'):
+        if name in ('worker-prod','web-prod','ocr-pipeline-prod','agent-prod'):
             if maintenance:
                 original = maintenance['services'][name]
                 old = cloud('run', 'revisions', 'describe', original['revision'], '--region=' + REGION)
@@ -201,13 +201,13 @@ def run(capture_only=False):
             if strategy == "migrated_database":
                 require_rollback_compatibility(name, rollback[name])
     require_runtime_act_as({name: descriptors[name] for name in
-                            ('web-prod', 'worker-prod', 'ocr-pipeline-prod')})
+                            ('web-prod', 'worker-prod', 'ocr-pipeline-prod', 'agent-prod')})
     # Reuse the exact deployment validation without writing a service or token.
-    from configure_agent_sidecar import configure
+    from configure_private_agent import configure, policy
     if not capture_only:
         configure(copy.deepcopy(descriptors['web-prod']), descriptors['worker-prod'],
                   agent_config, os.environ['PRODUCTION_FRONTEND_IMAGE'],
-                  os.environ['PRODUCTION_AGENT_IMAGE'], '', school=descriptors['price-api-prod'],
+                  os.environ['PRODUCTION_AGENT_IMAGE'], private_agent=descriptors['agent-prod'], invoker_policy=policy('prod'),
                   portal_origin=os.environ['PORTAL_PUBLIC_ORIGIN'], environment='prod')
     from stg_ocr_producer_deploy import ready_revision, replacement
     ready_revision(descriptors['ocr-pipeline-prod'])
