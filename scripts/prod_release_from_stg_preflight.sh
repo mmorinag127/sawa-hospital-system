@@ -58,7 +58,7 @@ while IFS= read -r jj_dir; do
   run_capture "jj-status-${safe_name}" jj --repository "$repo_dir" status || true
 done <"$OUT_DIR/jj-repositories.raw.txt"
 
-for service in web-stg worker-stg ocr-pipeline-stg agent-stg web-prod worker-prod ocr-pipeline-prod agent-prod; do
+for service in order-web-stg worker-stg ocr-pipeline-stg agent-stg web-prod worker-prod ocr-pipeline-prod agent-prod; do
   run_capture "cloudrun-${service}" \
     gcloud run services describe "$service" \
       --project="$PROJECT_ID" \

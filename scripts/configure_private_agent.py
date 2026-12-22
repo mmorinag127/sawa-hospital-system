@@ -12,9 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hospital_release_context import require_context as release_context
 
 
+def web_service(environment):
+    return {"stg": "order-web-stg", "prod": "web-prod"}[environment]
+
+
 def require_context(env):
     environment = release_context(env)
-    expected={'WEB_SERVICE':'web-'+environment,'WORKER_SERVICE':'worker-'+environment}
+    expected={'WEB_SERVICE':web_service(environment),'WORKER_SERVICE':'worker-'+environment}
     if any(env.get(k)!=v for k,v in expected.items()):
         raise RuntimeError('agent service/environment mismatch')
     return environment
@@ -33,7 +37,7 @@ def value(name,text): return {'name':name,'value':text}
 def configure(web,worker,config,frontend_image,agent_image,*,private_agent,invoker_policy,portal_origin=None,portal_auth_target=None,environment='stg'):
     if environment not in {'stg', 'prod'}:
         raise RuntimeError('unsupported deployment environment')
-    if web.get('metadata',{}).get('name') != 'web-'+environment or worker.get('metadata',{}).get('name') != 'worker-'+environment:
+    if web.get('metadata',{}).get('name') != web_service(environment) or worker.get('metadata',{}).get('name') != 'worker-'+environment:
         raise RuntimeError('service/environment mismatch')
     if '@sha256:' not in frontend_image or '@sha256:' not in agent_image:
         raise RuntimeError('immutable image digests are required')
@@ -120,7 +124,7 @@ def configure(web,worker,config,frontend_image,agent_image,*,private_agent,invok
     web['spec']['template']['metadata'].pop('name',None)
     # Preserve existing service identity, mounts, secret refs, ingress, and traffic.
     clean={'apiVersion':'serving.knative.dev/v1','kind':'Service',
-        'metadata':{'name':'web-'+environment,'namespace':web['metadata']['namespace'],
+        'metadata':{'name':web_service(environment),'namespace':web['metadata']['namespace'],
                     'annotations':web['metadata'].get('annotations',{}),
                     'labels':web['metadata'].get('labels',{})},'spec':web['spec']}
     for key in ('run.googleapis.com/operation-id','run.googleapis.com/urls'):
@@ -133,8 +137,8 @@ def independent_services(configured, private_agent, invoker_policy, runtime):
     from copy import deepcopy
 
     web, agent = deepcopy(configured), deepcopy(private_agent)
-    environment = web["metadata"]["name"].removeprefix("web-")
-    if environment not in ("stg", "prod") or web["metadata"]["name"] != "web-" + environment:
+    environment = web["metadata"]["name"].rsplit("-", 1)[-1]
+    if environment not in ("stg", "prod") or web["metadata"]["name"] != web_service(environment):
         raise ValueError("invalid web environment")
     name = "agent-" + environment
     target = f"https://{name}-avlnzjjrca-dt.a.run.app"
@@ -222,7 +226,7 @@ def main():
                 'output_usd_per_million', 'max_output_tokens')
     if any(not isinstance(config.get(key), str) or not config[key].strip() for key in required):
         raise RuntimeError('explicit agent runtime configuration required')
-    web = service('web-'+environment)
+    web = service(web_service(environment))
     if environment == 'prod' and os.environ.get('PRODUCTION_MAINTENANCE') == '1':
         from production_maintenance import restore_frontend_entrypoint
         web = restore_frontend_entrypoint(web)
@@ -241,7 +245,7 @@ def main():
         assistant["spec"]["template"]["spec"]["containers"][0]["env"].append(value("SAWA_RELEASE_READ_ONLY", "1"))
     if environment == "stg":
         previous_web = serving_revision(web)
-        if not re.fullmatch("web-stg-[a-z0-9-]+", previous_web) or previous_web != web["status"]["latestCreatedRevisionName"]:
+        if not re.fullmatch("order-web-stg-[a-z0-9-]+", previous_web) or previous_web != web["status"]["latestCreatedRevisionName"]:
             raise RuntimeError("web identity or traffic changed")
         document["metadata"]["resourceVersion"] = web["metadata"]["resourceVersion"]
         for doc, role, image in ((document, "frontend", os.environ["IMAGE"]),
@@ -273,7 +277,7 @@ def main():
     except Exception:
         # Production rollback is coordinated by the maintenance controller.
         if environment == "stg":
-            restore_staging("web-stg", previous_web, os.environ["IMAGE"])
+            restore_staging("order-web-stg", previous_web, os.environ["IMAGE"])
             restore_staging("agent-stg", previous, os.environ["SAWA_AGENT_RUNTIME_IMAGE"])
         raise
 

@@ -12,7 +12,7 @@ PREFIX = "asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/"
 def serving_image(service, revision, source, component):
     if not re.fullmatch("[0-9a-f]{40}", source) or component not in ("frontend", "agent-runtime"):
         raise ValueError("invalid deployment source or component")
-    expected = "agent-stg" if component == "agent-runtime" else "web-stg"
+    expected = "agent-stg" if component == "agent-runtime" else "order-web-stg"
     status = service["status"]
     name = revision["metadata"]["name"]
     traffic = [(t.get("revisionName"), t.get("percent")) for t in status["traffic"] if t.get("percent")]
@@ -37,7 +37,7 @@ def describe(kind, name):
 
 
 if __name__ == "__main__":
-    service = describe("services", "agent-stg" if sys.argv[1] == "agent-runtime" else "web-stg")
+    service = describe("services", "agent-stg" if sys.argv[1] == "agent-runtime" else "order-web-stg")
     revision = describe("revisions", service["status"]["latestReadyRevisionName"])
     image = serving_image(service, revision, os.environ["PREVIOUS_WEB_SOURCE"], sys.argv[1])
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:

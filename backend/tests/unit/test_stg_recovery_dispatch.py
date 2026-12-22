@@ -77,7 +77,7 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
                         'PREVIOUS_BACKEND_SOURCE': '${{ needs.source-gate.outputs.previous_backend_source }}',
                         'VERIFIED_BASE': '${{ needs.build-backend.outputs.verified_base }}',
                         'REUSE_PROOF': '${{ needs.build-backend.outputs.reuse_proof }}'}}
-                if step.get("name") == "Deploy web-stg":
+                if step.get("name") == "Deploy order-web-stg":
                     actual = next(item for item in current["jobs"][name]["steps"] if item.get("id") == "deploy-web")
                     assert {**actual, "run": expected["run"]} == expected
                     before, after = expected["run"].split('IMAGE="$(uv run', 1)
@@ -142,7 +142,7 @@ def environment():
         'GITHUB_EVENT_NAME': 'workflow_dispatch',
         'DEPLOY_MODE': 'recover-web-image',
         'RECOVERY_CONFIRMATION': 'RECOVER_WEB_STG_IMAGE_AND_KEEP_STG_IMAGES',
-        'EXPECTED_REVISION': 'web-stg-00365-n99',
+        'EXPECTED_REVISION': 'order-web-stg-00365-n99',
         'RETAINED_REVISION': '',
         'EXPECTED_IMAGE': 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/frontend@sha256:' + 'a' * 64,
         'OCR_MANIFEST': '', 'MENU_MANIFEST': '', 'VERIFY_MENU': 'false',
@@ -190,7 +190,7 @@ def test_normal_default_preserved(event, mode):
         assert validate(env) != 0
         return
     assert validate(env) == 0
-    env['EXPECTED_REVISION'] = 'web-stg-00365-n99'
+    env['EXPECTED_REVISION'] = 'order-web-stg-00365-n99'
     assert validate(env) != 0
 
 

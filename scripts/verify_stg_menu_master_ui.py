@@ -38,7 +38,7 @@ OUTPUT = ROOT / "tmp/menu-master-live"
 def require_context(env, head):
     require_local_source(env, head, require)
     fixed = {"C1_LIVE_VERIFY": "true",
-             "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2", "WEB_SERVICE": "web-stg",
+             "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2", "WEB_SERVICE": "order-web-stg",
              "WORKER_SERVICE": "worker-stg", "WEB_URL": WEB, "WORKER_URL": WORKER, "LIVE_SERVICE_ACCOUNT": SA_EMAIL}
     for key, value in fixed.items():
         require(env.get(key) == value, "context-invalid-" + key)
@@ -80,7 +80,7 @@ def image_source(image_digest, component, sha, access_token):
 def deployed_sources(sha):
     access_token = private_command(["gcloud", "auth", "print-access-token"])
     sources = {}
-    for service, component, url in (("web-stg", "frontend", WEB), ("worker-stg", "backend", WORKER)):
+    for service, component, url in (("order-web-stg", "frontend", "https://order-web-stg-avlnzjjrca-dt.a.run.app"), ("worker-stg", "backend", WORKER)):
         data = cloud("run", "services", "describe", service, "--project=sawahospitalsystem", "--region=asia-northeast2")
         require(data["status"]["url"] == url, "service-URL-mismatch")
         traffic = [t for t in data["status"].get("traffic", []) if t.get("percent", 0) > 0]
@@ -134,7 +134,7 @@ def run(result):
     result["phase"] = "immutable-image-source"
     result["sources"] = deployed_sources(sha)
     result["phase"] = "existing-cloud-database-config"
-    web = _load_service_db_config("sawahospitalsystem", "asia-northeast2", "web-stg", expected_revision=result["sources"]["web-stg"]["revision"])
+    web = _load_service_db_config("sawahospitalsystem", "asia-northeast2", "order-web-stg", expected_revision=result["sources"]["order-web-stg"]["revision"])
     worker = _load_service_db_config("sawahospitalsystem", "asia-northeast2", "worker-stg", expected_revision=result["sources"]["worker-stg"]["revision"])
     require((web.instance_connection_name, web.db_name, web.db_user) == (INSTANCE, "orders", "orders_app")
             and (worker.instance_connection_name, worker.db_name, worker.db_user) == (INSTANCE, "orders", "orders_app"), "cloud-database-target-mismatch")

@@ -60,7 +60,7 @@ def test_output_non_timeout_transport_failure_not_misclassified(monkeypatch):
 SHA = "a" * 40
 CONTEXT = {
     "EXPECTED_SOURCE_SHA": SHA, "LOCAL_STG_RUN_ID": "a" * 32,
-    "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2", "WEB_SERVICE": "web-stg",
+    "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2", "WEB_SERVICE": "order-web-stg",
     "WORKER_SERVICE": "worker-stg", "WEB_URL": verifier.WEB, "WORKER_URL": verifier.WORKER,
     "LIVE_SERVICE_ACCOUNT": verifier.SA_EMAIL, "GOOGLE_OAUTH_CLIENT_ID": "123-stg.apps.googleusercontent.com",
     "PROD_GOOGLE_OAUTH_CLIENT_ID": "123-prod.apps.googleusercontent.com", "OUTPUT_SOURCE_VERIFY_ORDER_ID": "ORD123abc",

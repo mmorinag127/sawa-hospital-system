@@ -37,7 +37,7 @@ from test_staging_db_target import install_cloud  # noqa: E402
 CONTEXT = {
     "GITHUB_ACTIONS": "true", 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', "GITHUB_RUN_ID": "12345", "GITHUB_REF": "refs/heads/main",
     "GITHUB_REF_NAME": "main", "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
-    "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg",
+    "WEB_SERVICE": "order-web-stg", "WORKER_SERVICE": "worker-stg",
 }
 KEYS = "monthly_menu_id, name, COALESCE(daypart, ''), COALESCE(category, ''), COALESCE(diet_type, ''), COALESCE(facility_override, '')"
 INDEX = "uq_monthly_menu_items_scope_identity"
@@ -279,7 +279,7 @@ def test_full_runner_real_db_transaction_reader_reuse_and_secretless_url(prior, 
     assert after["users"] == before["users"] and after["user_system_access"] == before["user_system_access"]
     assert runner.main() == 0 and snapshot(prior) == after
     calls, secret = cloud_transport
-    assert [call[3] for call in calls] == ["web-stg", "web-stg-r1", "worker-stg", "worker-stg-r1"] * 2
+    assert [call[3] for call in calls] == ["order-web-stg", "order-web-stg-r1", "worker-stg", "worker-stg-r1"] * 2
     assert secret.call_count == 8
     assert urls[0].username == "orders_app" and urls[0].password == "private-password-sentinel"
     assert (urls[0].host, urls[0].port, urls[0].database) == ("127.0.0.1", 5432, "orders")
@@ -369,7 +369,7 @@ def test_actual_reader_rejects_misdirected_stg_metadata_before_proxy(cloud_trans
     monkeypatch.setattr(runner, "cloud_sql_proxy", proxy)
     monkeypatch.setattr(runner, "create_engine", engine)
     assert runner.main() == 1
-    assert [call[3] for call in cloud_transport[0]] == ["web-stg", "web-stg-r1"]
+    assert [call[3] for call in cloud_transport[0]] == ["order-web-stg", "order-web-stg-r1"]
     proxy.assert_not_called()
     engine.assert_not_called()
 

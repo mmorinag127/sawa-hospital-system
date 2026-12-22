@@ -154,7 +154,7 @@ def test_image_config_still_rejects_redirected_content_with_a_wrong_digest(monke
 
 def install_cloud(monkeypatch):
     documents, images, calls = {}, {}, []
-    for service, component in [('web-stg', 'frontend'), ('worker-stg', 'backend')]:
+    for service, component in [('order-web-stg', 'frontend'), ('worker-stg', 'backend')]:
         name = service + '-r1'
         image = gate.REGISTRY + '/sawahospitalsystem/backend/' + component + '@sha256:' + 'a' * 64
         env = [{'name': k, 'value': v} for k,v in {
@@ -196,19 +196,19 @@ def env_set(descriptor, key, value):
         entries.append({'name':key, 'value':value})
 
 
-def load(service='web-stg', **kwargs):
+def load(service='order-web-stg', **kwargs):
     return gate.load_service_db_config(gate.PROJECT, gate.REGION, service, **kwargs)
 
 
 def test_actual_shape_resolves_both_active_and_intended_without_new_env(cloud_case):
-    for service in ('web-stg','worker-stg'):
+    for service in ('order-web-stg','worker-stg'):
         config = load(service)
         assert (config.instance_connection_name, config.db_name, config.db_user) == (gate.INSTANCE, 'orders', 'orders_app')
         assert config.db_password == 'private-password-sentinel'
         assert 'private-password' not in repr(config)
 
 
-@pytest.mark.parametrize('service', ['web-stg', 'worker-stg'])
+@pytest.mark.parametrize('service', ['order-web-stg', 'worker-stg'])
 @pytest.mark.parametrize('case', ['retired', 'not-ready', 'not-retired', 'active', 'image', 'database'])
 def test_retired_intended_revision_requires_ready_and_identical_runtime(cloud_case, service, case):
     documents, images, _, _ = cloud_case
@@ -247,15 +247,15 @@ def test_retired_intended_revision_requires_ready_and_identical_runtime(cloud_ca
 @pytest.mark.parametrize('attachment',[gate.INSTANCE,gate.INSTANCE+',sawahospitalsystem:asia-northeast2:school-lunch-stg'])
 def test_staging_agent_sidecar_keeps_ingress_as_database_source(cloud_case,attachment):
     documents, _, _, _ = cloud_case
-    for descriptor in (documents['services', 'web-stg']['spec']['template'],
-                       documents['revisions', 'web-stg-r1']):
+    for descriptor in (documents['services', 'order-web-stg']['spec']['template'],
+                       documents['revisions', 'order-web-stg-r1']):
         descriptor['metadata']['annotations']['run.googleapis.com/cloudsql-instances']=attachment
         front = descriptor['spec']['containers'][0]
         front['ports'] = [{'containerPort': 8080}]
         descriptor['spec']['containers'].append({'name': 'agent-runtime',
             'image': gate.REGISTRY + '/sawahospitalsystem/backend/agent-runtime@sha256:' + 'b' * 64,
             'env': [{'name': 'DB_HOST', 'value': 'must-not-be-used-as-ingress'}]})
-    del documents['revisions', 'web-stg-r1']['status']['imageDigest']
+    del documents['revisions', 'order-web-stg-r1']['status']['imageDigest']
     assert load().db_name == 'orders'
 
 
@@ -268,7 +268,7 @@ def test_bootstrap_instance_cli_uses_strict_runtime_target(cloud_case, monkeypat
     if case == 'multiple':
         test_staging_agent_sidecar_keeps_ingress_as_database_source(
             cloud_case, gate.INSTANCE + ',sawahospitalsystem:asia-northeast2:school-lunch-stg')
-    for descriptor in (documents['services', 'web-stg']['spec']['template'], documents['revisions', 'web-stg-r1']):
+    for descriptor in (documents['services', 'order-web-stg']['spec']['template'], documents['revisions', 'order-web-stg-r1']):
         annotations = descriptor['metadata']['annotations']
         if case == 'missing':
             annotations.clear()
@@ -276,7 +276,7 @@ def test_bootstrap_instance_cli_uses_strict_runtime_target(cloud_case, monkeypat
             annotations['run.googleapis.com/cloudsql-instances'] = gate.INSTANCE + ',' + gate.INSTANCE
         elif case == 'mismatch':
             env_set(descriptor, 'DB_HOST', '/cloudsql/sawahospitalsystem:asia-northeast2:school-lunch-stg')
-    result = gate.main(['--instance-only', '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'web-stg'])
+    result = gate.main(['--instance-only', '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'order-web-stg'])
     output = capsys.readouterr()
     if case in ('single', 'multiple'):
         assert result == 0 and output.out == gate.INSTANCE + '\n' and output.err == ''
@@ -287,7 +287,7 @@ def test_bootstrap_instance_cli_uses_strict_runtime_target(cloud_case, monkeypat
 
 
 def test_instance_cli_rejects_local_and_masks_unexpected_errors(monkeypatch, capsys):
-    argv = ['--instance-only', '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'web-stg']
+    argv = ['--instance-only', '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'order-web-stg']
     resolver = Mock(side_effect=RuntimeError('private-password'))
     monkeypatch.setattr(gate, 'load_service_db_config', resolver)
     monkeypatch.delenv('GITHUB_ACTIONS', raising=False)
@@ -361,7 +361,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     environment = {**os.environ, 'READY_PIPE': str(fifo), 'PATH': str(binaries) + os.pathsep + os.defpath,
         'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'GITHUB_REF': 'refs/heads/main',
         'AUTOMATION_AUTH_EMAIL': 'synthetic-shift', 'SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL': 'synthetic-school',
-        'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'web-stg',
+        'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'order-web-stg',
         'CASE': case, 'CALL_LOG': str(log), 'PROXY_TEMPLATE': str(proxy), 'RESOLVED_INSTANCE': instance}
     # Replace only Bash's socket probe in a temporary copy; exercise its real
     # resolver, proxy arguments, retry loop and DB invocation without any socket.
@@ -382,7 +382,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         expected = [['resolve', 'run', '--extra', 'dev', 'python',
             '../scripts/staging_db_target.py', '--instance-only',
-            '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'web-stg']]
+            '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'order-web-stg']]
         if case == 'blocked':
             assert result.returncode != 0
             assert calls == expected
@@ -398,7 +398,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
                 ('scripts/portal_automation_db_bootstrap.py' if system == 'shift'
                  else 'scripts/price_automation_db_bootstrap.py'),
                 '--environment', 'stg', '--project-id', gate.PROJECT, '--region', gate.REGION,
-                '--service', 'web-stg', '--email',
+                '--service', 'order-web-stg', '--email',
                 ('synthetic-shift' if system == 'shift' else 'synthetic-school'),
                 '--db-host', '127.0.0.1', '--db-port', '5432'])
             assert result.returncode == 0, result.stderr
@@ -414,7 +414,7 @@ def test_revision_image_digest_accepts_existing_single_container_shape(cloud_cas
 @pytest.mark.parametrize('case', ['repository', 'tag', 'mismatch', 'noimage', 'multiple-unknown'])
 def test_revision_image_digest_rejects_ambiguous_or_nonimmutable_source(cloud_case, case):
     documents, _, _, _ = cloud_case
-    revision = documents['revisions', 'web-stg-r1']
+    revision = documents['revisions', 'order-web-stg-r1']
     ingress = revision['spec']['containers'][0]
     if case == 'repository':
         ingress['image'] = ingress['image'].replace('/frontend@', '/other@')
@@ -429,12 +429,12 @@ def test_revision_image_digest_rejects_ambiguous_or_nonimmutable_source(cloud_ca
         revision['spec']['containers'].append({'name': 'unknown-runtime',
                                                 'image': ingress['image']})
     with pytest.raises(gate.StagingConfigBlocked):
-        gate.revision_image_digest(revision, 'web-stg')
+        gate.revision_image_digest(revision, 'order-web-stg')
 
 
 def test_live_source_check_uses_ingress_digest_when_web_status_digest_is_absent(cloud_case, monkeypatch):
     documents, _, _, _ = cloud_case
-    revision = documents['revisions', 'web-stg-r1']
+    revision = documents['revisions', 'order-web-stg-r1']
     revision['spec']['containers'][0]['ports'] = [{'containerPort': 8080}]
     revision['spec']['containers'].append({'name': 'agent-runtime',
         'image': gate.REGISTRY + '/sawahospitalsystem/backend/agent-runtime@sha256:' + 'b' * 64})
@@ -444,14 +444,14 @@ def test_live_source_check_uses_ingress_digest_when_web_status_digest_is_absent(
     proof = Mock()
     monkeypatch.setattr(live, 'image_source', proof)
     sources = live.deployed_sources('c' * 40)
-    assert sources['web-stg']['imageDigest'] == revision['spec']['containers'][0]['image']
+    assert sources['order-web-stg']['imageDigest'] == revision['spec']['containers'][0]['image']
     proof.assert_any_call(revision['spec']['containers'][0]['image'], 'frontend', 'c' * 40, 'registry-token')
 
 
 @pytest.mark.parametrize('case', ['worker', 'name', 'tag', 'ports', 'order', 'third'])
 def test_ambiguous_or_unknown_sidecar_stops_before_database(cloud_case, case):
     documents, _, _, _ = cloud_case
-    service = 'worker-stg' if case == 'worker' else 'web-stg'
+    service = 'worker-stg' if case == 'worker' else 'order-web-stg'
     for descriptor in (documents['services', service]['spec']['template'],
                        documents['revisions', service + '-r1']):
         containers = descriptor['spec']['containers']
@@ -469,7 +469,7 @@ def test_ambiguous_or_unknown_sidecar_stops_before_database(cloud_case, case):
 
 
 def mutate(case, documents, images):
-    service = 'worker-stg' if case == 'worker-mismatch' else 'web-stg'
+    service = 'worker-stg' if case == 'worker-mismatch' else 'order-web-stg'
     template = documents['services',service]['spec']['template']
     revision = documents['revisions',service+'-r1']
     if case in ('old-active-target','old-active-proxy'):
@@ -535,7 +535,7 @@ def test_shared_gate_rejects_before_either_caller_opens_database(cloud_case, mon
     if caller == 'live':
         monkeypatch.setattr(live,'private_command',lambda args: '' if 'diff' in args else SHA)
         monkeypatch.setattr(live,'check_token',Mock())
-        monkeypatch.setattr(live,'deployed_sources',lambda sha:{s:{'revision':documents['services',s]['status']['traffic'][0].get('revisionName','')} for s in ('web-stg','worker-stg')})
+        monkeypatch.setattr(live,'deployed_sources',lambda sha:{s:{'revision':documents['services',s]['status']['traffic'][0].get('revisionName','')} for s in ('order-web-stg','worker-stg')})
         monkeypatch.setattr(live,'OUTPUT',tmp_path)
     assert module.main() == 1
     if caller == 'live':
@@ -549,9 +549,9 @@ def test_shared_gate_rejects_before_either_caller_opens_database(cloud_case, mon
 
 def test_revision_env_overrides_baked_values_including_explicit_empty_uri(cloud_case):
     documents,images,_,_ = cloud_case
-    revision = documents['revisions','web-stg-r1']
+    revision = documents['revisions','order-web-stg-r1']
     images[revision['status']['imageDigest']]['Env'] = ['DB_URI=private-unsupported', 'DB_HOST=wrong', 'API_PROXY_TARGET=wrong']
-    for descriptor in (revision,documents['services','web-stg']['spec']['template']):
+    for descriptor in (revision,documents['services','order-web-stg']['spec']['template']):
         env_set(descriptor,'DB_URI','')
     assert load().db_name == 'orders'
 
@@ -559,7 +559,7 @@ def test_revision_env_overrides_baked_values_including_explicit_empty_uri(cloud_
 @pytest.mark.parametrize('change', ['duplicate', 'secret-uri', 'ambiguous', 'missing-password', 'wrong-instance'])
 def test_unknown_sources_block_without_inference(cloud_case, change):
     documents,images,_,_ = cloud_case
-    for descriptor in (documents['revisions','web-stg-r1'], documents['services','web-stg']['spec']['template']):
+    for descriptor in (documents['revisions','order-web-stg-r1'], documents['services','order-web-stg']['spec']['template']):
         entries = descriptor['spec']['containers'][0]['env']
         if change == 'duplicate': entries.append({'name':'DB_HOST','value':'wrong'})
         elif change == 'secret-uri': entries.append({'name':'DB_URI','valueFrom':{'secretKeyRef':{'name':'private','key':'1'}}})
@@ -571,13 +571,13 @@ def test_unknown_sources_block_without_inference(cloud_case, change):
 
 def test_source_checked_revision_cannot_silently_change(cloud_case):
     with pytest.raises(gate.StagingConfigBlocked, match='API-source-revision-changed'):
-        load(expected_revision='web-stg-other')
+        load(expected_revision='order-web-stg-other')
 
 
 def test_different_active_revision_is_allowed_only_after_its_own_config_check(cloud_case):
     documents,_,calls,_ = cloud_case
-    old = deepcopy(documents['revisions','web-stg-r1']); old['metadata']['name']='web-stg-old'
-    documents['revisions','web-stg-old']=old
-    documents['services','web-stg']['status']['traffic']=[{'percent':100,'revisionName':'web-stg-old'}]
-    assert load(expected_revision='web-stg-old').db_name == 'orders'
-    assert [c[3] for c in calls] == ['web-stg','web-stg-r1','web-stg-old']
+    old = deepcopy(documents['revisions','order-web-stg-r1']); old['metadata']['name']='order-web-stg-old'
+    documents['revisions','order-web-stg-old']=old
+    documents['services','order-web-stg']['status']['traffic']=[{'percent':100,'revisionName':'order-web-stg-old'}]
+    assert load(expected_revision='order-web-stg-old').db_name == 'orders'
+    assert [c[3] for c in calls] == ['order-web-stg','order-web-stg-r1','order-web-stg-old']

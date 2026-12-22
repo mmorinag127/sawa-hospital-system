@@ -1884,7 +1884,7 @@ class StagingUnitsTest(unittest.TestCase):
         import copy
         source = "a"*40
         for component in ("frontend","agent-runtime"):
-            target = "web-stg" if component == "frontend" else "agent-stg"
+            target = "order-web-stg" if component == "frontend" else "agent-stg"
             name = target + "-001"
             service = {"metadata":{"name":target}, "status":{"latestReadyRevisionName":name,
                 "latestCreatedRevisionName":name, "traffic":[{"revisionName":name,"percent":100}]}}
@@ -1900,7 +1900,7 @@ class StagingUnitsTest(unittest.TestCase):
                 if case=="digest": rev["spec"]["containers"][0]["image"]=image[:-1]+"c"
                 if case=="tag": rev["spec"]["containers"][0]["image"]=PREFIX+component+":latest"
                 if case=="duplicate": rev["spec"]["containers"]*=2
-                if case=="revision": srv["status"]["latestCreatedRevisionName"]="web-stg-002"
+                if case=="revision": srv["status"]["latestCreatedRevisionName"]="order-web-stg-002"
                 with self.subTest(component=component,case=case), self.assertRaises(ValueError):
                     serving_image(srv,rev,source,component)
 
@@ -2007,13 +2007,13 @@ def test_deploy_surface_reuse_requires_one_verified_serving_source_and_same_inpu
     assert reusable(web)
     assert not reusable(web, tags={**labels, "sawa.git_sha": "a" * 40})
     assert not reusable(web, inputs=build_inputs("agent", {"VERIFIED_BASE": "base-b"}))
-    assert not reusable(web, revision={"metadata": {"name": "web-stg-00006-xyz"}})
-    assert not reusable(web, health={**status, "latestCreatedRevisionName": "web-stg-new"})
+    assert not reusable(web, revision={"metadata": {"name": "order-web-stg-00006-xyz"}})
+    assert not reusable(web, health={**status, "latestCreatedRevisionName": "order-web-stg-new"})
     assert not reusable(web, health={**status, "traffic": [{"revisionName": rev, "percent": 80}]})
     for shared in ("frontend/public/assistant-workflow.css", "backend/src/app.py", "ocr_pipeline/app.py",
                    "agent_runtime/Dockerfile", "experiments/agent_assistant/runtime.py", "unclassified"):
         assert not reusable([*web, shared])
-    rev = "web-stg-00007-abc"
+    rev = "order-web-stg-00007-abc"
     status = {"latestReadyRevisionName": rev, "latestCreatedRevisionName": rev,
               "traffic": [{"revisionName": rev, "percent": 100}]}
     descriptor = {"metadata": {"name": rev}}
@@ -2025,7 +2025,7 @@ def test_reviewed_ocr_paths_preserve_embedded_consumers_and_unknown_fallback():
     from detect_stg_surfaces import WORKER_BUILD, OCR_BUILD, affected_units, units
     from stg_web_build import candidate
     source = 'a' * 40
-    revision = 'web-stg-00001-abc'
+    revision = 'order-web-stg-00001-abc'
     status = dict(latestReadyRevisionName=revision, latestCreatedRevisionName=revision,
                   traffic=[dict(revisionName=revision, percent=100)])
     descriptor = dict(metadata=dict(name=revision))

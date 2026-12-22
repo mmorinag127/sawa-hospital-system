@@ -11,7 +11,7 @@ def test_private_agent_requires_explicit_matching_invoker_and_preserves_sources(
     target = worker.replace("worker-", "agent-")
     front = {"name": "web", "env": [{"name": "API_PROXY_TARGET", "value": worker}]}
     sidecar = {"name": "agent-runtime", "image": "agent@sha256:" + "1" * 64}
-    web = {"metadata": {"name": "web-stg", "namespace": "fixture"},
+    web = {"metadata": {"name": "order-web-stg", "namespace": "fixture"},
            "spec": {"template": {"metadata": {"annotations": {}},
                                  "spec": {"serviceAccountName": "test", "containers": [front]}}}}
     agent = deepcopy(web)
@@ -51,7 +51,7 @@ def test_staging_reverts_new_agent_on_partial_replace(monkeypatch, failure):
     replaced, restored = [], []
 
     def describe(name):
-        role = name.split("-")[0]
+        role = name.removesuffix("-stg").removeprefix("order-")
         changed = role in replaced and not any(args[4] == name for args in restored)
         revision = name + ("-new" if changed else "-old")
         return dict(agent if role == "agent" else web, status={"latestReadyRevisionName": revision, "latestCreatedRevisionName": revision,
@@ -69,5 +69,6 @@ def test_staging_reverts_new_agent_on_partial_replace(monkeypatch, failure):
         release.main()
     assert replaced == (["agent"] if failure == "agent" else ["agent", "web"])
     assert [args[4:6] for args in restored] == [
-        [role + "-stg", "--to-revisions=" + role + "-stg-old=100"] for role in reversed(replaced)
+        [name, "--to-revisions=" + name + "-old=100"] for name in
+        ("order-web-stg" if role == "web" else "agent-stg" for role in reversed(replaced))
     ]

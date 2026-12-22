@@ -23,7 +23,7 @@ def candidate(component, source, paths, status, descriptor, labels, fingerprint)
     if not re.fullmatch("[a-f0-9]{40}", source) or any(component in affected_units(p) for p in paths):
         return False
     revision = status.get("latestReadyRevisionName")
-    if (not revision or not revision.startswith(("agent" if component == "agent" else "web") + "-stg-") or status.get("latestCreatedRevisionName") != revision
+    if (not revision or not revision.startswith(("agent" if component == "agent" else "order-web") + "-stg-") or status.get("latestCreatedRevisionName") != revision
             or descriptor.get("metadata", {}).get("name") != revision):
         return False
     serving = [(t.get("revisionName"), t.get("percent")) for t in status.get("traffic", []) if t.get("percent")]
@@ -52,7 +52,7 @@ def main(component):
     paths = [p for p in paths if p]
     if any(component in affected_units(p) for p in paths):
         return
-    name = component + "-stg"
+    name = "order-web-stg" if component == "web" else "agent-stg"
     service = cloud("run", "services", "describe", name, f"--region={REGION}")
     status = service["status"]
     revision = status["latestReadyRevisionName"]

@@ -18,12 +18,12 @@ r = importlib.import_module('recover_stg_web_image')
 IMAGE = p.PREFIX + 'frontend@sha256:' + 'a' * 64
 OLD_IMAGE = p.PREFIX + 'frontend@sha256:' + 'b' * 64
 SHA = 'c' * 40
-REV = 'web-stg-00365-n99'
+REV = 'order-web-stg-00365-n99'
 
 
 def spec():
     return {'apiVersion': 'serving.knative.dev/v1', 'kind': 'Service',
-            'metadata': {'name': 'web-stg', 'namespace': '167795504375', 'labels': {'keep': 'exact'}},
+            'metadata': {'name': 'order-web-stg', 'namespace': '167795504375', 'labels': {'keep': 'exact'}},
             'spec': {'traffic': [{'latestRevision': True, 'percent': 100}],
                      'template': {'metadata': {'name': REV, 'annotations': {'keep': 'exact'}},
                                   'spec': {'serviceAccountName': 'web-exec-stg@sawahospitalsystem.iam.gserviceaccount.com',
@@ -69,7 +69,7 @@ def test_export_omits_server_revision_name_but_active_revision_is_still_required
     before, revision = runtime_pair()
     del before['spec']['template']['metadata']['name']
     r.verify_original_runtime(before, revision, REV, OLD_IMAGE)
-    revision['metadata']['name'] = 'web-stg-other'
+    revision['metadata']['name'] = 'order-web-stg-other'
     with pytest.raises(r.Blocked, match='exported_revision_mismatch'):
         r.verify_original_runtime(before, revision, REV, OLD_IMAGE)
 
@@ -114,7 +114,7 @@ def test_unknown_generated_container_name_stops():
 def test_original_revision_and_image_identity_are_required(case):
     before, revision = runtime_pair()
     if case == 'revision':
-        before['spec']['template']['metadata']['name'] = 'web-stg-other'
+        before['spec']['template']['metadata']['name'] = 'order-web-stg-other'
     elif case == 'resolved-image':
         revision['spec']['containers'][0]['image'] = IMAGE
     elif case == 'status-image':
@@ -271,9 +271,9 @@ def test_protection_uses_web_ingress_digest_when_status_digest_is_absent(monkeyp
         {'image': IMAGE, 'ports': [{'containerPort': 8080}]},
         {'name': 'agent-runtime', 'image': p.PREFIX + 'agent-runtime@sha256:' + 'b' * 64},
     ]}, 'status': {}}
-    monkeypatch.setattr(p, 'SERVICES', {'web-stg': 'frontend'})
+    monkeypatch.setattr(p, 'SERVICES', {'order-web-stg': 'frontend'})
     monkeypatch.setattr(p, 'cloud', Mock(side_effect=[
-        [{'metadata': {'name': 'web-stg'}}],
+        [{'metadata': {'name': 'order-web-stg'}}],
         {'status': {'traffic': [{'revisionName': REV}], 'latestReadyRevisionName': REV,
                     'latestCreatedRevisionName': REV}}, descriptor,
     ]))
@@ -295,9 +295,9 @@ def recovery(monkeypatch):
     monkeypatch.setattr(r, 'resolve_runtime', Mock(return_value='same-verified-config'))
     monkeypatch.setattr(r, 'image_config', Mock(return_value={'Labels': {'sawa.git_sha': SHA}}))
     initial = {'metadata': {'generation': 1}, 'status': {'observedGeneration': 1,
-               'url': 'https://web-stg-avlnzjjrca-dt.a.run.app'}}
+               'url': 'https://order-web-stg-avlnzjjrca-dt.a.run.app'}}
     monkeypatch.setattr(r, 'service', Mock(return_value=initial))
-    monkeypatch.setattr(r, 'ready_revision', Mock(side_effect=[REV, REV, 'web-stg-00366-test']))
+    monkeypatch.setattr(r, 'ready_revision', Mock(side_effect=[REV, REV, 'order-web-stg-00366-test']))
     desired = r.replacement(spec(), IMAGE, '167795504375')
     monkeypatch.setattr(r, 'exported', Mock(side_effect=[spec(), spec(), desired]))
     monkeypatch.setattr(r, 'iam', Mock(return_value={'etag': 'known', 'bindings': []}))
@@ -383,7 +383,7 @@ def test_workflows_preserve_normal_schema_gate_and_recovery_is_web_only():
     assert 'add-iam-policy-binding' not in text and 'remove-iam-policy-binding' not in text
     steps = normal['jobs']['deploy-frontend']['steps']
     uv = next(i for i, step in enumerate(steps) if step.get('uses', '').startswith('astral-sh/setup-uv'))
-    deploy = next(i for i, step in enumerate(steps) if step.get('name') == 'Deploy web-stg')
+    deploy = next(i for i, step in enumerate(steps) if step.get('name') == 'Deploy order-web-stg')
     assert uv < deploy
     run = steps[deploy]['run']
     assert run.index('stg_image_protection.py') < run.index('deploy_web_with_checks.sh')

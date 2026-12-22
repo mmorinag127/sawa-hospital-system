@@ -25,7 +25,7 @@ NAME = 'c1-live-123-1-' + 'a' * 32
 SHA = '1' * 40
 CONTEXT = dict(C1_LIVE_VERIFY='true', EXPECTED_SOURCE_SHA=SHA, LOCAL_STG_RUN_ID='a' * 32,
     PROJECT_ID='sawahospitalsystem', REGION='asia-northeast2',
-    WEB_SERVICE='web-stg', WORKER_SERVICE='worker-stg', WEB_URL=runner.WEB, WORKER_URL=runner.WORKER,
+    WEB_SERVICE='order-web-stg', WORKER_SERVICE='worker-stg', WEB_URL=runner.WEB, WORKER_URL=runner.WORKER,
     LIVE_SERVICE_ACCOUNT=safety.SA_EMAIL, GOOGLE_OAUTH_CLIENT_ID='123-test.apps.googleusercontent.com',
     PROD_GOOGLE_OAUTH_CLIENT_ID='123-prod.apps.googleusercontent.com')
 
@@ -333,7 +333,7 @@ def local_runner(pg, monkeypatch, tmp_path):
     monkeypatch.setattr(runner, 'OUTPUT', tmp_path)
     monkeypatch.setattr(runner, 'private_command', lambda args: '' if 'diff' in args else SHA)
     monkeypatch.setattr(runner, 'check_token', Mock())
-    monkeypatch.setattr(runner, 'deployed_sources', lambda sha: {s:{'revision':s+'-r1'} for s in ('web-stg','worker-stg')})
+    monkeypatch.setattr(runner, 'deployed_sources', lambda sha: {s:{'revision':s+'-r1'} for s in ('order-web-stg','worker-stg')})
     monkeypatch.setattr(runner, '_load_service_db_config', lambda *args, **kwargs: SimpleNamespace(
         instance_connection_name=runner.INSTANCE, db_name='orders', db_user='orders_app', db_password='private'))
     monkeypatch.setattr(runner, 'cloud_sql_proxy', lambda *args: nullcontext())

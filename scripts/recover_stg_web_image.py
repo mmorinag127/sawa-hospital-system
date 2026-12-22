@@ -1,4 +1,4 @@
-"""Explicit web-stg image-only recovery with pre/post runtime DB verification."""
+"""Explicit order-web-stg image-only recovery with pre/post runtime DB verification."""
 import argparse
 from copy import deepcopy
 import json
@@ -21,7 +21,7 @@ from run_stg_menu_master_migration import cloud_sql_proxy
 from sqlalchemy import create_engine
 from sqlalchemy.engine import URL
 
-SERVICE = 'web-stg'
+SERVICE = 'order-web-stg'
 CONFIRMATION = 'RECOVER_WEB_STG_IMAGE_AND_KEEP_STG_IMAGES'
 PHASE = 'context'
 
@@ -121,14 +121,14 @@ def recover(image, expected_revision, expected_image):
             and os.environ.get('RECOVERY_CONFIRMATION') == CONFIRMATION, 'explicit_dispatch_confirmation_required')
     immutable_image(image, 'frontend')
     immutable_image(expected_image, 'frontend')
-    require(bool(re.fullmatch(r'web-stg-[a-z0-9-]+', expected_revision)), 'expected_revision_required')
+    require(bool(re.fullmatch(r'order-web-stg-[a-z0-9-]+', expected_revision)), 'expected_revision_required')
     PHASE = 'candidate_source'
     config = image_config(image, 'frontend', _access_token())
     require(config.get('Labels', {}).get('sawa.git_sha') == os.environ['ORDER_SOURCE_SHA'], 'candidate_source_mismatch')
     PHASE = 'capture_settings_identity_traffic'
     initial = service()
     require(ready_revision(initial) == expected_revision, 'original_revision_changed')
-    require(initial.get('status', {}).get('url') == 'https://web-stg-avlnzjjrca-dt.a.run.app', 'service_url_mismatch')
+    require(initial.get('status', {}).get('url') == 'https://order-web-stg-avlnzjjrca-dt.a.run.app', 'service_url_mismatch')
     require(str(initial.get('metadata', {}).get('generation')) ==
             str(initial.get('status', {}).get('observedGeneration'))
             and initial.get('metadata', {}).get('generation') is not None, 'service_not_observed')
