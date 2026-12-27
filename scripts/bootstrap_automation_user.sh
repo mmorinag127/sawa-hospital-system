@@ -12,7 +12,7 @@ case "${2:-shift}" in
 esac
 cd backend
 instance="$(uv run --extra dev python ../scripts/staging_db_target.py --instance-only \
-  --project-id "$PROJECT_ID" --region "$REGION" --service "$WEB_SERVICE")"
+  --project-id "$PROJECT_ID" --region "$REGION" --service "$WORKER_SERVICE")"
 proxy="$(mktemp)"
 curl -fsSL -o "$proxy" https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.24.1/cloud-sql-proxy.linux.amd64
 echo "fae2766aac9d614a2bdef2f2a7778f3d054f3acd5ff07a81a9e300bd471512eb  $proxy" | sha256sum -c -
@@ -31,5 +31,5 @@ done
 [[ "$ready" == 1 ]] || { echo "Cloud SQL proxy did not become ready" >&2; exit 1; }
 uv run --extra dev python "scripts/$bootstrap_script" \
   --environment stg --project-id "$PROJECT_ID" --region "$REGION" \
-  --service "$WEB_SERVICE" --email "$bootstrap_email" \
+  --service "$WORKER_SERVICE" --email "$bootstrap_email" \
   --db-host 127.0.0.1 --db-port 5432

@@ -152,6 +152,21 @@ def _entries(descriptor, service):
 
 def resolve_runtime(descriptor, image, service):
     attachment=descriptor.get('metadata', {}).get('annotations', {}).get('run.googleapis.com/cloudsql-instances')
+    # The private Web has no database identity. A partial DB configuration
+    # must not be mistaken for the proxy-only deployment.
+    if service == 'order-web-stg' and attachment is None:
+        require(len(descriptor['spec']['containers']) == 1, 'single-runtime-container-required')
+        entries = _entries(descriptor, service)
+        require(not (set(entries) - {'API_PROXY_TARGET'}), 'unexpected-web-db-env')
+        if 'API_PROXY_TARGET' in entries:
+            require(entries['API_PROXY_TARGET'] == {'name':'API_PROXY_TARGET', 'value':WORKER_URL},
+                    'web-API-proxy-target-mismatch')
+        for entry in image.get('Env', []):
+            require(isinstance(entry, str) and '=' in entry, 'image-env-shape-unknown')
+            key, value = entry.split('=', 1)
+            require(key not in KEYS or (key == 'API_PROXY_TARGET' and value == WORKER_URL),
+                    'unexpected-web-db-env')
+        return None
     school_instance=PROJECT+':'+REGION+':school-lunch-stg'
     registered_school_sidecar=(service=='order-web-stg' and attachment==INSTANCE+','+school_instance
         and len(descriptor.get('spec',{}).get('containers',[]))==2
@@ -230,6 +245,9 @@ def load_service_db_config(project, region, service, *, expected_revision=None):
     if retired_intended:
         require(digests[intended] == digests[active]
                 and configs[intended] == configs[active], 'retired-intended-runtime-mismatch')
+    if service == 'order-web-stg' and configs[active] is None:
+        require(configs[intended] is None, 'intended-runtime-mismatch')
+        return load_service_db_config(project, region, 'worker-stg')
     return configs[active]
 
 

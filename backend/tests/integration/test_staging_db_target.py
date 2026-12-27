@@ -581,3 +581,24 @@ def test_different_active_revision_is_allowed_only_after_its_own_config_check(cl
     documents['services','order-web-stg']['status']['traffic']=[{'percent':100,'revisionName':'order-web-stg-old'}]
     assert load(expected_revision='order-web-stg-old').db_name == 'orders'
     assert [c[3] for c in calls] == ['order-web-stg','order-web-stg-r1','order-web-stg-old']
+
+
+@pytest.mark.parametrize("case", ["isolated", "partial", "wrong-proxy", "wrong-worker"])
+def test_private_web_routes_database_checks_to_verified_worker(cloud_case, case):
+    documents, images, calls, secret = cloud_case
+    for web in (documents["services", "order-web-stg"]["spec"]["template"],
+                documents["revisions", "order-web-stg-r1"]):
+        web["metadata"]["annotations"].clear()
+        web["spec"]["containers"][0]["env"] = []
+        if case == "partial":
+            env_set(web, "DB_USER", "orders_app")
+        if case == "wrong-proxy":
+            env_set(web, "API_PROXY_TARGET", "https://invalid.example")
+    if case == "wrong-worker":
+        env_set(documents["revisions", "worker-stg-r1"], "DB_NAME", "other")
+    if case == "isolated":
+        assert load().db_name == "orders"
+        assert calls[-1][3] == "worker-stg-r1"
+    else:
+        with pytest.raises(gate.StagingConfigBlocked):
+            load()
