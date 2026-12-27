@@ -34,7 +34,7 @@ def envmap(container): return {item['name']:item for item in container.get('env'
 def value(name,text): return {'name':name,'value':text}
 
 
-def configure(web,worker,config,frontend_image,agent_image,*,private_agent,invoker_policy,portal_origin=None,portal_auth_target=None,environment='stg'):
+def configure(web,worker,config,frontend_image,agent_image,*,private_agent,invoker_policy,portal=None,portal_origin=None,portal_auth_target=None,environment='stg'):
     if environment not in {'stg', 'prod'}:
         raise RuntimeError('unsupported deployment environment')
     if web.get('metadata',{}).get('name') != web_service(environment) or worker.get('metadata',{}).get('name') != 'worker-'+environment:
@@ -62,6 +62,34 @@ def configure(web,worker,config,frontend_image,agent_image,*,private_agent,invok
     front_env["API_PROXY_TARGET"] = value("API_PROXY_TARGET", f"https://worker-{environment}-avlnzjjrca-dt.a.run.app")
     if portal_auth_target:
         front_env['PORTAL_AUTH_PROXY_TARGET']=value('PORTAL_AUTH_PROXY_TARGET',portal_auth_target)
+    if environment == "stg":
+        if len(containers) != 1 or "SAWA_TRIAL_WEB_TOKEN" in front_env:
+            raise RuntimeError("hospital Web must remain isolated from the agent secret")
+        if web["spec"]["template"]["metadata"].get("annotations", {}).get("run.googleapis.com/cloudsql-instances"):
+            raise RuntimeError("unexpected database attachment on hospital Web")
+        if (not portal or portal["metadata"]["name"] != "web-stg"
+                or portal["metadata"]["namespace"] != web["metadata"]["namespace"]):
+            raise RuntimeError("invalid staging portal")
+        portal_spec = portal["spec"]["template"]["spec"]
+        gateway, = portal_spec["containers"]
+        existing, = private_agent["spec"]["template"]["spec"]["containers"]
+        caller = envmap(gateway)
+        token = caller.get("SAWA_TRIAL_WEB_TOKEN", {})
+        ref = token.get("valueFrom", {}).get("secretKeyRef", {})
+        if (not ref.get("name") or not re.fullmatch("[1-9][0-9]*", ref.get("key", ""))
+                or token != envmap(existing).get("SAWA_TRIAL_WEB_TOKEN")
+                or caller.get("SAWA_ASSISTANT_TRIAL_URL", {}).get("value") != private_agent["status"]["url"]
+                or portal_spec["serviceAccountName"] != spec["serviceAccountName"]):
+            raise RuntimeError("staging portal and agent identity or pinned secret mismatch")
+        front["env"] = list(front_env.values())
+        web["spec"]["template"]["metadata"].pop("name", None)
+        web.pop("status", None)
+        for key in ("run.googleapis.com/operation-id", "run.googleapis.com/urls"):
+            web["metadata"].get("annotations", {}).pop(key, None)
+        # Preserve the independent agent's database, ledger and model configuration.
+        runtime = deepcopy(existing)
+        runtime["image"] = agent_image
+        return independent_services(web, private_agent, invoker_policy, runtime)
     required=('DB_HOST','DB_NAME','DB_USER','DB_PASSWORD','GEMINI_API_KEY','GOOGLE_OAUTH_CLIENT_ID','OCR_PIPELINE_BUCKET')
     if any(name not in backend_env for name in required):
         raise RuntimeError('existing database/model settings are incomplete')
@@ -165,15 +193,24 @@ def independent_services(configured, private_agent, invoker_policy, runtime):
     settings = envmap(front)
     if settings["API_PROXY_TARGET"]["value"] != f"https://worker-{environment}-avlnzjjrca-dt.a.run.app":
         raise ValueError("unexpected worker destination")
-    for key, text in (("SAWA_ASSISTANT_TRIAL_URL", target), ("SAWA_ASSISTANT_IAM", "1")):
-        settings[key] = value(key, text)
+    if environment == "prod":
+        settings["SAWA_ASSISTANT_TRIAL_URL"] = value("SAWA_ASSISTANT_TRIAL_URL", target)
+        settings["SAWA_ASSISTANT_IAM"] = value("SAWA_ASSISTANT_IAM", "1")
     front["env"] = list(settings.values())
     web_template["spec"]["containers"] = [front]
     runtime["ports"] = [{"containerPort": 8128}]
     agent_template["spec"]["containers"] = [runtime]
     agent_template["metadata"].pop("name", None)
     annotations = agent_template["metadata"].setdefault("annotations", {})
-    if annotations.get("run.googleapis.com/cloudsql-instances") != web_template["metadata"]["annotations"].get("run.googleapis.com/cloudsql-instances"):
+    if environment == "stg":
+        orders = "sawahospitalsystem:asia-northeast2:orders-stg"
+        if (annotations.get("run.googleapis.com/cloudsql-instances") not in
+                {orders, orders + ",sawahospitalsystem:asia-northeast2:school-lunch-stg"}
+                or envmap(runtime).get("DB_HOST", {}).get("value") != "/cloudsql/" + orders
+                or envmap(runtime).get("SAWA_ASSISTANT_MODE", {}).get("value") != "direct"
+                or envmap(runtime).get("SAWA_ASSISTANT_HOSPITAL_URL", {}).get("value") != settings["API_PROXY_TARGET"]["value"]):
+            raise ValueError("unexpected staging agent database or destination")
+    elif annotations.get("run.googleapis.com/cloudsql-instances") != web_template["metadata"]["annotations"].get("run.googleapis.com/cloudsql-instances"):
         raise ValueError("agent database attachment differs")
     for key in ("run.googleapis.com/operation-id", "run.googleapis.com/urls"):
         metadata.get("annotations", {}).pop(key, None)
@@ -232,7 +269,7 @@ def main():
         web = restore_frontend_entrypoint(web)
     document, assistant=configure(web,service('worker-'+environment),config,os.environ['IMAGE'],
                        os.environ['SAWA_AGENT_RUNTIME_IMAGE'],private_agent=service('agent-'+environment),
-                       invoker_policy=policy(environment),
+                       invoker_policy=policy(environment),portal=service("web-stg") if environment == "stg" else None,
                        portal_origin=os.environ['PORTAL_PUBLIC_ORIGIN'],portal_auth_target=os.environ.get('PORTAL_AUTH_PROXY_TARGET'),environment=environment)
     if environment == 'prod' and os.environ.get('PRODUCTION_MAINTENANCE') == '1':
         from production_maintenance import load

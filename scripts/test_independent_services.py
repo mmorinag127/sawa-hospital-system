@@ -17,6 +17,11 @@ def test_private_agent_requires_explicit_matching_invoker_and_preserves_sources(
     agent = deepcopy(web)
     agent["metadata"]["name"] = "agent-stg"
     agent["status"] = {"url": target}
+    db = "sawahospitalsystem:asia-northeast2:orders-stg"
+    agent["spec"]["template"]["metadata"]["annotations"]["run.googleapis.com/cloudsql-instances"] = db
+    sidecar["env"] = [{"name": "DB_HOST", "value": "/cloudsql/" + db},
+                      {"name": "SAWA_ASSISTANT_MODE", "value": "direct"},
+                      {"name": "SAWA_ASSISTANT_HOSPITAL_URL", "value": worker}]
     agent["spec"]["template"]["spec"]["containers"] = [{"name": "agent-runtime"}]
     policy = {"bindings": [{"role": "roles/run.invoker", "members": ["serviceAccount:test"]}]}
     for members in ([], ["allUsers"], ["serviceAccount:other"], ["serviceAccount:test", "allAuthenticatedUsers"]):
@@ -25,7 +30,7 @@ def test_private_agent_requires_explicit_matching_invoker_and_preserves_sources(
     new_web, new_agent = independent_services(web, agent, policy, sidecar)
     web_container, = new_web["spec"]["template"]["spec"]["containers"]
     env = {item["name"]: item["value"] for item in web_container["env"]}
-    assert env["SAWA_ASSISTANT_TRIAL_URL"] == target and env["SAWA_ASSISTANT_IAM"] == "1"
+    assert env == {"API_PROXY_TARGET": worker}
     assert new_agent["spec"]["template"]["spec"]["containers"] == [{**sidecar, "ports": [{"containerPort": 8128}]}]
     assert len(web["spec"]["template"]["spec"]["containers"]) == 1
     assert "status" in agent and "status" not in new_agent

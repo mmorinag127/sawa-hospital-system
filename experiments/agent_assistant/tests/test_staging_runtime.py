@@ -131,9 +131,26 @@ def test_sidecar_preserves_existing_identity_secret_refs_and_other_settings():
     private['metadata']['name']='agent-stg'
     private['status']={'url':'https://agent-stg-avlnzjjrca-dt.a.run.app'}
     policy={'bindings':[{'role':'roles/run.invoker','members':['serviceAccount:existing-web']}]}
-    result, agent=sidecar.configure(web,worker,config,'registry/web@sha256:abc','registry/agent@sha256:def',private_agent=private,invoker_policy=policy)
+    portal=deepcopy(web)
+    portal["metadata"]["name"]="web-stg"
+    portal["spec"]["template"]["spec"]["containers"][0]["env"].append(sidecar.value("SAWA_ASSISTANT_TRIAL_URL",private["status"]["url"]))
+    web["spec"]["template"]["metadata"]["annotations"].clear()
+    web["spec"]["template"]["spec"]["containers"][0]["env"].remove(token)
+    private["spec"]["template"]["spec"]["containers"]=[{"name":"agent-runtime","env":values+[token,
+        sidecar.value("SAWA_ASSISTANT_MODE","direct"),
+        sidecar.value("SAWA_ASSISTANT_HOSPITAL_URL","https://worker-stg-avlnzjjrca-dt.a.run.app"),
+        sidecar.value("SAWA_ASSISTANT_SCHOOL_LUNCH_URL","https://price-api-stg-avlnzjjrca-dt.a.run.app")]}]
+    def render():
+        return sidecar.configure(web,worker,config,'registry/web@sha256:abc','registry/agent@sha256:def',private_agent=private,invoker_policy=policy,portal=portal)
+    token["valueFrom"]["secretKeyRef"]["key"]="2"
+    with pytest.raises(RuntimeError,match="pinned secret"):
+        render()
+    token["valueFrom"]["secretKeyRef"]["key"]="1"
+    result, agent=render()
     front,=result['spec']['template']['spec']['containers']
     runtime,=agent['spec']['template']['spec']['containers']
+    assert 'SAWA_TRIAL_WEB_TOKEN' not in sidecar.envmap(front)
+    assert sidecar.envmap(runtime)['SAWA_TRIAL_WEB_TOKEN']==token
     assert sidecar.envmap(front)['OPERATOR_PASSWORD']['valueFrom']['secretKeyRef']['name']=='operator'
     assert result['spec']['template']['spec']['serviceAccountName']=='existing-web'
     assert result['spec']['traffic']==[{'latestRevision':True,'percent':100}]
