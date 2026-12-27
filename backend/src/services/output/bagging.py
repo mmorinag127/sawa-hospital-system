@@ -129,6 +129,25 @@ def _apply_daily_label_facility_rules_to_bags(
 
 
 
+# 羽田様 2026-12-25「後から汁を入れるもの(さくら・ふれあい)」両列共通
+_BROTH_MENUS = frozenset("""
+かぶと平天の煮物 切干ひじき煮 里芋と平天の煮物 大豆煮 かぶのスープ煮
+さつま揚げの煮物 鶏肉の卵とじ 茄子の揚げ浸し さつま芋の煮物 ごった煮
+大根の煮物 ひじき煮 大豆のトマト煮 じゃが芋と油揚げの煮物 竹輪の炒め煮
+厚揚げと里芋の煮物 れんこんと鶏肉の炒め煮 れんこんの土佐煮 じゃが芋の煮物
+大根と竹輪の煮物 里芋の味噌煮 豆腐の煮物 白菜の煮浸し じゃが芋の土佐煮
+さつま芋レモン煮 厚揚げと野菜の含め煮 里芋の煮物 鶏肉と大根の甘辛煮
+野菜の卵とじ れんこんと平天の炒め煮 ごぼうのしぐれ煮 じゃが芋のスープ煮 切干大根煮
+""".split())
+
+
+def _adds_broth(bag: dict) -> bool:
+    return (bag.get("facility") in {"FAC00004", "FAC00014"}
+            and bag.get("bag_type") != "condiment"
+            and _normalize_unit_type(bag.get("menu_unit_type")) == "g"
+            and str(bag.get("menu_name") or "").strip() in _BROTH_MENUS)
+
+
 def _assign_bag_type_for_bags(bags: list[dict], bag_types: list[dict]) -> list[dict]:
     if not bag_types:
         return bags
@@ -154,7 +173,7 @@ def _assign_bag_type_for_bags(bags: list[dict], bag_types: list[dict]) -> list[d
                 bag["bag_type"] = "standard"
             continue
         try:
-            total_weight = float(per_qty) * float(servings)
+            total_weight = (float(per_qty) + (20 if _adds_broth(bag) else 0)) * float(servings)
         except Exception:
             if not bag.get("bag_type"):
                 bag["bag_type"] = "standard"
@@ -270,7 +289,8 @@ def _build_bags(order: dict, packaging_policy: dict, quantity_rules: dict) -> li
 
 
 def _max_servings_for_bag(bag: dict) -> int | None:
-    bag_max = bag.get("menu_bag_max_qty")
+    broth = _adds_broth(bag)
+    bag_max = 1500 if broth else bag.get("menu_bag_max_qty")
     per_serving = bag.get("menu_qty_per_serving")
     if bag_max is None or per_serving is None:
         return None
@@ -283,9 +303,11 @@ def _max_servings_for_bag(bag: dict) -> int | None:
         return None
     unit = _normalize_unit_type(bag.get("menu_unit_type"))
     bag_unit = _normalize_unit_type(bag.get("menu_bag_max_unit")) or unit
-    if bag_unit and unit and bag_unit != unit:
+    if not broth and bag_unit and unit and bag_unit != unit:
         return None
-    max_servings = int(math.floor(bag_max_value / per_value))
+    max_servings = int(math.floor(bag_max_value / (per_value + (20 if broth else 0))))
+    if broth and max_servings == 0:
+        raise ValueError("汁込みで1人前が1500gを超えています。月次メニューの1人量を確認してください。")
     if max_servings <= 0:
         return None
     return max_servings
@@ -331,6 +353,7 @@ def _build_final_label_bags(
     bag_types = _resolve_bag_types(facility_config or {})
     bags = _assign_bag_type_for_bags(bags, bag_types)
     bags = _split_bags_by_max(bags)
+    _assign_bag_type_for_bags([bag for bag in bags if _adds_broth(bag)], bag_types)
     return _apply_daily_label_facility_rules_to_bags(bags, facility_config, facility_id)
 
 
