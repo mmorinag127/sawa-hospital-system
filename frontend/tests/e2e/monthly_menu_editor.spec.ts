@@ -287,7 +287,7 @@ test("monthly menu editor sends the selected item's EditForm values as the item 
   await page.getByRole("form", { name: "献立を編集" }).getByLabel("1人前の量").fill("85");
   await page.getByRole("form", { name: "献立を編集" }).getByRole("button", { name: "保存" }).click();
 
-  expect(savedPayload).toEqual({
+  await expect.poll(() => savedPayload).toEqual({
     name: "鯖の味噌煮", unit_type: "g", qty_per_serving: 85, temp_type: "hot", daypart: "昼食",
     category: "主菜", diet_type: "", facility_override: "", bag_max_qty: null, bag_max_unit: "",
   });
@@ -461,7 +461,7 @@ test("monthly menu page can create a facility exception from the selected entry"
     .getByRole("button", { name: "この位置に例外メニューを追加" })
     .click();
 
-  expect(savedRequest).toEqual({
+  await expect.poll(() => savedRequest).toEqual({
     facility_ids: ["FAC00003"],
     name: "鮭の塩焼き",
     unit_type: "g",
@@ -944,6 +944,7 @@ test("monthly menu page can update masters, apply month-only overrides, and refl
   await createCard.locator("select[aria-label^='差分新規袋上限単位-']").selectOption("cut");
   await createCard.getByRole("button", { name: "この内容で登録" }).click();
 
+  await expect.poll(() => resolvePayloads.length).toBe(4);
   expect(resolvePayloads[0]).toContain('"action":"update"');
   expect(resolvePayloads[0]).toContain('"unit_type":"count"');
   expect(resolvePayloads[1]).toContain('"action":"month_only"');

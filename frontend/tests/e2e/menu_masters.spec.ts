@@ -364,7 +364,7 @@ test("500 retains input and pending save ignores a duplicate submit", async ({ p
   s.putStatus = 500; s.putGate = gate(); await field(form, "分類").fill("保存失敗で保持"); await save(form);
   await expect(form).toHaveAttribute("aria-busy", "true");
   await form.evaluate(el => { el.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
-  await expect(field(form, "分類")).toBeDisabled(); expect(s.requests.filter(r => r.method === "PUT")).toHaveLength(1);
+  await expect(field(form, "分類")).toBeDisabled(); await expect.poll(() => s.requests.filter(r => r.method === "PUT")).toHaveLength(1);
   s.putGate.release(); await expect(form.getByRole("alert")).toBeVisible(); await expect(field(form, "分類")).toHaveValue("保存失敗で保持");
   s.putStatus = 200; await save(form); await saved(form); expect(s.items[0].category).toBe("保存失敗で保持"); await finish(page, info, s);
 });

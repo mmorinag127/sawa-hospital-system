@@ -152,7 +152,7 @@ test("pdf upload form sends the explicitly selected MUI facility and week", asyn
   await page.getByRole("button", { name: "原本ページを確認" }).click();
   await page.getByRole("checkbox", { name: "selected.pdf 1ページを対象期間に登録" }).check();
   await page.getByRole("button", { name: "PDFを登録" }).click();
-  expect(multipartPayload).toContain("FAC-E2E");
+  await expect.poll(() => multipartPayload).toContain("FAC-E2E");
   expect(multipartPayload).toContain("2026-05@");
   expect(multipartPayload).toContain("2026-05-01");
   expect(multipartPayload).toContain("upload-facilities-1");

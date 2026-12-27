@@ -91,6 +91,7 @@ test("upload saves exact receipt, review saves explicit read tokens, apply uses 
   });
   await page.goto(`${baseUrl}/menus/2026-10`);
   await expect(page.getByRole("heading", { name: "月次シート" })).toBeVisible();
+  await expect.poll(() => latestReads).toBe(1);
   const baseline = latestReads;
   await page.locator("input[type=file]").first().setInputFiles({ name: "source.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("fixture") });
   await page.getByRole("button", { name: "アップロード", exact: true }).click();
