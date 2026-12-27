@@ -53,7 +53,7 @@ def verify(component):
         raise ValueError('unverified runtime')
     labels = image_config(image, component, _access_token())['Labels']
     built = check_labels(component, labels, os.environ['PREVIOUS_BACKEND_SOURCE'],
-                         os.environ['GITHUB_SHA'], os.getenv('VERIFIED_BASE', ''))
+                         os.environ['ORDER_SOURCE_SHA'], os.getenv('VERIFIED_BASE', ''))
     if component == 'ocr-pipeline':
         before = exported()
         if comparable(before) != replacement(before, image):

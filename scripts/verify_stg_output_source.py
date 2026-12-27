@@ -60,7 +60,7 @@ def require_context(env: dict[str, str], head: str) -> tuple[str, str]:
     require_local_source(env, head, require)
     fixed = {
         "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
-        "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg", "WEB_URL": WEB,
+        "WEB_SERVICE": "order-web-stg", "WORKER_SERVICE": "worker-stg", "WEB_URL": WEB,
         "WORKER_URL": WORKER, "LIVE_SERVICE_ACCOUNT": SA_EMAIL,
     }
     for key, expected in fixed.items():

@@ -22,8 +22,7 @@ def service():
         metadata=dict(name='web-prod',resourceVersion='1',annotations={}),
         spec=dict(template=dict(metadata=dict(name='old',annotations={'retained':'yes'}),
             spec=dict(serviceAccountName='existing',containers=[
-                dict(image='old',ports=[dict(containerPort=8080)],env=[dict(name='SECRET',value='kept')]),
-                dict(name='agent-runtime',image='sidecar',env=[dict(name='OTHER',value='retained')])])),
+                dict(image='old',ports=[dict(containerPort=8080)],env=[dict(name='SECRET',value='kept')])])),
             traffic=[dict(revisionName='old',percent=100)]),
         status=dict(traffic=[dict(revisionName='old',percent=100)]))
 
@@ -49,7 +48,7 @@ def test_invalid_live_state_rejected(bad):
     if bad=='read-only':
         value['metadata']['name']='worker-prod'
         value['spec']['template']['spec']['containers'][0]['env'].append(dict(name='SAWA_RELEASE_READ_ONLY',value='1'))
-    if bad=='ingress': value['spec']['template']['spec']['containers'][1]['ports']=[dict(containerPort=80)]
+    if bad=='ingress': value['spec']['template']['spec']['containers'].append(dict(ports=[dict(containerPort=80)]))
     with pytest.raises(RuntimeError): release.replacement(value,'image','new','tag','a'*40)
 
 
@@ -287,16 +286,16 @@ def test_rollout_serves_bridge_during_ddl_and_failure_restores_compatible_runtim
         release.run()
         assert release.serving(state['worker-prod']).endswith('candidate')
         assert release.serving(state['web-prod']).endswith('candidate')
-        assert state['web-prod']['spec']['template']['spec']['containers'][1]['image']=='agent'
+        assert state['agent-prod']['spec']['template']['spec']['containers'][0]['image']=='agent'
     assert not any(v.get('tag') for s in state.values() for v in s['status']['traffic'])
 
 
-def test_online_agent_image_replaces_only_the_named_existing_sidecar():
+def test_online_agent_replaces_only_its_service_and_rejects_embedded_containers():
     original=service()
-    result=release.replacement(original,'frontend','new','tag','a'*40,agent_image='new-agent')
-    assert original==service()
-    assert result['spec']['template']['spec']['containers'][1]=={
-        **original['spec']['template']['spec']['containers'][1],'image':'new-agent'}
-    original['spec']['template']['spec']['containers'][1]['name']='different-sidecar'
-    with pytest.raises(RuntimeError,match='exact existing agent'):
-        release.replacement(original,'frontend','new','tag','a'*40,agent_image='new-agent')
+    original['metadata']['name']='agent-prod'
+    result=release.replacement(original,'new-agent','new','tag','a'*40)
+    assert result['spec']['template']['spec']['containers']==[
+        {**original['spec']['template']['spec']['containers'][0],'image':'new-agent'}]
+    original['spec']['template']['spec']['containers'].append(dict(name='agent-runtime'))
+    with pytest.raises(RuntimeError,match='unambiguous primary'):
+        release.replacement(original,'frontend','new','tag','a'*40)

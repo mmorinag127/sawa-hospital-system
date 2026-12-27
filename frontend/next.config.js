@@ -45,29 +45,10 @@ const nextConfig = {
   async rewrites() {
     const target = process.env.API_PROXY_TARGET;
     const portalAuthTarget = process.env.PORTAL_AUTH_PROXY_TARGET || target;
-    const shiftTarget = process.env.SHIFT_WEB_PROXY_TARGET;
-    const schoolLunchTarget = process.env.SCHOOL_LUNCH_WEB_PROXY_TARGET;
     const routes = [
       { source: "/hospital", destination: "/hospital-dashboard" },
       { source: "/hospital/:path*", destination: "/:path*" },
     ];
-    if (shiftTarget) {
-      routes.push(
-        { source: "/shift", destination: `${shiftTarget}/shift` },
-        { source: "/shift-assets/:path*", destination: `${shiftTarget}/:path*` },
-        { source: "/shift-manual/:path*", destination: `${shiftTarget}/manual/:path*` },
-        { source: "/shift/api/:path*", destination: `${shiftTarget}/api/:path*` },
-        { source: "/shift/:path*", destination: `${shiftTarget}/shift/:path*` },
-      );
-    }
-    if (schoolLunchTarget) {
-      routes.push(
-        { source: "/school-lunch", destination: `${schoolLunchTarget}/school-lunch` },
-        { source: "/school-lunch-assets/:path*", destination: `${schoolLunchTarget}/:path*` },
-        { source: "/school-lunch/api/:path*", destination: `${schoolLunchTarget}/api/:path*` },
-        { source: "/school-lunch/:path*", destination: `${schoolLunchTarget}/school-lunch/:path*` },
-      );
-    }
     if (portalAuthTarget && (portalAuthTarget !== target || process.env.SAWA_WORKER_IAM !== "1")) {
       routes.unshift(
         { source: "/api/portal/:path*", destination: `${portalAuthTarget}/portal/:path*` },

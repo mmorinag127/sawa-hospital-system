@@ -22,7 +22,7 @@ def main():
     if require_context(env) != "prod":
         raise RuntimeError("production dispatch required")
     service = env["TARGET_SERVICE"]
-    if service not in {"web-prod", "worker-prod", "ocr-pipeline-prod"}:
+    if service not in {"web-prod", "worker-prod", "ocr-pipeline-prod", "agent-prod"}:
         raise RuntimeError("unexpected rollback service")
     record = json.loads((Path(env["RUNNER_TEMP"]) / "rollback/hospital-rollback.json").read_text())
     if any(record[k] != value for k, value in {

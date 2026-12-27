@@ -14,7 +14,7 @@ from src.services.portal_access_bootstrap_service import (
 
 def require_price_automation_context(*, environment: str, email: str) -> None:
     ref = os.getenv("GITHUB_REF_NAME", "")
-    branch_allowed = ref == "develop" if environment == "stg" else (
+    branch_allowed = ref == "main" and os.getenv("GITHUB_WORKFLOW_REF") == "mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main" if environment == "stg" else (
         environment == "prod" and ref.startswith("release/prod-") and len(ref) > len("release/prod-")
     )
     if (

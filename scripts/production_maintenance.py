@@ -14,7 +14,7 @@ from urllib.request import urlopen
 from hospital_production_preflight import cloud, revision_images
 from hospital_release_context import PROJECT, REGION, require_context
 
-WRITERS = ("worker-prod", "ocr-pipeline-prod")
+WRITERS = ("worker-prod", "ocr-pipeline-prod", "agent-prod")
 SERVICES = ("web-prod", *WRITERS)
 QUEUES = {"hospital-ingest-prod", "hospital-workflow-ocr-prod"}
 SCHEDULES = {"hospital-ingest-drain-prod", "hospital-workflow-ocr-drain-prod",
@@ -663,7 +663,7 @@ def open_writers():
             and sorted(revision_images(candidate)) == record["candidate_images"], "candidate identity changed")
     from registry_image_digest import resolve_image_digest
     expected = {name: resolve_image_digest(os.environ[key]) for name, key in (
-        ("worker-prod", "PRODUCTION_BACKEND_IMAGE"), ("ocr-pipeline-prod", "PRODUCTION_PRODUCER_IMAGE"))}
+        ("agent-prod", "PRODUCTION_AGENT_IMAGE"), ("worker-prod", "PRODUCTION_BACKEND_IMAGE"), ("ocr-pipeline-prod", "PRODUCTION_PRODUCER_IMAGE"))}
     for name in WRITERS:
         service = cloud("run", "services", "describe", name, "--region=" + REGION)
         revision = serving(service)

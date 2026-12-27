@@ -10,15 +10,14 @@ import run_local_runtime_audits as audit
 
 
 class RuntimeAuditContractTest(unittest.TestCase):
-    def test_all_six_installed_runtime_environments_are_named(self):
+    def test_all_installed_runtime_environments_are_named(self):
         self.assertEqual({name for _, name, _ in audit.ENVIRONMENTS}, {
-            "backend", "producer", "agent-hospital", "agent-gateway", "agent-shift", "agent-school",
+            "backend", "producer", "agent-base", "agent-gateway",
         })
-        self.assertEqual(len(audit.ENVIRONMENTS), 6)
+        self.assertEqual(len(audit.ENVIRONMENTS), 4)
         self.assertEqual({interpreter for component, _, interpreter in audit.ENVIRONMENTS
                           if component == "AGENT_RUNTIME"}, {
-            "/opt/agent/hospital/bin/python", "/opt/agent/gateway/bin/python",
-            "/opt/agent/shift/bin/python", "/opt/agent/school-lunch/bin/python",
+            "python", "/opt/agent/gateway/bin/python",
         })
 
     def test_wrong_source_refuses_before_inventory_or_audit(self):
@@ -103,9 +102,9 @@ class RuntimeAuditContractTest(unittest.TestCase):
                     "SAWA_LOCAL_TEST_IMAGE_BACKEND": "backend", "SAWA_LOCAL_TEST_IMAGE_OCR_PIPELINE": "producer",
                     "SAWA_LOCAL_TEST_IMAGE_AGENT_RUNTIME": "agent"}), \
                 patch.object(audit, "git", return_value="b" * 40), \
-                patch.object(audit, "audit_runtime", side_effect=[1, 0, 0, 0, 0, 0]) as run:
+                patch.object(audit, "audit_runtime", side_effect=[1, 0, 0, 0]) as run:
             self.assertEqual(audit.main(), 1)
-            self.assertEqual(run.call_count, 6)
+            self.assertEqual(run.call_count, 4)
 
 
 if __name__ == "__main__":

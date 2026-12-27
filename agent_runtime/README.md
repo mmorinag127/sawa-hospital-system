@@ -1,13 +1,15 @@
-# Isolated staging agent runtime
+# 独立AIサービス
 
-The regular `develop` staging Actions build and deploy this private sidecar on `web-stg`. There is no local deploy command. The existing service identity, Cloud SQL attachment and authentication remain in place; no IAM grant is added. The frontend and sidecar are deployed together by immutable image digest.
+stgとprodはいずれも `Dockerfile.direct` を使います。AIの実行先はそれぞれ `agent-stg` と `agent-prod` です。WebとAIには別々のイメージ、稼働リビジョン、復旧対象があります。`Dockerfile` は病院APIの単体検査専用です。
 
-`release.json` fixes every synthetic baseline file. `manifests/shift.json` and `school-lunch.json` record the separate source revision, working-diff digest and complete packaged file hashes. Hospital source comes from the same release checkout's backend and OCR pipeline. Any missing/changed fixed source prevents startup. The image build starts all three native APIs and checks confinement/WAL/shutdown before it can be published.
+## 配信前の確認
 
-Hospital intake is initialized from the explicitly declared synthetic PDF, canonical facility JSON, formal database and original delivery workbook. Preparation calls the regular registration and receipt services inside each new request, before sealing its before-image. It never edits a saved delivery contract for a new path/token. Gemini then starts the pending intake through the normal API and performs OCR/review/outputs. The three 20-serving entries are synthetic test data, not a live hospital order.
+- 対象環境の非公開AIサービス、Webからの呼出権限、同じ版を参照する共有シークレット、注文DBへの接続が必要です。配信処理はサービスの新設や権限付与を行いません。
+- 公開URLは共通入口へ先に切り替えます。病院Web単体には給食・シフトへの中継がありません。
+- 旧版の読取時だけ同居していたAIを識別します。生成する構成は各サービス1コンテナです。復旧に使う旧リビジョンを変更しません。
+- AIの履歴は同じ環境の注文DB内の専用スキーマ `sawa_agent_direct` に保存します。旧履歴の転記や削除は行いません。移行時に保存先と継続対象の履歴を照合してください。
+- 業務処理は認証済みAPI経由です。移行試験用の固定原本、マニフェスト、旧データ、業務別Python環境は配信イメージに含めません。
 
-Business databases and files are request-local copies. The shared orders tables are never restored or modified by trial operations. Agent history and sealed files use a separate `sawa_agent_trial` PostgreSQL schema; the native public schema/catalog is unchanged. Replacement instances fence earlier instances and preserve costs/reservations while requiring explicit stop/rollback rather than replaying unknown operations.
+## ローカル検証
 
-The service scales to zero when idle. After a restart, unfinished requests show that reconciliation is required; their before-image, sealed outputs and billing history remain available. No key is embedded in this package. Existing secret references are passed only to their intended runtime. The initial provider is Gemini; Claude remains unavailable until its existing required settings are supplied. The monthly agent ceiling starts at zero and is set in the authenticated management screen.
-
-School lunch request copies read the registered `school-lunch-stg/school_lunch` database in a server-enforced read-only repeatable-read transaction. Registered schools are listed before the date, independently of menu dates. The schema/version must match the pinned native API; missing/mismatched sources block rather than substitute synthetic records. Originals stored as database bytes, JSON evidence, IDs and revisions are copied unchanged. All operations and rollback remain local to the request copy. Hospital/shift synthetic staging baselines are unchanged. The existing web identity already has Cloud SQL client and Secret Accessor roles; no new IAM grants are introduced.
+`standalone.sh build` は指定された依存ベースからAIだけを構築します。`standalone.sh check` は通信を遮断して、実行モジュールの読込みと業務ソースの非同梱を確認します。DBの移行試験には専用の `local-checks/agent-tests.Dockerfile` を使います。

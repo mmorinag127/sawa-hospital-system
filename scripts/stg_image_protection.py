@@ -20,7 +20,7 @@ REPOSITORY = f'projects/{PROJECT}/locations/{REGION}/repositories/backend'
 POLICY_ID = 'keep-explicit-stg-runtime'
 POLICY = {'id': POLICY_ID, 'action': 'KEEP',
           'condition': {'tagState': 'TAGGED', 'tagPrefixes': ['stg-protected-']}}
-SERVICES = {'web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline', 'portal-auth-stg': 'portal-auth'}
+SERVICES = {'agent-stg': 'agent-runtime', 'order-web-stg': 'frontend', 'worker-stg': 'backend', 'ocr-pipeline-stg': 'ocr-pipeline', 'portal-auth-stg': 'portal-auth'}
 
 
 def require(ok, reason):
@@ -29,11 +29,12 @@ def require(ok, reason):
 
 
 def require_context():
-    for key, value in {'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/develop',
-                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-hospital-system',
+    for key, value in {'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main',
+        'GITHUB_ACTIONS': 'true', 'GITHUB_REF': 'refs/heads/main',
+                       'GITHUB_REPOSITORY': 'mmorinag127/sawa-platform',
                        'PROJECT_ID': PROJECT, 'REGION': REGION}.items():
         require(os.environ.get(key) == value, 'staging_actions_context_required')
-    sha = os.environ.get('GITHUB_SHA', '')
+    sha = os.environ.get('ORDER_SOURCE_SHA', '')
     require(bool(re.fullmatch('[0-9a-f]{40}', sha)), 'source_sha_required')
     require(command(['git', 'rev-parse', 'HEAD']).strip() == sha, 'checkout_source_mismatch')
     require(command(['git', 'rev-parse', 'origin/develop']).strip() == sha, 'develop_source_mismatch')
@@ -115,7 +116,7 @@ def protect_current():
         for revision in sorted(revisions):
             descriptor = cloud('run', 'revisions', 'describe', revision, f'--region={REGION}')
             image = (revision_image_digest(descriptor, service)
-                     if service in ('web-stg', 'worker-stg')
+                     if service in ('order-web-stg', 'worker-stg', 'agent-stg')
                      else descriptor.get('status', {}).get('imageDigest', ''))
             protect_image(image, component)
 

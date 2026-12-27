@@ -17,10 +17,8 @@ INVENTORY = (
 ENVIRONMENTS = (
     ("BACKEND", "backend", "python"),
     ("OCR_PIPELINE", "producer", "python"),
-    ("AGENT_RUNTIME", "agent-hospital", "/opt/agent/hospital/bin/python"),
+    ("AGENT_RUNTIME", "agent-base", "python"),
     ("AGENT_RUNTIME", "agent-gateway", "/opt/agent/gateway/bin/python"),
-    ("AGENT_RUNTIME", "agent-shift", "/opt/agent/shift/bin/python"),
-    ("AGENT_RUNTIME", "agent-school", "/opt/agent/school-lunch/bin/python"),
 )
 
 

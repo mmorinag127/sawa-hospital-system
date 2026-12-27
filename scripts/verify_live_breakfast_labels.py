@@ -33,7 +33,7 @@ def main():
     assert all(not row["メニュー"].startswith("主菜") for row in breakfast), "Breakfast main-dish label remains"
     assert any(row["メニュー"].startswith("副菜①") for row in breakfast), "Breakfast side-dish-one label missing"
     summary = {
-        "url": url, "verification_commit": os.environ.get("GITHUB_SHA"),
+        "url": url, "verification_commit": os.environ["ORDER_SOURCE_SHA"] if args.target == "stg" else os.environ.get("GITHUB_SHA"),
         "csv_sha256": hashlib.sha256(data).hexdigest(), "rows": len(rows),
         "breakfast_rows": len(breakfast),
         "categories_by_daypart": {

@@ -22,7 +22,7 @@ INSTANCE = PROJECT + ':' + REGION + ':orders-stg'
 DATABASE = 'orders'
 ROLE = 'orders_app'
 WORKER_URL = 'https://worker-stg-avlnzjjrca-dt.a.run.app'
-SERVICE_URLS = {'web-stg': 'https://web-stg-avlnzjjrca-dt.a.run.app', 'worker-stg': WORKER_URL}
+SERVICE_URLS = {'order-web-stg': 'https://order-web-stg-avlnzjjrca-dt.a.run.app', 'worker-stg': WORKER_URL}
 REGISTRY = 'asia-northeast2-docker.pkg.dev'
 KEYS = {'DB_URI', 'DB_HOST', 'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_DRIVER', 'DB_PORT', 'API_PROXY_TARGET'}
 
@@ -114,9 +114,10 @@ def _access_token():
 
 
 def _container(descriptor, service):
+    # Retained pre-cutover revisions are read only. Only ingress owns the DB target.
     containers = descriptor.get('spec', {}).get('containers', [])
     if len(containers) != 1:
-        require(service == 'web-stg' and len(containers) == 2
+        require(service == 'order-web-stg' and len(containers) == 2
                 and bool(containers[0].get('ports'))
                 and containers[1].get('name') == 'agent-runtime'
                 and not containers[1].get('ports')
@@ -128,7 +129,7 @@ def _container(descriptor, service):
 
 def revision_image_digest(descriptor, service):
     """Return the verified ingress image; Cloud Run may omit status.imageDigest."""
-    component = 'frontend' if service == 'web-stg' else 'backend' if service == 'worker-stg' else None
+    component = 'frontend' if service == 'order-web-stg' else 'backend' if service == 'worker-stg' else 'agent-runtime' if service == 'agent-stg' else None
     require(component is not None, 'revision-service-unsupported')
     image = _container(descriptor, service).get('image', '')
     prefix = REGISTRY + '/sawahospitalsystem/backend/' + component + '@'
@@ -152,7 +153,7 @@ def _entries(descriptor, service):
 def resolve_runtime(descriptor, image, service):
     attachment=descriptor.get('metadata', {}).get('annotations', {}).get('run.googleapis.com/cloudsql-instances')
     school_instance=PROJECT+':'+REGION+':school-lunch-stg'
-    registered_school_sidecar=(service=='web-stg' and attachment==INSTANCE+','+school_instance
+    registered_school_sidecar=(service=='order-web-stg' and attachment==INSTANCE+','+school_instance
         and len(descriptor.get('spec',{}).get('containers',[]))==2
         and _container(descriptor,service) is descriptor['spec']['containers'][0])
     require(attachment==INSTANCE or registered_school_sidecar,'instance-annotation-mismatch')
@@ -182,13 +183,13 @@ def resolve_runtime(descriptor, image, service):
     require(values.get('DB_DRIVER', 'postgresql+psycopg2') == 'postgresql+psycopg2', 'runtime-driver-unsupported')
     require(values.get('DB_PORT', '') in ('', '5432'), 'runtime-port-ambiguous')
     require(bool(values.get('DB_PASSWORD')), 'runtime-password-missing')
-    if service == 'web-stg':
+    if service == 'order-web-stg':
         require(values.get('API_PROXY_TARGET') == WORKER_URL, 'web-API-proxy-target-mismatch')
     return StagingDbConfig(INSTANCE, DATABASE, ROLE, values['DB_PASSWORD'])
 
 
 def load_service_db_config(project, region, service, *, expected_revision=None):
-    require((project, region) == (PROJECT, REGION) and service in ('web-stg', 'worker-stg'), 'target-context-rejected')
+    require((project, region) == (PROJECT, REGION) and service in ('order-web-stg', 'worker-stg'), 'target-context-rejected')
     def describe(kind, name):
         return transport._run_gcloud_json('run', kind, 'describe', name, '--project=' + PROJECT, '--region=' + REGION)
     data = describe('services', service)
@@ -221,7 +222,7 @@ def load_service_db_config(project, region, service, *, expected_revision=None):
                     'intended-revision-not-ready')
         digests[name] = revision_image_digest(revision, service)
         image = image_config(digests[name],
-                             'frontend' if service == 'web-stg' else 'backend', access)
+                             'frontend' if service == 'order-web-stg' else 'backend', access)
         configs[name] = resolve_runtime(revision, image, service)
         if name == intended:
             require(_entries(template, service) == _entries(revision, service), 'intended-revision-env-mismatch')
@@ -245,12 +246,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project-id', required=True)
     parser.add_argument('--region', required=True)
-    parser.add_argument('--service', required=True, choices=('web-stg', 'worker-stg'))
+    parser.add_argument('--service', required=True, choices=('order-web-stg', 'worker-stg'))
     parser.add_argument('--instance-only', action='store_true', required=True)
     args = parser.parse_args(argv)
     try:
         require(os.environ.get('GITHUB_ACTIONS') == 'true'
-                and os.environ.get('GITHUB_REF') == 'refs/heads/develop', 'staging-actions-required')
+                and os.environ.get('GITHUB_REF') == 'refs/heads/main'
+                and os.environ.get('GITHUB_WORKFLOW_REF') == 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'staging-actions-required')
         config = load_service_db_config(args.project_id, args.region, args.service)
         print(config.instance_connection_name)
         return 0

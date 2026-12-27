@@ -13,7 +13,7 @@ from experiments.agent_assistant.runtime import source_manifest,verify_source
 from experiments.agent_assistant.store import Conflict
 
 ROOT=Path(__file__).resolve().parents[3]
-spec=importlib.util.spec_from_file_location('sidecar',ROOT/'scripts/configure_agent_sidecar.py')
+spec=importlib.util.spec_from_file_location('sidecar',ROOT/'scripts/configure_private_agent.py')
 sidecar=importlib.util.module_from_spec(spec);spec.loader.exec_module(sidecar)
 
 
@@ -118,33 +118,28 @@ def test_sidecar_preserves_existing_identity_secret_refs_and_other_settings():
     web={'metadata':{'namespace':'123','annotations':{'run.googleapis.com/ingress':'all'}},'spec':{'template':{'metadata':{'annotations':{'run.googleapis.com/cloudsql-instances':'sawahospitalsystem:asia-northeast2:orders-stg'}},'spec':{'serviceAccountName':'existing-web','containers':[{'name':'frontend','ports':[{'containerPort':8080}],'env':[{'name':'OPERATOR_PASSWORD','valueFrom':{'secretKeyRef':{'name':'operator','key':'latest'}}}]}]}},'traffic':[{'latestRevision':True,'percent':100}]}}
     worker={'spec':{'template':{'spec':{'containers':[{'env':values}]}}}}
     config={'operator_account':'existing@example.com','gemini_model':'gemini-test','input_usd_per_million':'1','output_usd_per_million':'2','max_output_tokens':'8192'}
-    school={'spec':{'template':{'metadata':{'annotations':{'run.googleapis.com/cloudsql-instances':'sawahospitalsystem:asia-northeast2:school-lunch-stg'}},'spec':{'containers':[{'env':[{'name':'DATABASE_URL','valueFrom':{'secretKeyRef':{'name':'school-lunch-stg-database-url','key':'latest'}}}]}]}}}}
-    school_settings = school['spec']['template']['spec']['containers'][0]['env']
-    web['metadata']['name'] = 'web-stg'
-    worker['metadata'] = {'name': 'worker-stg'}
-    values[0] = {'name': 'DB_HOST', 'value': '/cloudsql/sawahospitalsystem:asia-northeast2:orders-stg'}
-    with pytest.raises(RuntimeError, match='process model'):
-        sidecar.configure(web,worker,config,'registry/web@sha256:abc','registry/agent@sha256:def','test-token',school=school)
-    school_settings.extend([{'name':'PROCESS_GEMINI_MODEL','value':'school-source-model'},
-                            {'name':'GEMINI_API_BASE','value':'https://school-model.example/v1beta'},
-                            {'name':'UNRELATED_SETTING','value':'must-not-copy'}])
-    result=sidecar.configure(web,worker,config,'registry/web@sha256:abc','registry/agent@sha256:def','test-token',school=school)
-    rs=result['spec']['template']['spec'];assert rs['serviceAccountName']=='existing-web'
-    assert len(rs['containers'])==2
-    assert rs['containers'][0]['env'][0]['valueFrom']['secretKeyRef']['name']=='operator'
-    assert rs['containers'][1]['env'][:7]==values[:7]
-    assert all(entry in rs['containers'][1]['env'] for entry in values)
-    agent_env = {item['name']:item for item in rs['containers'][1]['env']}
-    assert agent_env['PORTAL_AUTH_ME_URL']['value'] == 'https://portal-auth-stg-avlnzjjrca-dt.a.run.app/portal/auth/me'
-    assert agent_env['SAWA_ASSISTANT_MODE']['value'] == 'direct'
-    assert agent_env['PROCESS_GEMINI_MODEL']['value'] == 'school-source-model'
-    assert agent_env['GEMINI_API_BASE']['value'] == 'https://school-model.example/v1beta'
-    assert 'UNRELATED_SETTING' not in agent_env
-    school_env=next(x for x in rs['containers'][1]['env'] if x['name']=='SAWA_TRIAL_SCHOOL_DATABASE_URL')
-    assert school_env['valueFrom']['secretKeyRef']['name']=='school-lunch-stg-database-url'
-    assert not any(x['name']=='SAWA_TRIAL_SCHOOL_DATABASE_URL' for x in rs['containers'][0]['env'])
-    assert result['spec']['template']['metadata']['annotations']['run.googleapis.com/cloudsql-instances']=='sawahospitalsystem:asia-northeast2:orders-stg,sawahospitalsystem:asia-northeast2:school-lunch-stg'
+    web['metadata']['name']='web-stg'
+    worker['metadata']={'name':'worker-stg'}
+    for entry in values:
+        if entry['name']=='DB_HOST':
+            entry.clear()
+            entry.update(name='DB_HOST',value='/cloudsql/sawahospitalsystem:asia-northeast2:orders-stg')
+    token={'name':'SAWA_TRIAL_WEB_TOKEN','valueFrom':{'secretKeyRef':{'name':'shared','key':'1'}}}
+    web['spec']['template']['spec']['containers'][0]['env'].append(token)
+    from copy import deepcopy
+    private=deepcopy(web)
+    private['metadata']['name']='agent-stg'
+    private['status']={'url':'https://agent-stg-avlnzjjrca-dt.a.run.app'}
+    policy={'bindings':[{'role':'roles/run.invoker','members':['serviceAccount:existing-web']}]}
+    result, agent=sidecar.configure(web,worker,config,'registry/web@sha256:abc','registry/agent@sha256:def',private_agent=private,invoker_policy=policy)
+    front,=result['spec']['template']['spec']['containers']
+    runtime,=agent['spec']['template']['spec']['containers']
+    assert sidecar.envmap(front)['OPERATOR_PASSWORD']['valueFrom']['secretKeyRef']['name']=='operator'
+    assert result['spec']['template']['spec']['serviceAccountName']=='existing-web'
     assert result['spec']['traffic']==[{'latestRevision':True,'percent':100}]
+    assert sidecar.envmap(runtime)['GEMINI_API_KEY']['valueFrom']['secretKeyRef']['name']=='GEMINI_API_KEY'
+    assert 'SAWA_TRIAL_SCHOOL_DATABASE_URL' not in sidecar.envmap(runtime)
+    assert sidecar.envmap(runtime)['SAWA_ASSISTANT_SCHOOL_LUNCH_URL']['value'].startswith('https://price-api-stg-')
     with pytest.raises(RuntimeError):sidecar.require_context({'GITHUB_ACTIONS':'false'})
 
 

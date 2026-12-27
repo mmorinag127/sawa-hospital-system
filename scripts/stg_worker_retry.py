@@ -88,7 +88,7 @@ def main():
     if cache_image('backend', service, revision) != image:
         return 1
     labels = image_config(image, 'backend', _access_token())['Labels']
-    source = os.environ['GITHUB_SHA']
+    source = os.environ['ORDER_SOURCE_SHA']
     if os.getenv('STG_RETAIN_WORKER') == 'true':
         from stg_independent_build import verify
         verified, proof = verify('backend')

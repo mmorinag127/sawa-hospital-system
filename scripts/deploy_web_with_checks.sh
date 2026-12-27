@@ -29,6 +29,7 @@ ENSURE_GCLOUD_AUTH="${ENSURE_GCLOUD_AUTH:-$SCRIPT_DIR/ensure_prod_gcloud_auth.sh
 
 "$SCRIPT_DIR/require_ci_cd_deploy.sh" "${WEB_SERVICE:-web deploy}"
 
+: "${SAWA_AGENT_RUNTIME_IMAGE:?private agent image is required}"
 "$ENSURE_GCLOUD_AUTH"
 if [[ -z "${GOOGLE_CLIENT_ID}" || -z "${GOOGLE_IDENTITY_SERVICE_ACCOUNT}" ]]; then
   echo "GOOGLE_CLIENT_ID and GOOGLE_IDENTITY_SERVICE_ACCOUNT are required for CI OIDC verification"
@@ -120,8 +121,9 @@ if [ -z "$WEB_URL" ]; then
   exit 1
 fi
 
+test "${PORTAL_PUBLIC_ORIGIN:?PORTAL_PUBLIC_ORIGIN is required}" = "$WEB_URL"
 TAG="${TAG_PREFIX}-$(date +%Y%m%d-%H%M%S)"
-IMAGE="${PROVIDED_IMAGE:-${IMAGE_REPO}:${TAG}}"
+export IMAGE="${PROVIDED_IMAGE:-${IMAGE_REPO}:${TAG}}"
 BUILD_CONFIG="/tmp/cloudbuild.frontend.${TAG}.yaml"
 DEPLOYED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 GIT_SHA="$(git -C "$WORKSPACE_DIR" rev-parse HEAD)"
@@ -178,33 +180,9 @@ else
 fi
 
 echo "[3/7] deploy ${WEB_SERVICE}"
-WEB_PUBLIC_ARGS=()
-WEB_SESSION_ARGS=()
-if [[ "$WEB_SERVICE" == "web-stg" || "$WEB_SERVICE" == "web-prod" ]]; then
-  test "${PORTAL_PUBLIC_ORIGIN:?PORTAL_PUBLIC_ORIGIN is required}" = "$WEB_URL"
-  UPDATE_ENVS="PORTAL_PUBLIC_ORIGIN=$PORTAL_PUBLIC_ORIGIN"
-  if [[ "$WEB_SERVICE" == web-stg ]]; then
-    UPDATE_ENVS+=",API_PROXY_TARGET=$WORKER_URL"
-  fi
-  if [[ -n "${PORTAL_AUTH_PROXY_TARGET:-}" ]]; then
-    UPDATE_ENVS+=",PORTAL_AUTH_PROXY_TARGET=$PORTAL_AUTH_PROXY_TARGET"
-  fi
-  WEB_SESSION_ARGS=(--update-env-vars="$UPDATE_ENVS")
-fi
-if [[ "${ALLOW_UNAUTHENTICATED_WEB:-0}" == "1" ]]; then
-  WEB_PUBLIC_ARGS+=(--allow-unauthenticated)
-fi
-if [[ -n "${SAWA_AGENT_RUNTIME_IMAGE:-}" ]]; then
-  python3 "$SCRIPT_DIR/configure_agent_sidecar.py"
-else
-  WEB_CONTAINER_ARGS=()
-  WEB_CONTAINER_NAME="$(gcloud run services describe "$WEB_SERVICE" --project="$PROJECT_ID" --region="$REGION" --format=json | python3 -c 'import json,sys; c=json.load(sys.stdin)["spec"]["template"]["spec"]["containers"]; print(c[0].get("name", "") if len(c)>1 else "")')"
-  if [[ -n "$WEB_CONTAINER_NAME" ]]; then WEB_CONTAINER_ARGS=(--container="$WEB_CONTAINER_NAME"); fi
-  gcloud run deploy "$WEB_SERVICE" --project="$PROJECT_ID" --region="$REGION" "${WEB_CONTAINER_ARGS[@]}" --image="$IMAGE" "${WEB_PUBLIC_ARGS[@]}" "${WEB_SESSION_ARGS[@]}" --quiet
-fi
+python3 "$SCRIPT_DIR/configure_private_agent.py"
 if [[ "${PRODUCTION_MAINTENANCE:-0}" == "1" ]]; then
   test "$WEB_SERVICE" = web-prod
-  test -n "${SAWA_AGENT_RUNTIME_IMAGE:-}"
   WEB_URL="$(python3 "$SCRIPT_DIR/production_maintenance.py" candidate-url)"
   printf 'PRODUCTION_CANDIDATE_URL=%s\n' "$WEB_URL" >> "$GITHUB_ENV"
 else

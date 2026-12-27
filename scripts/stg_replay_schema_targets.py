@@ -8,7 +8,7 @@ from staging_db_target import PROJECT, REGION, StagingConfigBlocked, transport
 
 
 def service_configuration(service):
-    if service not in {"web-stg", "worker-stg"}:
+    if service not in {"order-web-stg", "worker-stg"}:
         raise StagingConfigBlocked("replay-schema-service-rejected")
     descriptor = transport._run_gcloud_json("run", "services", "describe", service,
         "--project=" + PROJECT, "--region=" + REGION)

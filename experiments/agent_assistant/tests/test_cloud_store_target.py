@@ -39,27 +39,41 @@ def test_wrong_or_cross_environment_target_rejected_before_connection(monkeypatc
     pool.assert_not_called()
 
 
-def test_direct_auth_does_not_use_worker(monkeypatch, tmp_path):
+@pytest.mark.parametrize("environment", ["stg", "prod"])
+def test_direct_auth_does_not_use_worker(monkeypatch, tmp_path, environment):
     from experiments.agent_assistant import ledger_namespace, runtime
-    target(monkeypatch, "stg")
-    monkeypatch.setattr(ledger_namespace, "DIRECT_CLOUD", True)
+    target(monkeypatch, environment)
+    other = "prod" if environment == "stg" else "stg"
+    monkeypatch.setenv("SAWA_AGENT_ENVIRONMENT", environment)
+    monkeypatch.setenv("SAWA_ASSISTANT_LEDGER", "cloud-sql-direct")
+    monkeypatch.setenv("SAWA_ASSISTANT_MODE", "direct")
+    from runpy import run_path
+    config = run_path(ledger_namespace.__file__)
+    assert config["DIRECT_CLOUD"] and config["SCHEMA"] == "sawa_agent_direct"
+    for key in ("ENVIRONMENT", "DIRECT_CLOUD", "DIRECT_AUTH_URL"):
+        monkeypatch.setattr(ledger_namespace, key, config[key])
     monkeypatch.setenv("SAWA_ASSISTANT_MODE", "direct")
     monkeypatch.setenv("SAWA_TRIAL_WEB_TOKEN", "x" * 40)
     monkeypatch.setenv("SAWA_TRIAL_OPERATOR_ACCOUNT", "fixture@example.invalid")
     for domain, service in (("HOSPITAL", "worker"), ("SHIFT", "shift-api"), ("SCHOOL_LUNCH", "price-api")):
-        monkeypatch.setenv("SAWA_ASSISTANT_" + domain + "_URL", f"https://{service}-stg-avlnzjjrca-dt.a.run.app")
+        monkeypatch.setenv("SAWA_ASSISTANT_" + domain + "_URL", f"https://{service}-{environment}-avlnzjjrca-dt.a.run.app")
     pool = Mock()
     monkeypatch.setattr(durable, "_PooledConnections", pool)
     monkeypatch.setattr(durable, "PostgresStore", Mock())
-    for host in ("worker-stg", "portal-auth-prod"):
+    for host in (f"worker-{environment}", f"portal-auth-{other}"):
         monkeypatch.setenv("PORTAL_AUTH_ME_URL", f"https://{host}-avlnzjjrca-dt.a.run.app/portal/auth/me")
         with pytest.raises(RuntimeError):
             runtime.configuration(tmp_path)
         with pytest.raises(RuntimeError):
             durable.cloud_store(tmp_path, direct=True)
     pool.assert_not_called()
-    url = "https://portal-auth-stg-avlnzjjrca-dt.a.run.app/portal/auth/me"
+    url = f"https://portal-auth-{environment}-avlnzjjrca-dt.a.run.app/portal/auth/me"
     monkeypatch.setenv("PORTAL_AUTH_ME_URL", url)
     assert runtime.configuration(tmp_path)["portal_auth_url"] == url
+    monkeypatch.setenv("DB_HOST", f"/cloudsql/sawahospitalsystem:asia-northeast2:orders-{other}")
+    with pytest.raises(RuntimeError):
+        durable.cloud_store(tmp_path, direct=True)
+    pool.assert_not_called()
+    monkeypatch.setenv("DB_HOST", f"/cloudsql/sawahospitalsystem:asia-northeast2:orders-{environment}")
     durable.cloud_store(tmp_path, direct=True)
     pool.assert_called_once()

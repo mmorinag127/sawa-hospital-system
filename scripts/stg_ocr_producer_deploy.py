@@ -50,7 +50,7 @@ def context(image, source_sha):
         raise Blocked(str(exc)) from exc
     if not re.fullmatch(re.escape(IMAGE_PREFIX) + r'@sha256:[0-9a-f]{64}', image):
         raise Blocked('Staging producer immutable image required')
-    if not re.fullmatch(r'[0-9a-f]{40}', source_sha) or source_sha != os.environ.get('GITHUB_SHA'):
+    if not re.fullmatch(r'[0-9a-f]{40}', source_sha) or source_sha != os.environ.get('ORDER_SOURCE_SHA' if environment == 'stg' else 'GITHUB_SHA'):
         raise Blocked('Producer source SHA mismatch')
     if command(['git', 'rev-parse', 'HEAD']).strip() != source_sha:
         raise Blocked('Checkout source SHA mismatch')
@@ -64,7 +64,7 @@ def context(image, source_sha):
     if len(inspected) != 1 or image not in inspected[0].get('RepoDigests', []):
         raise Blocked('Producer image digest mismatch')
     labels = inspected[0].get('Config', {}).get('Labels', {})
-    if labels.get('sawa.git_sha') != source_sha or labels.get('sawa.release_branch') != os.environ['GITHUB_REF_NAME']:
+    if labels.get('sawa.git_sha') != source_sha or labels.get('sawa.release_branch') != ('develop' if environment == 'stg' else os.environ['GITHUB_REF_NAME']):
         raise Blocked('Producer image source mismatch')
     return environment
 

@@ -43,8 +43,8 @@ def test_price_identity_conflicts_block_without_modification(engine, monkeypatch
         assert _snapshot(connection) == snapshot
 
 
-@pytest.mark.parametrize("field,value", [("GITHUB_ACTIONS", "false"), ("GITHUB_RUN_ID", ""), ("GITHUB_REF", "refs/heads/main"), ("GITHUB_REF_NAME", "main")])
-def test_price_bootstrap_never_runs_locally_or_outside_develop(monkeypatch, field, value):
+@pytest.mark.parametrize("field,value", [("GITHUB_ACTIONS", "false"), ("GITHUB_RUN_ID", ""), ("GITHUB_REF", "refs/heads/develop"), ("GITHUB_REF_NAME", "develop")])
+def test_price_bootstrap_never_runs_locally_or_outside_platform_main(monkeypatch, field, value):
     _context(monkeypatch, "stg")
     monkeypatch.setenv(field, value)
     connection = Mock()

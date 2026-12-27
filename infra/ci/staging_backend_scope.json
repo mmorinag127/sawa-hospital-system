@@ -124,7 +124,7 @@
     "scripts/activate_hospital_delivery.py": ["backend/tests/unit/test_hospital_delivery_activation.py", "backend/tests/unit/test_production_maintenance.py"],
     "scripts/bootstrap_automation_user.sh": ["backend/tests/integration/test_staging_db_target.py"],
     "scripts/check_facility_history_migration.py": ["backend/tests/unit/test_facility_history_migration_preflight.py"],
-    "scripts/configure_agent_sidecar.py": ["backend/tests/unit/test_production_agent_secret.py"],
+    "scripts/configure_private_agent.py": ["backend/tests/unit/test_production_agent_secret.py"],
     "scripts/connected_ruling_release_receipt.py": ["backend/tests/unit/test_connected_ruling_release_receipt.py"],
     "scripts/deploy_worker_prod_with_checks.sh": ["backend/tests/unit/test_production_deploy_supplement.py", "backend/tests/unit/test_production_maintenance.py"],
     "scripts/diagnose_reviewed_ocr.py": ["backend/tests/unit/test_reviewed_ocr_diagnostic.py"],

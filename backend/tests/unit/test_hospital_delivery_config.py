@@ -110,10 +110,10 @@ class Cloud:
 
 @pytest.fixture
 def cloud(monkeypatch, tmp_path):
-    for key, value in {"GITHUB_ACTIONS": "true", "GITHUB_REF": "refs/heads/develop",
-        "GITHUB_REF_NAME": "develop", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "123",
+    for key, value in {"GITHUB_ACTIONS": "true", 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REF_NAME": "main", "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_RUN_ID": "123", "ORDER_SOURCE_SHA": "a" * 40,
         "GITHUB_REPOSITORY_OWNER": "mmorinag127", "GITHUB_ACTOR": "mmorinag127", "GITHUB_TRIGGERING_ACTOR": "mmorinag127",
-        "GITHUB_REPOSITORY": "mmorinag127/sawa-hospital-system", "PROJECT_ID": config.PROJECT,
+        "GITHUB_REPOSITORY": "mmorinag127/sawa-platform", "PROJECT_ID": config.PROJECT,
         "REGION": config.REGION, "WORKER_SERVICE": config.SERVICE, "WORKER_URL": config.URL,
         "GITHUB_ENV": str(tmp_path / "github-env")}.items():
         monkeypatch.setenv(key, value)
@@ -163,8 +163,8 @@ def test_rerun_verifies_without_recreating(cloud):
     assert not any("create" in args or "add-iam-policy-binding" in args for args in cloud.calls)
 
 
-@pytest.mark.parametrize("key,value", [("GITHUB_ACTIONS", "false"), ("GITHUB_REF", "refs/heads/main"),
-    ("GITHUB_REPOSITORY", "mmorinag127/sawa-platform"), ("PROJECT_ID", "other"),
+@pytest.mark.parametrize("key,value", [("GITHUB_ACTIONS", "false"), ("GITHUB_REF", "refs/heads/develop"),
+    ("GITHUB_REPOSITORY", "mmorinag127/sawa-hospital-system"), ("PROJECT_ID", "other"),
     ("WORKER_SERVICE", "worker"), ("WORKER_URL", "https://other"), ("REGION", "us-central1"),
     ("CLOUDSDK_AUTH_IMPERSONATE_SERVICE_ACCOUNT", "other")])
 def test_wrong_context_never_calls_cloud(cloud, monkeypatch, key, value):
@@ -223,7 +223,7 @@ def test_workflow_gates_before_deploy_and_preserves_env():
     assert bootstrap < deploy < handoff < invocation
     assert ',${HOSPITAL_DELIVERY_ENV}"' in text
     assert "SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT=${SCHOOL_LUNCH_AUTOMATION_AUTH_SUBJECT}" in text
-    assert "GCP_WORKLOAD_IDENTITY_PROVIDER_STG" in text
+    assert "GCP_WORKLOAD_IDENTITY_PROVIDER" in text
 
 
 def test_generated_env_accepted_by_both_production_config_readers(cloud, monkeypatch):
