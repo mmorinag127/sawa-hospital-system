@@ -9,8 +9,9 @@ const workflow = yaml.load(fs.readFileSync(path.join(root, '.github/workflows/de
 const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 test('deployment excludes hosted menu/output browser checks and remains manual', () => {
-  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
-  const inputs = workflow.on.workflow_dispatch.inputs;
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_call']);
+  assert.match(JSON.stringify(workflow.jobs['source-gate']), /workflow_dispatch/);
+  const inputs = workflow.on.workflow_call.inputs;
   for (const key of ['verify_menu_master_ui', 'verify_output_source_order_id', 'verify_output_source_date']) {
     assert.equal(inputs[key], undefined);
   }
@@ -47,7 +48,7 @@ test('local live checks keep exact source, staging identity and owned cleanup', 
 test('both staging image builds bind metadata to the full source SHA, not a tag guess', () => {
   for (const job of ['build-frontend', 'build-backend']) {
     const build = workflow.jobs[job].steps.find(s => s.id === 'build');
-    assert.match(build.run, /--label "sawa\.git_sha=\$\{GITHUB_SHA\}"/);
+    assert.match(build.run, /--label "sawa\.git_sha=\$(?:\{ORDER_SOURCE_SHA\}|ORDER_SOURCE_SHA)"/);
   }
   const verify = fs.readFileSync(path.join(root, 'scripts/verify_stg_menu_master_ui.py'), 'utf8');
   const image = fs.readFileSync(path.join(root, 'scripts/staging_db_target.py'), 'utf8');

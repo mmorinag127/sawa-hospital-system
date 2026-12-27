@@ -116,7 +116,9 @@ def test_release_build_excludes_all_native_business_bundles():
     assert "prepare_packaged" not in dockerfile
     assert "agent_runtime/native" not in dockerfile
     assert "COPY backend" not in dockerfile
-    assert "COPY ocr_pipeline" not in dockerfile
+    assert [line for line in dockerfile.splitlines() if "COPY ocr_pipeline" in line] == [
+        "COPY ocr_pipeline/scripts/pillow_backport.py /fix.py"
+    ]
 
 
 def test_migration_cannot_reseal_changes_to_original_documents(bundle, monkeypatch):

@@ -118,7 +118,7 @@ def test_sidecar_preserves_existing_identity_secret_refs_and_other_settings():
     web={'metadata':{'namespace':'123','annotations':{'run.googleapis.com/ingress':'all'}},'spec':{'template':{'metadata':{'annotations':{'run.googleapis.com/cloudsql-instances':'sawahospitalsystem:asia-northeast2:orders-stg'}},'spec':{'serviceAccountName':'existing-web','containers':[{'name':'frontend','ports':[{'containerPort':8080}],'env':[{'name':'OPERATOR_PASSWORD','valueFrom':{'secretKeyRef':{'name':'operator','key':'latest'}}}]}]}},'traffic':[{'latestRevision':True,'percent':100}]}}
     worker={'spec':{'template':{'spec':{'containers':[{'env':values}]}}}}
     config={'operator_account':'existing@example.com','gemini_model':'gemini-test','input_usd_per_million':'1','output_usd_per_million':'2','max_output_tokens':'8192'}
-    web['metadata']['name']='web-stg'
+    web['metadata']['name']='order-web-stg'
     worker['metadata']={'name':'worker-stg'}
     for entry in values:
         if entry['name']=='DB_HOST':

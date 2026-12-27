@@ -10,8 +10,9 @@ const identity = { orderId: 'ORD581f55d6', expectedOutcome: 'recognition_review_
 const workflow = yaml.load(readFileSync(resolve(__dirname, '../../.github/workflows/deploy-stg.yml'), 'utf8'));
 
 test('manual deployment excludes hosted OCR browser verification', () => {
-  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
-  assert.equal(workflow.on.workflow_dispatch.inputs.verify_review_order_id, undefined);
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_call']);
+  assert.match(JSON.stringify(workflow.jobs['source-gate']), /workflow_dispatch/);
+  assert.equal(workflow.on.workflow_call.inputs.verify_review_order_id, undefined);
   const steps = Object.values(workflow.jobs).flatMap(job => job.steps || []);
   for (const step of steps) {
     assert.doesNotMatch(step.run || '', /verify-ocr-live|verify-recognition-review-live|playwright install/);

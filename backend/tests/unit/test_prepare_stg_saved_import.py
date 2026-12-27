@@ -149,7 +149,7 @@ def staged_run(inputs, monkeypatch):
         "GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW_REF": "mmorinag127/sawa-hospital-system/.github/workflows/bootstrap-stg-canonical.yml@refs/heads/develop", "GITHUB_RUN_ID": "123",
         "GITHUB_REF": "refs/heads/develop", "GITHUB_REF_NAME": "develop",
         "PROJECT_ID": "sawahospitalsystem", "REGION": "asia-northeast2",
-        "WEB_SERVICE": "web-stg", "WORKER_SERVICE": "worker-stg", "GITHUB_SHA": inputs.source_sha,
+        "WEB_SERVICE": "order-web-stg", "WORKER_SERVICE": "worker-stg", "GITHUB_SHA": inputs.source_sha,
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(transport.subprocess, "check_output", lambda *a, **k: inputs.source_sha + "\n")
@@ -174,7 +174,7 @@ def test_transport_targets_only_staging_and_restores_environment(inputs, staged_
     transport.run(inputs)
     assert json.loads(inputs.output.read_text()) == {"unchanged": [None, 6, 0, "unknown"]}
     assert transport.os.environ["DB_URI"] == "sqlite:///:memory:"
-    assert [call.args[2] for call in staged_run.reader.call_args_list] == ["web-stg", "worker-stg"]
+    assert [call.args[2] for call in staged_run.reader.call_args_list] == ["order-web-stg", "worker-stg"]
     url = staged_run.factory.call_args.args[0]
     assert url.host == "127.0.0.1" and url.database == "orders" and url.username == "orders_app"
     assert url.query["options"] == "-c default_transaction_read_only=on"

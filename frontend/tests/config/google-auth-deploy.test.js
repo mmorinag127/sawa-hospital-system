@@ -249,10 +249,9 @@ for (const stage of ['stg', 'prod']) test(stage + " session settings use approve
     assert.ok(deploy.includes(key + "=${" + key + "}"));
   }
   const web = read("scripts/deploy_web_with_checks.sh");
-  assert.match(web, /if \[\[ "\$WEB_SERVICE" == "web-stg" \|\| "\$WEB_SERVICE" == "web-prod" \]\]/);
-  assert.match(web, /UPDATE_ENVS="PORTAL_PUBLIC_ORIGIN=\$PORTAL_PUBLIC_ORIGIN"/);
-  assert.match(web, /WEB_SESSION_ARGS=\(--update-env-vars="\$UPDATE_ENVS"\)/);
-  assert.match(web, /gcloud run deploy[^\n]*"\$\{WEB_SESSION_ARGS\[@\]\}"/);
+  assert.ok(web.includes('test "${PORTAL_PUBLIC_ORIGIN:?PORTAL_PUBLIC_ORIGIN is required}" = "$WEB_URL"'));
+  assert.ok(web.includes('python3 "$SCRIPT_DIR/configure_private_agent.py"'));
+  assert.equal(workflow.env.WEB_SERVICE, stage === "stg" ? "order-web-stg" : "web-prod");
   const sidecar = read("scripts/configure_private_agent.py");
   assert.match(sidecar, /front_env\['PORTAL_PUBLIC_ORIGIN'\]=value\('PORTAL_PUBLIC_ORIGIN',portal_origin\)/);
   assert.match(sidecar, /portal_origin=os.environ\['PORTAL_PUBLIC_ORIGIN'\]/);

@@ -109,7 +109,7 @@ def test_reopen_failure_stops_all_services(context, monkeypatch):
         recovery.reopen()
     assert all(service["metadata"]["annotations"]["run.googleapis.com/scalingMode"] == "manual"
                for service in services.values())
-    assert len([call for call in calls if "--scaling=0" in call]) == 3
+    assert len([call for call in calls if "--scaling=0" in call]) == 4
 
 
 def test_finish_never_restores_database_or_enables_services(context, monkeypatch, tmp_path):
@@ -187,7 +187,7 @@ def test_rebuilt_continuation_stays_disabled(context, monkeypatch, tmp_path, sce
         assert receipt["original_services"] == record["services"]
         assert receipt["services"]["ocr-pipeline-prod"] == record["services"]["ocr-pipeline-prod"]
         assert receipt["traffic_restored"] and receipt["services_still_disabled"]
-        assert len(staged) == 2
+        assert set(staged.values()) == {"web-prod", "worker-prod", "agent-prod"}
     else:
         with pytest.raises(RuntimeError):
             recovery.rebuild()

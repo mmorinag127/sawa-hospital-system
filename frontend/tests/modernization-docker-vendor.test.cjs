@@ -60,7 +60,7 @@ test('deps stage copies every declared committed local dependency before npm ci'
       'COPY --from=builder /app/.next/standalone ./')
     .replace('COPY --from=builder /app/.next ./.next\nCOPY --from=builder /app/node_modules ./node_modules\nCMD ["npm", "run", "start"]',
       'COPY --from=builder /app/.next/static ./.next/static\nCOPY --from=builder /app/node_modules/@sawa/ui ./node_modules/@sawa/ui\nCMD ["node", "server.js"]');
-  assert.equal(docker, expected);
+  assert.equal(docker, expected.replace(/^(ARG|ENV) (SHIFT|SCHOOL_LUNCH)_WEB_PROXY_TARGET.*\n/gm, ''));
   for (const relative of localDependencies(frontend)) {
     const committed = execFileSync('git', ['show', `HEAD:frontend/${relative}`], { cwd: root });
     assert.deepEqual(fs.readFileSync(path.join(frontend, relative)), committed);

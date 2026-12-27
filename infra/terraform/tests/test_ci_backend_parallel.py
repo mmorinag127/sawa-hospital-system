@@ -73,7 +73,8 @@ class ParallelCI(unittest.TestCase):
 
     def test_ci_only_changes_do_not_trigger_staging_deploy(self):
         deploy = yaml.load((ROOT / ".github/workflows/deploy-stg.yml").read_text(), Loader=yaml.BaseLoader)
-        self.assertEqual(set(deploy["on"]), {"workflow_dispatch"})
+        self.assertEqual(set(deploy["on"]), {"workflow_call"})
+        self.assertIn("workflow_dispatch", str(deploy["jobs"]["source-gate"]))
         paths = []
         for changed in ("local-checks/legacy/ci.yml", "infra/terraform/tests/test_ci_backend_parallel.py",
                         "docs/ci-review-20261021.md"):
