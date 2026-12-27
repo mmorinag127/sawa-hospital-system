@@ -322,7 +322,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     if case == 'multiple':
         test_staging_agent_sidecar_keeps_ingress_as_database_source(
             cloud_case, gate.INSTANCE + ',sawahospitalsystem:asia-northeast2:school-lunch-stg')
-    instance = load().instance_connection_name
+    instance = load('worker-stg').instance_connection_name
     binaries = tmp_path / 'bin'
     binaries.mkdir()
     (tmp_path / 'backend').mkdir()
@@ -361,7 +361,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
     environment = {**os.environ, 'READY_PIPE': str(fifo), 'PATH': str(binaries) + os.pathsep + os.defpath,
         'GITHUB_ACTIONS': 'true', 'GITHUB_WORKFLOW_REF': 'mmorinag127/sawa-platform/.github/workflows/deploy-order-stg.yml@refs/heads/main', 'GITHUB_REF': 'refs/heads/main',
         'AUTOMATION_AUTH_EMAIL': 'synthetic-shift', 'SCHOOL_LUNCH_AUTOMATION_AUTH_EMAIL': 'synthetic-school',
-        'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'order-web-stg',
+        'PROJECT_ID': gate.PROJECT, 'REGION': gate.REGION, 'WEB_SERVICE': 'order-web-stg', 'WORKER_SERVICE': 'worker-stg',
         'CASE': case, 'CALL_LOG': str(log), 'PROXY_TEMPLATE': str(proxy), 'RESOLVED_INSTANCE': instance}
     # Replace only Bash's socket probe in a temporary copy; exercise its real
     # resolver, proxy arguments, retry loop and DB invocation without any socket.
@@ -382,7 +382,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
         calls = [json.loads(line) for line in log.read_text().splitlines()]
         expected = [['resolve', 'run', '--extra', 'dev', 'python',
             '../scripts/staging_db_target.py', '--instance-only',
-            '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'order-web-stg']]
+            '--project-id', gate.PROJECT, '--region', gate.REGION, '--service', 'worker-stg']]
         if case == 'blocked':
             assert result.returncode != 0
             assert calls == expected
@@ -398,7 +398,7 @@ def test_bootstrap_shell_passes_one_resolved_target_and_stops_on_failure(cloud_c
                 ('scripts/portal_automation_db_bootstrap.py' if system == 'shift'
                  else 'scripts/price_automation_db_bootstrap.py'),
                 '--environment', 'stg', '--project-id', gate.PROJECT, '--region', gate.REGION,
-                '--service', 'order-web-stg', '--email',
+                '--service', 'worker-stg', '--email',
                 ('synthetic-shift' if system == 'shift' else 'synthetic-school'),
                 '--db-host', '127.0.0.1', '--db-port', '5432'])
             assert result.returncode == 0, result.stderr
