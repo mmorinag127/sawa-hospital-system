@@ -621,6 +621,7 @@ class ReceiptContractTest(unittest.TestCase):
              patch.object(BACKEND_RUNNER, 'clean_tree', return_value=True), \
              patch.object(BACKEND_RUNNER, 'require_impact_dependencies'), \
              patch.object(BACKEND_RUNNER, 'git', side_effect=lambda *args: str(Path(directory) / 'git') if '--git-common-dir' in args else branch if args == ('branch', '--show-current') else 'a' * 40), \
+             patch.object(BACKEND_RUNNER.subprocess, 'run') as docker_build, \
              patch.object(BACKEND_RUNNER, 'extract_ocr_runtime', return_value=Path(directory) / 'ocr') as extract, \
              patch.object(BACKEND_RUNNER.sys, 'argv', ['runner']), \
              patch.object(BACKEND_RUNNER, 'run_pytest', side_effect=execute_backend) as execute:
@@ -628,7 +629,9 @@ class ReceiptContractTest(unittest.TestCase):
                 os.environ.pop('SAWA_LOCAL_TEST_MODE')
             os.environ['SAWA_LOCAL_TEST_IMAGE_BACKEND'] = 'owned-test-image'
             self.assertEqual(BACKEND_RUNNER.main(), 0)
-            extract.assert_called_once_with('owned-test-image', 'a' * 40, Path(directory) / 'backend-tests')
+            self.assertIn('backend/Dockerfile.base', docker_build.call_args.args[0])
+            self.assertIn('sawa.git_sha=' + 'a' * 40, docker_build.call_args.args[0])
+            extract.assert_called_once_with('sawa-hospital-legacy-regression:' + 'a' * 40, 'a' * 40, Path(directory) / 'backend-tests')
             child_env = execute.call_args.args[1]
             self.assertEqual(child_env['PYTHONPATH'].split(os.pathsep)[0], str(Path(directory) / 'ocr'))
             argv = execute.call_args.args[0]
@@ -758,6 +761,7 @@ class ReceiptContractTest(unittest.TestCase):
                  str(Path(directory) / 'git') if '--git-common-dir' in args else
                  'codex/owned' if args == ('branch', '--show-current') else
                  'backend/src/api/orders.py' if args[0] == 'diff' else 'a' * 40), \
+             patch.object(BACKEND_RUNNER.subprocess, 'run') as docker_build, \
              patch.object(BACKEND_RUNNER, 'extract_ocr_runtime', return_value=Path(directory) / 'ocr') as extract, \
              patch.object(BACKEND_RUNNER.sys, 'argv', ['runner']), \
              patch.object(BACKEND_RUNNER, 'require_impact_dependencies') as impact, \
@@ -766,7 +770,9 @@ class ReceiptContractTest(unittest.TestCase):
             os.environ.pop('SAWA_LOCAL_TEST_MODE', None)
             os.environ['SAWA_LOCAL_TEST_IMAGE_BACKEND'] = 'owned-test-image'
             self.assertEqual(BACKEND_RUNNER.main(), 0)
-            extract.assert_called_once_with('owned-test-image', 'a' * 40, Path(directory) / 'backend-tests')
+            self.assertIn('backend/Dockerfile.base', docker_build.call_args.args[0])
+            self.assertIn('sawa.git_sha=' + 'a' * 40, docker_build.call_args.args[0])
+            extract.assert_called_once_with('sawa-hospital-legacy-regression:' + 'a' * 40, 'a' * 40, Path(directory) / 'backend-tests')
             child_env = scoped.call_args.args[2]
             self.assertEqual(child_env['PYTHONPATH'].split(os.pathsep)[0], str(Path(directory) / 'ocr'))
             self.assertIn('page-read-results-and-response-ownership', scoped.call_args.args[0]['groups'])
@@ -2096,7 +2102,12 @@ docker() {
         else:
             assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()
         outputs = dict(line.split('=',1) for line in output.read_text().splitlines())
-        assert outputs == {'image': 'pinned' if component == 'backend' else 'new-digest'}
+        assert set(outputs) == {'image'}
+        if component == 'backend':
+            assert outputs['image'] == 'pinned'
+        else:
+            assert re.fullmatch(r'asia-northeast2-docker[.]pkg[.]dev/test/backend/backend:stg-backend-a{12}-[0-9]{8}-[0-9]{6}', outputs['image'])
+            assert outputs['image'] in calls.read_text()
     steps = jobs['deploy-backend']['steps']
     recheck = next(i for i,s in enumerate(steps) if 'stg_independent_build.py check' in s.get('run',''))
     deploy = next(i for i,s in enumerate(steps) if s.get('name') == 'Deploy worker-stg')
