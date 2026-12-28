@@ -83,7 +83,7 @@ def test_postgresql_job_display_extracts_small_native_and_workflow_references(st
                     assert error is None
                     assert job['recorded_state'] == ('hard_failed' if status == 'failed' else status)
                     assert job['fax_rotation_degrees'] == rotation
-                    assert job['selected_document_id'] == ('display-doc' if rotation is not None else None)
+                    assert job['selected_document_id'] == ('display-doc' if identity == 'native-job' or rotation is not None else None)
                     assert common['jobId'] == identity
                 assert not session.new and not session.dirty
             for index, malformed in enumerate((None, [], 'text', False, 9,
