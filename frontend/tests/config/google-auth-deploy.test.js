@@ -52,7 +52,7 @@ test('agent base resolution uses registry bytes under existing deploy permission
   assert.ok(image.run.includes('base_image="${{ steps.inputs.outputs.base_image }}"'));
   assert.ok(step.run.includes('echo "base_image=$base_image" >> "$GITHUB_OUTPUT"'));
   assert.ok(step.run.includes('backend/scripts/backend_base_fingerprint.py backend'));
-  assert.ok(step.run.includes('scripts/resolve_backend_base_image.py --fingerprint "$fingerprint"'));
+  assert.ok(step.run.includes('scripts/resolve_backend_base_image.py --gemini --fingerprint "$fingerprint"'));
   assert.doesNotMatch(step.run, /BUILT_BACKEND_IMAGE|BACKEND_CHANGED|run services describe worker-stg/);
   const script = step.run.slice(step.run.indexOf('fingerprint="$('), step.run.indexOf('export VERIFIED_BASE')) + '\nprintf "%s" "$base_image"\n';
   const prefix = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/';

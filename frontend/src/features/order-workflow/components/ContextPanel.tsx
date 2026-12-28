@@ -223,6 +223,12 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                   <option value="disabled">OFF</option>
                 </NativeSelect>
               </label>
+              <label>
+                <input type="checkbox" checked={effectiveFaxRotation === 180}
+                  disabled={Boolean(busy || !effectiveSelectedDocumentId || ocrRunMode !== "hakodate")}
+                  onChange={(event) => { ++workingInputGenerationRef.current; setFaxRotation(event.target.checked ? 180 : 0); }} />
+                FAXを上下反転（180度回転）
+              </label>
               <Button
                 className="btn workflow-ordinary-control"
                 type="button"

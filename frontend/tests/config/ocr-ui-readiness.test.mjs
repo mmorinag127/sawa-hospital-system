@@ -23,7 +23,7 @@ async function setup() {
   const h = await mount('src/pages/orders/[id]/workflow-v2.tsx', {
     api: t.api, route: '/orders/race/workflow-v2', routerState: {isReady: true, query: {id: 'race'}},
   });
-  const button = () => [...h.document.querySelectorAll('.step-nav button')].find(node => node.textContent.includes('OCR選択'));
+  const button = () => [...h.document.querySelectorAll('.step-nav button')].find(node => node.textContent.includes('注文確認'));
   const text = selector => h.document.querySelector(selector)?.textContent;
   const page = {locator: selector => selector};
   const expect = selector => ({
@@ -40,9 +40,9 @@ test('production DOM reproduces early STEP2 click being reset by delayed workflo
     assert.equal(f.h.document.querySelector('.state-panel-main > p.subtle').textContent, 'workflow-v2 を読み込み中です。');
     assert.equal(f.button().disabled, false);
     await f.h.click(f.button());
-    assert.ok(f.h.document.querySelector('.step-nav button.active').textContent.includes('OCR選択'));
+    assert.ok(f.h.document.querySelector('.step-nav button.active').textContent.includes('注文確認'));
     await f.h.settle(() => f.pendingOrder.resolve({data: f.order}));
-    assert.ok(!f.h.document.querySelector('.step-nav button.active').textContent.includes('OCR選択'));
+    assert.ok(!f.h.document.querySelector('.step-nav button.active').textContent.includes('注文確認'));
     assert.equal(f.h.document.querySelectorAll('.ocr-card').length, 0);
   } finally {await f.h.close();}
 });
@@ -58,7 +58,7 @@ test('readiness waits for actual production DOM before click; delayed order cann
     await action;
     await f.h.settle();
     assert.equal(clicks, 1);
-    assert.ok(f.h.document.querySelector('.step-nav button.active').textContent.includes('OCR選択'));
+    assert.ok(f.h.document.querySelector('.step-nav button.active').textContent.includes('注文確認'));
     assert.equal(f.h.document.querySelectorAll('.ocr-card').length, 1);
   } finally {await f.h.close();}
 });
