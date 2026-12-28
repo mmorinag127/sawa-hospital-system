@@ -382,6 +382,8 @@ def run_ocr_pipeline(
     from src.services.storage_service import verify_selected_pdf_bytes
 
     verify_selected_pdf_bytes(pdf_bytes)
+    if os.getenv("K_SERVICE") == "worker-stg":
+        raise ValueError("legacy_ocr_disabled_on_staging")
     from src.services import config_service
 
     if not facility_id:

@@ -83,16 +83,16 @@ export const normalizeExpandedCellCopyMode = (value?: unknown): ExpandedCellCopy
 export const stateLabel = (state?: string | null) => {
   const normalized = String(state || "").trim();
   const labels: Record<string, string> = {
-    uploaded: "Step1: PDF/施設/週次確認",
-    context_confirmed: "Step1完了: OCR実行待ち",
+    uploaded: "Step1: FAX受付",
+    context_confirmed: "Step1: FAX読取待ち",
     ocr_blocked: "Step1要対応: OCR実行不可",
     ocr_running: "Step1: OCR実行中",
     ocr_failed: "Step1要対応: OCR失敗",
-    ocr_selected: "Step2完了: 正解OCR選択済み",
-    sheet_saved: "Step3完了: シート保存済み",
-    bagging_ready: "Step4: 出力確認",
-    bagging_confirmed: "Step4: 出力確認",
-    output_review: "Step4: 出力確認",
+    ocr_selected: "Step2: 注文確認",
+    sheet_saved: "Step2完了: 注文保存済み",
+    bagging_ready: "Step3: 確定・出力",
+    bagging_confirmed: "Step3: 確定・出力",
+    output_review: "Step3: 確定・出力",
     confirmed: "確定済み",
   };
   return labels[normalized] || normalized || "未開始";
@@ -101,7 +101,7 @@ export const stateLabel = (state?: string | null) => {
 export const describeWorkflowBlocker = (code: string) => {
   const normalized = String(code || "").trim();
   const labels: Record<string, string> = {
-    sheet_quantity_review_required: "未確定の数量があります。Step3で原本を確認し、数字を入力するか空欄として確認してください。",
+    sheet_quantity_review_required: "未確定の数量があります。Step2の「注文確認」で原本を確認し、数字を入力するか空欄として確認してください。",
     menu_amount_unresolved: "月次メニューの一人量または単位を確認してください。月次メニューで対象献立の「1人前数量」と「単位」を修正し、献立の対応が不明な場合はメニュールールを確認してください。未登録の付け合わせは「メニューマスター」の「新規追加」で添え名を入力し、「単位」と「1人前数量」を登録してください。設定を保存したら注文を開き直し、「出力確認を作成」を押してください。",
     selected_pdf_document_required: "注文に紐づくFAX PDFを確認してください。",
     ocr_result_saved_history_conflict: "このOCR結果に紐づく保存済みシート・修正候補・出力の履歴があるため、削除できません。現在選択中のOCRと保存内容は保持しています。",
@@ -119,8 +119,8 @@ export const describeWorkflowBlocker = (code: string) => {
     ocr_recorded_job_pdf_mismatch: "OCRジョブのFAX文書・保存先・ハッシュが原本と一致しません。",
     ocr_recorded_job_version_changed: "OCRジョブが参照するFAXの版が元の記録と一致しません。",
     sheet_ocr_execution_missing: "保存済みシートの元OCR実行を特定できません。",
-    sheet_ocr_review_required: "保存済みシートの数量欄に、数値として扱えない文字・記号が残っています。Step3で該当欄を手動修正して保存してください。OCR原文と保存履歴は保持しています。",
-    sheet_identity_review_required: "保存済みシートの日付・食事区分・献立名を特定できない行があります。Step3で該当行を確認してください。数量や対象日を推測して出力は作成しません。",
+    sheet_ocr_review_required: "保存済みシートの数量欄に、数値として扱えない文字・記号が残っています。Step2の「注文確認」で該当欄を手動修正して保存してください。OCR原文と保存履歴は保持しています。",
+    sheet_identity_review_required: "保存済みシートの日付・食事区分・献立名を特定できない行があります。Step2の「注文確認」で該当行を確認してください。数量や対象日を推測して出力は作成しません。",
     recognition_resume_source_required: "手動修正を再開する元の実行情報が不足しています。保存済みの入力内容は保持しています。",
     menu_entries_missing: "対象週の月次メニューが未登録です。メニューを登録してからOCRを実行してください。",
     monthly_menu_object_missing: "対象月の月次メニューが未登録です。メニューを登録してからOCRを実行してください。",
@@ -134,10 +134,10 @@ export const describeWorkflowBlocker = (code: string) => {
     bagging_output_enrichment_failed: "出力用の袋分けデータを作成できませんでした。保存済みシートと月次メニューを確認してから、出力確認をやり直してください。",
     bagging_output_empty: "袋分け結果が0件です。保存済みシートの全数量が0であることを確認してから、出力確認を続けてください。",
     bagging_output_invalid: "袋分け結果の形式が不正です。出力確認を停止しました。保存済みシートを確認してからやり直してください。",
-    saved_sheet_required: "保存済みシートがありません。Step3でシートを保存してから出力確認を実行してください。",
-    saved_sheet_missing: "保存済みシートを取得できません。出力確認を停止しました。Step3でシートを確認して保存し直してください。",
-    saved_sheet_template_mismatch: "保存済みシートと施設テンプレートの版が一致しません。出力確認を停止しました。Step3で現在のテンプレートに合わせて保存し直してください。",
-    saved_sheet_materialization_failed: "保存済みシートから出力対象を確定できません。出力確認を停止しました。Step3でシート内容を確認してください。",
+    saved_sheet_required: "保存済みシートがありません。Step2の「注文確認」でシートを保存してから出力確認を実行してください。",
+    saved_sheet_missing: "保存済みシートを取得できません。出力確認を停止しました。Step2の「注文確認」でシートを確認して保存し直してください。",
+    saved_sheet_template_mismatch: "保存済みシートと施設テンプレートの版が一致しません。出力確認を停止しました。Step2の「注文確認」で現在のテンプレートに合わせて保存し直してください。",
+    saved_sheet_materialization_failed: "保存済みシートから出力対象を確定できません。出力確認を停止しました。Step2の「注文確認」でシート内容を確認してください。",
   };
   return labels[normalized] || normalized;
 };

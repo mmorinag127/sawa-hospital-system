@@ -21,6 +21,20 @@ class BackendBaseResolutionTest(unittest.TestCase):
             'Config': {'Labels': {'sawa.backend_base_fingerprint': self.fingerprint}},
             'RepoDigests': [resolver.REPOSITORY + '@' + self.digest]}
 
+    def test_staging_gemini_excludes_legacy_images_and_producer(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/deploy-stg.yml').read_text()
+        self.assertIn('--target fax-staging -f backend/Dockerfile.base', workflow)
+        self.assertNotIn('stg_ocr_producer_deploy.py', workflow)
+        self.assertNotIn('ocr_pipeline/Dockerfile', workflow)
+        with patch.object(resolver.subprocess, 'check_output', return_value=self.inventory()), \
+             patch.object(resolver.subprocess, 'run') as pull:
+            self.assertEqual(resolver.resolve(self.fingerprint, gemini=True), '')
+            pull.assert_not_called()
+        with patch.object(resolver.subprocess, 'check_output', side_effect=[
+                self.inventory().replace('yomitoku-cpu', 'gemini'), json.dumps(self.config())]), \
+             patch.object(resolver.subprocess, 'run'):
+            self.assertEqual(resolver.resolve(self.fingerprint, gemini=True), resolver.REPOSITORY + '@' + self.digest)
+
     def test_complete_fingerprint_and_digest_are_verified_before_reuse(self):
         for prefix in ('stg', 'prod'):
             with self.subTest(prefix=prefix), \

@@ -566,6 +566,8 @@ def _build_live_hakodate_manifest_item(
                 "rotation": fax_rotation, "quad": quad_override_px, "render_width": render_width,
                 "header_axis": header_axis_override, "row_axis": row_axis_override,
                 "source": "gemini_fax_page"}
+    if page_read and gemini_fax.staging_worker():
+        raise ValueError("fax_inference_outside_staging")
     structure_dir = output_dir / "_structure_template"
     structure_dir.mkdir(parents=True, exist_ok=True)
     from src.services.storage_service import verify_selected_pdf_bytes

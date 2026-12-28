@@ -7,7 +7,7 @@ test("workflow-v2 reflects an OCR facility suggestion only after a canonical fac
     workflowFacilityId: "",
   });
 
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await expect(page.getByLabel("施設 (Step1 必須)")).toHaveValue("");
   await page.getByRole("button", { name: "推定を反映" }).click();
   await expect(page.getByLabel("施設 (Step1 必須)")).toHaveValue("FAC-E2E-001");
@@ -26,7 +26,7 @@ test("workflow-v2 blocks an unregistered OCR facility suggestion without adding 
     workflowFacilityId: "",
   });
 
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await page.getByRole("button", { name: "推定を反映" }).click();
   await expect(page.getByText("この施設IDは正本の施設一覧に未登録です。内容を確認するまで保存・OCR実行はできません。")).toBeVisible();
   await expect(page.getByLabel("施設 (Step1 必須)").locator('option[value="FAC-NOT-REGISTERED"]')).toHaveCount(0);
@@ -39,16 +39,16 @@ test("workflow-v2 visibly blocks context actions when canonical facility retriev
     workflowFacilityId: "",
   });
 
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await expect(page.getByText("正本の施設一覧を取得できません。施設の反映・保存・OCR実行はできません。").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "施設と週を選択" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "OCRを実行" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "FAXを読み取る" })).toBeDisabled();
 });
 
 test("workflow-v2 sheet edits stay local while typing and flush on save", async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page);
 
-  await expect(page.getByRole("heading", { name: "選択 OCR からシート作成 / 編集 / 保存" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "注文確認", exact: true })).toBeVisible();
   const firstQuantity = page.locator('[data-sheet-row="0"][data-sheet-col="3"]');
   const secondQuantity = page.locator('[data-sheet-row="1"][data-sheet-col="3"]');
 
@@ -124,7 +124,7 @@ test("workflow-v2 adopts a polled context revision before a clean editor starts"
 test("workflow-v2 stops commands when a read workflow revision is zero", async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page, { workflowRevision: 0 });
 
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await expect(page.getByText("workflow revision が不正です。再読込してから操作してください。")).toBeVisible();
   await expect(page.getByText("注文情報の版を確認できません。再読込してください。")).toBeVisible();
   await expect(page.getByRole("button", { name: "設定を保存" })).toHaveCount(0);
@@ -137,12 +137,12 @@ test("workflow-v2 exposes editors only after the canonical revision arrives", as
   const mounted = await mountWorkflowV2SheetPage(page, { beforeInspectionRead: () => pending });
   await expect(page.getByText("注文情報を取得しています。取得完了後に操作してください。")).toBeVisible();
   await expect(page.getByLabel("施設 (Step1 必須)")).toHaveCount(0);
-  await page.getByRole("button", { name: /Step3\s.*シート編集/ }).click();
+  await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await expect(page.getByRole("button", { name: "シートを保存" })).toHaveCount(0);
   expect(mounted.getWorkflowMutationHeaders()).toEqual([]);
   release();
   await expect(page.getByText("注文情報を取得しています。取得完了後に操作してください。")).toHaveCount(0);
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await page.getByRole("button", { name: "設定を保存" }).click();
   await expect.poll(() => mounted.getWorkflowMutationHeaders().length).toBe(1);
   expect(mounted.getWorkflowMutationHeaders()[0]).toEqual({
@@ -173,7 +173,7 @@ test("workflow-v2 resets the context input base from its own successful save", a
     ],
   });
 
-  await page.getByRole("button", { name: /Step1\s.*施設/ }).click();
+  await page.getByRole("button", { name: /Step1.*FAX受付/ }).click();
   await page.getByLabel("施設 (Step1 必須)").selectOption("FAC-E2E-MANUAL");
   await page.getByRole("button", { name: "設定を保存" }).click();
   await page.getByRole("button", { name: "設定を保存" }).click();
@@ -187,10 +187,10 @@ test("workflow-v2 resets the context input base from its own successful save", a
 test("workflow-v2 sheet helper displays use the latest blurred cell edits", async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page);
 
-  await expect(page.getByRole("heading", { name: "選択 OCR からシート作成 / 編集 / 保存" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "注文確認", exact: true })).toBeVisible();
   const firstQuantity = page.locator('[data-sheet-row="0"][data-sheet-col="3"]');
   await firstQuantity.fill("789");
-  await page.locator('[aria-label="Step3 preview display mode"]').getByRole("button", { name: "シート確認", exact: true }).click();
+  await page.locator('[aria-label="注文確認の原本表示"]').getByRole("button", { name: "シート確認", exact: true }).click();
   await expect(firstQuantity).toHaveValue("789");
   expect(mounted.getWorkflowMutationHeaders()).toEqual([]);
 
@@ -204,7 +204,8 @@ test("workflow-v2 sheet helper displays use the latest blurred cell edits", asyn
 test("workflow-v2 quad rerun inherits the revision returned by its own save", async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page);
 
-  await page.getByRole("button", { name: /Step1\.5.*4点確認\/補正/ }).click();
+  await page.getByText("シートの復旧", {exact:true}).click();
+  await page.getByRole("button", {name:"4点確認・補正"}).click();
   await expect(page.getByRole("button", { name: "推定4点をOKにしてOCR再実行" })).toBeVisible();
   await page.getByRole("button", { name: "推定4点をOKにしてOCR再実行" }).click();
 
@@ -334,7 +335,7 @@ test("workflow-v2 lets operators resolve a blocked output cell without inventing
   await expect(firstQuantity).toHaveValue("");
   await expect(firstQuantity).not.toHaveAttribute("placeholder", "未確定");
   await page.getByRole("button", {name: "原本を見る"}).click();
-  await expect(page.locator('[aria-label="Step3 preview display mode"]').getByRole("button", {name: "原本PDF"})).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[aria-label="注文確認の原本表示"]').getByRole("button", {name: "原本PDF"})).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", {name: "空欄として確定"}).click();
   await page.getByRole("button", {name: "異常チェック"}).click();
   await expect(page.getByText("数量異常チェックを実行しました", {exact: true})).toBeVisible();
@@ -349,7 +350,7 @@ test("workflow-v2 lets operators resolve a blocked output cell without inventing
   await page.getByRole("button", {name: "出力確認を作成"}).click();
   await expect(page.getByText("出力確認を作成しました", {exact: true})).toBeVisible();
   await page.reload();
-  await page.getByRole("button", {name: /Step3.*シート/}).click();
+  await page.getByRole("button", {name: /Step2.*注文確認/}).click();
   await expect(firstQuantity).toHaveValue("");
   await expect(page.getByRole("button", {name: "空欄として確定"})).toHaveCount(0);
 });

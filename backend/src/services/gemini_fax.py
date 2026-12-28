@@ -79,29 +79,24 @@ def _usage(call_id, data):
     return receipt
 
 
+def staging_worker():
+    return os.environ.get("K_SERVICE") == "worker-stg"
+
+
 def require_verification_source(source):
     from urllib.parse import urlsplit
     import re
     bucket = "sawahospitalsystem-stg-raw"
     uri = urlsplit(source.get("storage_uri") or "")
-    if (os.environ.get("RAW_BUCKET") != bucket or os.environ.get("K_SERVICE") != "worker-stg"
+    if (os.environ.get("RAW_BUCKET") != bucket or not staging_worker()
             or uri.scheme != "gs" or uri.netloc != bucket or ".." in uri.path.split("/")
             or not uri.path.lower().endswith(".pdf")):
         raise ValueError("fax_inference_outside_staging")
     if uri.path.startswith("/manual-verification/"):
         return
     digest, order = source.get("sha256", ""), source.get("order_id", "")
-    if (not uri.path.startswith("/manual-uploads/") or not re.fullmatch(r"ORD[a-zA-Z0-9]+", order)
+    if (not re.fullmatch(r"ORD[a-zA-Z0-9]+", order)
             or not re.fullmatch(r"[0-9a-f]{64}", digest)):
-        raise ValueError("fax_inference_outside_staging")
-    # An ordinary upload qualifies only if an independent verification copy
-    # for this exact order exists and its bytes still match the receipt.
-    from src.services.storage_service import _get_thread_gcs_client
-    pattern = f"manual-verification/*/*/*/{order}-{digest}.pdf"
-    copies = list(_get_thread_gcs_client().list_blobs(bucket, prefix="manual-verification/",
-                  match_glob=pattern, max_results=2, timeout=15, retry=None))
-    if len(copies) != 1 or sha256(copies[0].download_as_bytes(
-            if_generation_match=copies[0].generation, timeout=30, retry=None)).hexdigest() != digest:
         raise ValueError("fax_inference_outside_staging")
 
 

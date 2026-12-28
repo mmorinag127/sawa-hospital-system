@@ -77,7 +77,7 @@ test('quantity-only historical rejection offers sheet creation without a content
   try {
     assert.match(f.h.document.body.textContent, /Step2: シートを作成できます/);
     assert.doesNotMatch(f.h.document.body.textContent, /旧数量内容エラー|10セルの数量を確定できない/);
-    await f.h.click(f.h.button('Step2でシートを作成'));
+    await f.h.click(f.h.button('注文確認を開く'));
     assert.equal(f.probe.current.visibleStep, 2);
     assert.equal(f.h.document.querySelector('[role="dialog"]'), null);
     assert.equal(mutations(f).length, 0);

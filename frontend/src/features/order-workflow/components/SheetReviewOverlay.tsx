@@ -21,7 +21,7 @@ export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode
                     </p>
                   </div>
                   <div className="preview-header-actions">
-                    <div className="preview-mode-toggle" aria-label="Step3 preview display mode">
+                    <div className="preview-mode-toggle" aria-label="注文確認の原本表示">
                       <Button
                         className={(ocrPreviewMode === "overlay" ? "active" : "") + " workflow-ordinary-control"}
                         type="button"

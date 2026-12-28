@@ -10,6 +10,7 @@ export type WorkflowV2 = {
   navigation?: { step: 1 | 2 | 3 | 4; scope: "summary" | "ocr" | "sheet" | "output" };
   headline?: string | null;
   primary_action?: string | null;
+  completed_fax_result_id?: string | null;
   selected_ocr_result_id?: string | null;
   saved_sheet_id?: string | null;
   ocr_reset?: {audit_id: string; at: string; retained_sheet_id?: string | null} | null;

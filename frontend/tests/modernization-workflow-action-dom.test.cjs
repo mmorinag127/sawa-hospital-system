@@ -156,7 +156,8 @@ test('canonical source reads retain validation budget and show pending generatio
       || call.url === `/orders/${ORDER}`)) assert.equal(call.config.timeout, 180000);
     f.t.on('post', `${BASE}/sheet-source`, () => pending.promise);
     const before = structuredClone(f.probe.current.sheetPayload);
-    await f.h.click(f.h.button('選択OCRからシート生成'));
+    assert.ok(f.h.button('シート作成を再試行').disabled, 'saved sheet cannot be regenerated from the UI');
+    await start(f.h, () => f.probe.current.generateSheetFromSelectedOcr());
     assert.ok(f.h.button('原本を検証してシート生成中...').disabled);
     assert.deepEqual(f.probe.current.sheetPayload, before);
     assert.equal(calls(f, 'post', `${BASE}/sheet-source`).at(-1).config.timeout, 180000);
@@ -805,4 +806,24 @@ test(`resolved receipt boundary retains ordinary ${action} output and raw cells`
     if (action === 'runBagging') assert.deepEqual(clone(f.probe.current.sheetPayload.rows), original);
     else assert.equal(f.h.nav.router.asPath, '/orders');
   } finally { await f.h.close(); }
+});
+
+test('completed Gemini fax advances to editable review once, without saving', async () => {
+  const f = fixture(), probe = probeFor();
+  f.state.saved = null;
+  Object.assign(f.state.workflow, {state:'ocr_completed', navigation:{step:2,scope:'ocr'},
+    selected_ocr_result_id:null, saved_sheet_id:null, output_bundle_id:null, completed_fax_result_id:SELECTED,
+    ocr_job:{ocr_job_id:JOB, status:'done', selected_document_id:PDF}});
+  const path = `${BASE}/ocr-results/${SELECTED}/select`;
+  f.t.on('post', path, () => f.command({state:'ocr_selected', selected_ocr_result_id:SELECTED,
+    completed_fax_result_id:null, navigation:{step:3,scope:'sheet'}}));
+  const h = await mount('src/pages/orders/[id]/workflow-v2.tsx', {
+    api:f.t.api, probe, route:`/orders/${ORDER}/workflow-v2`});
+  try {
+    await h.waitFor(() => probe.current?.sheetPayload && !probe.current.busy, 'automatic review');
+    assert.equal(calls(f,'post',path).length,1);
+    assert.equal(calls(f,'post',`${BASE}/sheet-source`).length,1);
+    assert.equal(calls(f,'put',`${BASE}/sheet`).length,0);
+    assert.equal(probe.current.visibleStep,3);
+  } finally { await h.close(); }
 });

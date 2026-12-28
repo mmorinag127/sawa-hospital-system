@@ -77,10 +77,9 @@ export const columnRoleOptions = [
 ];
 
 export const baseStepLabels = [
-  { step: 1, label: "PDF/施設/週次" },
-  { step: 2, label: "OCR選択" },
-  { step: 3, label: "シート編集" },
-  { step: 4, label: "出力確認" },
+  { step: 1, label: "FAX受付" },
+  { step: 3, label: "注文確認" },
+  { step: 4, label: "確定・出力" },
 ];
 
 export const llmPromptPresetLabels: Record<LlmPromptPreset, string> = {

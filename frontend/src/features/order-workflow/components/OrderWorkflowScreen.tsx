@@ -28,16 +28,19 @@ const menuFieldLabels: Record<string, string> = {
   quantity: "注文数量", candidate_line: "注文行", candidate_lines: "注文行",
 };
 
+import { useFaxReview } from "../hooks/useFaxReview";
+
 export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
   const { router, orderId, workflow, visibleStep, setVisibleStep, quadContextGenerationRef, message, error, sheetConflict, sheetEditGenerationRef, workflowRevisionRef, sheetDirty, effectiveSelectedDocumentId, workingInputGenerationRef, outputEditorSignature, captureOutputInput, ownsOutputInput, effectiveWeekStart, menuAmountResolution, ocrBindingError, ocrJobErrorMessage, ocrJobRecoveryAction, geometryReviewPending, visibleWorkflowBlockers, recognitionReviewPending, workflowInputReady } = controller;
+  useFaxReview(controller);
   return ((
     <ThemeProvider theme={sawaTheme}>
     <main className="order-workflow-v2-root page workflow-v2-page">
       <header className="hero">
         <div>
           <p className="eyebrow">Workflow V2</p>
-          <h1>注文処理 v2</h1>
-          <p className="subtle">DB workflow state と artifact lineage だけで step を進めます。</p>
+          <h1>注文処理</h1>
+          <p className="subtle">FAXを読み取り、原本と注文数量を照合してから出力します。</p>
         </div>
         <TopNav />
       </header>
@@ -69,7 +72,7 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
           {geometryReviewPending ? <><strong>原本の位置確認待ち</strong> {ocrJobErrorMessage}</> : recognitionReviewPending ? <><strong>読み取り結果の確認待ち</strong><details><summary>認識実行時のエラー詳細</summary>{ocrJobErrorMessage}</details></> : <><strong>{ocrBindingError ? "OCR参照エラー:" : "OCR失敗:"}</strong> {ocrJobErrorMessage}</>}
           {ocrJobRecoveryAction === "review_or_edit_quad" ? (
             <span>
-              {" "}Step1.5で推定4点を確認してください。
+              {" "}位置補正で推定4点を確認してください。
               <Button className="inline-action-btn workflow-ordinary-control" type="button" onClick={() => setVisibleStep(1.5)}>
                 4点を確認/補正
               </Button>
@@ -134,7 +137,13 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
         ) : null}
 
         {visibleStep === 2 ? (
-        <OcrSelectionPanel {...controller.ocrSelectionPanel} />
+        <section className="panel">
+          <h2>注文確認</h2>
+          <p role="status">{workflow?.state === "ocr_running" ? "FAXを読み取っています。" :
+            workflow?.completed_fax_result_id && !error ? "読取結果と原本を照合しています。" :
+            "受付内容を確認してください。過去の結果を使う場合は履歴から選択できます。"}</p>
+          <details><summary>読取履歴・復旧</summary><OcrSelectionPanel {...controller.ocrSelectionPanel} /></details>
+        </section>
         ) : null}
 
         {visibleStep === 3 ? (

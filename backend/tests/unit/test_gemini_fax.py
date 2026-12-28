@@ -125,27 +125,23 @@ def test_approved_path_preserves_business_field():
     assert args[2][-1]["header"] == "魚禁"
 
 
-def test_uploaded_source_requires_independent_verification_copy(monkeypatch):
-    from src.services import storage_service
-    from types import SimpleNamespace
+@pytest.mark.parametrize("folder", ["manual-uploads", "fax", "inbox/2026"])
+def test_staging_ordinary_fax_requires_bound_receipt(monkeypatch, folder):
     from hashlib import sha256
+    from src.api.ingest import _intake_protocol
+    from starlette.requests import Request
+    request = Request({"type": "http", "query_string": b""})
     monkeypatch.setenv("RAW_BUCKET", "sawahospitalsystem-stg-raw")
     monkeypatch.setenv("K_SERVICE", "worker-stg")
-    source = {"storage_uri":"gs://sawahospitalsystem-stg-raw/manual-uploads/a.pdf?generation=2",
+    source = {"storage_uri":f"gs://sawahospitalsystem-stg-raw/{folder}/a.pdf?generation=2",
               "order_id":"ORD123", "sha256":sha256(b"original").hexdigest()}
-    results = []
-    def lookup(bucket, **kw):
-        assert kw["match_glob"] == f"manual-verification/*/*/*/ORD123-{source['sha256']}.pdf"
-        return results
-    monkeypatch.setattr(storage_service, "_get_thread_gcs_client", lambda: SimpleNamespace(list_blobs=lookup))
-    with pytest.raises(ValueError, match="outside_staging"):
-        fax.require_verification_source(source)
+    assert _intake_protocol(request) == "native_ingest_v2"
+    assert fax.verification_route(source)
+    for change in [{"order_id":""}, {"sha256":"bad"}, {"storage_uri":"gs://other/a.pdf"}]:
+        assert not fax.verification_route({**source, **change})
+    monkeypatch.setenv("K_SERVICE", "worker-prod")
     assert not fax.verification_route(source)
-    results.append(SimpleNamespace(generation=2, download_as_bytes=lambda **kw: b"changed"))
-    with pytest.raises(ValueError, match="outside_staging"):
-        fax.require_verification_source(source)
-    results[0].download_as_bytes = lambda **kw: b"original"
-    fax.require_verification_source(source)
+    assert _intake_protocol(request) is None
 
 
 def test_fax_overlay_preserves_original_and_keeps_long_note_in_cell():

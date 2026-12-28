@@ -7,10 +7,10 @@ import { BaggingTable } from "./BaggingTable";
 export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
   const { orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked, downloadMessage, outputPreview, outputPreviewMessage, outputPreviewLoading, menuAmountUnresolved, bagRows, bagSummaryGroups, pendingQuantityKeys, jumpToQuantityReview, runBagging, finalConfirm, openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview } = controller;
   return (<section className="panel">
-          <p className="step-tag">Step4</p>
+          <p className="step-tag">Step3</p>
           <header className="panel-header">
             <div>
-              <h2>出力確認</h2>
+              <h2>確定・出力</h2>
               <p className="subtle">袋分け、ラベル、納品書、総量をまとめて確認して、問題なければ注文を確定します。</p>
             </div>
             <div className="row-actions">

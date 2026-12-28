@@ -495,14 +495,8 @@ export function useOrderWorkflowController() {
     || workflowBlockers.includes("quad_estimation_failed")
     || Boolean(workflow?.quad_override?.quad_px?.length);
 
-  const stepLabels = useMemo(() => {
-    const labels = [baseStepLabels[0]];
-    if (canReviewQuad || quadReviewRequired || visibleStep === 1.5) labels.push({ step: 1.5, label: "4点確認/補正" });
-    if (canReviewQuad || visibleStep === 1.6) labels.push({ step: 1.6, label: "列の確認" });
-    if (canReviewQuad || visibleStep === 1.7) labels.push({ step: 1.7, label: "行・日付の確認" });
-    labels.push(...baseStepLabels.slice(1));
-    return labels;
-  }, [canReviewQuad, quadReviewRequired, visibleStep]);
+  const stepLabels = baseStepLabels.map(item => item.step === 3 && !workflow?.selected_ocr_result_id
+    ? {...item, step: 2} : item);
 
   const ocrPrerequisiteBlockers = workflowBlockers.filter((item) =>
     [

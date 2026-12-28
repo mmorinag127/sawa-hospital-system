@@ -192,6 +192,8 @@ def create_uploaded_pdf_from_upload(
     required_config()
     from src.workers.ingest_mail_adapter import normalize_fax_rotation
     normalize_fax_rotation(fax_rotation_degrees)
+    if intake_protocol is None and os.getenv("K_SERVICE") == "worker-stg":
+        intake_protocol = "native_ingest_v2"
     week_hint = require_explicit_ingest_week(week_hint)
     from src.services.ingest_facility_selection_service import validate_selection
     facility_selection = validate_selection(facility_selection, facility_hint, week_hint)

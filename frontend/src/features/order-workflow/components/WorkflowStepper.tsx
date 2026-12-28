@@ -6,14 +6,14 @@ import type { OrderWorkflowController } from "../types";
 export function WorkflowStepper({ visibleStep, setVisibleStep, stepLabels }: Pick<OrderWorkflowController,
   "visibleStep" | "setVisibleStep" | "stepLabels">) {
   return (<nav className="step-nav" aria-label="workflow steps">
-        {stepLabels.map((item) => (
+        {stepLabels.map((item, index) => (
           <Button
             key={item.step}
-            className={(`step-nav-btn ${visibleStep === item.step ? "active" : ""}`) + " workflow-ordinary-control"}
+            className={(`step-nav-btn ${(visibleStep < 2 ? 0 : visibleStep < 4 ? 1 : 2) === index ? "active" : ""}`) + " workflow-ordinary-control"}
             type="button"
             onClick={() => setVisibleStep(item.step)}
           >
-            <span>Step{item.step}</span>
+            <span>Step{index + 1}</span>
             <strong>{item.label}</strong>
           </Button>
         ))}

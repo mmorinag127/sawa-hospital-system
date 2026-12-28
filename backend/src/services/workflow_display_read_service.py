@@ -286,6 +286,8 @@ def _job_summary(session, order, state, meta, *, _rows=None):
     described = workflow.ocr_job_service.describe_recorded_job_state(values)
     common = workflow._recorded_hospital_job_status(values, described)
     serialized = workflow._serialize_ocr_job(SimpleNamespace(**values))
+    if not serialized.get("selected_document_id") and native_owner:
+        serialized["selected_document_id"] = pdf["document_id"]
     serialized["recorded_state"] = described["status"]
     generation = row["native_generation"]
     serialized["recorded_generation"] = generation if type(generation) in {str, int} else None
@@ -357,6 +359,21 @@ def get_display(order_id, *, scope="summary", history_before_id=None, selected_d
                           workflow._apply_canonical_workflow_state_projection(serialized, row=state, meta=meta,
                             state=canonical))
             serialized["ocr_job"], serialized["ocr_job_binding_error"], serialized["common_job_status"] = workflow._inspection_call("display_job", _job_summary, session, order, state, meta)
+            if (not error and canonical == "ocr_completed" and not serialized["ocr_job_binding_error"]
+                    and not state.draft_id and not state.evidence_run_id and not state.confirmed_snapshot_id
+                    and not meta.get("latest_ocr_error") and meta.get("ocr_job_id")
+                    and (serialized["ocr_job"] or {}).get("ocr_job_id") == meta["ocr_job_id"]
+                    and (serialized["ocr_job"] or {}).get("status") == "done"):
+                evidence = OrderOcrEvidenceRun
+                payload = evidence.payload_json
+                # Only the completed Gemini attempt may advance automatically.
+                serialized["completed_fax_result_id"] = session.scalar(select(evidence.id).where(
+                    evidence.id == meta.get("latest_ocr_result_id"), evidence.order_id == order.id,
+                    evidence.template_version_id == state.template_version_id,
+                    payload["_ocr_execution"]["job_id"].as_string() == meta["ocr_job_id"],
+                    payload["hakodate_canonical_pipeline"]["producer"].as_string() == "gemini_fax.build_result",
+                    payload["hakodate_canonical_pipeline"]["status"].as_string() == "ready",
+                ))
         serialized["validation_state"] = "references_only"
         present(serialized)
         if scope == "initial":

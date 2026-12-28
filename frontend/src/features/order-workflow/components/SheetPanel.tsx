@@ -12,8 +12,8 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
   return (<section className="panel step3-panel">
           {displayLoading ? <p role="status">編集シートを取得中...</p> : null}
           <fieldset disabled={displayLoading || displayReadyRef.current !== "sheet"} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
-          <p className="step-tag">Step3</p>
-          <h2>選択 OCR からシート作成 / 編集 / 保存</h2>
+          <p className="step-tag">Step2</p>
+          <h2>注文確認</h2>
           {quantityReview(sheetPayload).length ? <details className="quantity-original-review">
             <summary>未確定の数量 {pendingQuantities(sheetPayload).length}件 / OCR原文を確認</summary>
             <div className="table-wrap"><table>
@@ -40,14 +40,17 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
           ) : null}
           <div className="row-actions step3-top-actions">
             <div className="step3-top-actions-left">
+              <details><summary>シートの復旧</summary>
+              <Button disabled={Boolean(busy)} onClick={() => setVisibleStep(2)}>読取履歴を開く</Button>
+              <Button disabled={Boolean(busy || !canReviewQuad)} onClick={() => setVisibleStep(1.5)}>4点確認・補正</Button>
               <Button
                 className="btn workflow-ordinary-control"
                 type="button"
                 onClick={generateSheetFromSelectedOcr}
-                disabled={Boolean(busy || !workflow?.selected_ocr_result_id)}
+                disabled={Boolean(busy || sheetPayload || workflow?.saved_sheet_id || !workflow?.selected_ocr_result_id)}
               >
-                {busy === "Step3 sheet source" ? "原本を検証してシート生成中..." : "選択OCRからシート生成"}
-              </Button>
+                {busy === "Step3 sheet source" ? "原本を検証してシート生成中..." : "シート作成を再試行"}
+              </Button></details>
               <Button className="btn ghost workflow-ordinary-control" type="button" onClick={proposeSheetAutoEdit} disabled={Boolean(busy || !sheetPayload)}>
                 AI自動補正を提案
               </Button>
@@ -56,9 +59,6 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
               </Button>
               <Button className="btn ghost workflow-ordinary-control" type="button" onClick={runAnomalyReview} disabled={Boolean(busy || !sheetPayload)}>
                 異常チェック
-              </Button>
-              <Button className="btn ghost workflow-ordinary-control" type="button" onClick={() => setVisibleStep(1.5)} disabled={Boolean(busy || !canReviewQuad)}>
-                4点からOCR再実行
               </Button>
               <Button className="btn ghost workflow-ordinary-control" type="button" onClick={applyAnomalyCorrections} disabled={!anomalyWarnings.some((warning) => String(warning.suggested_value || "").trim()) || Boolean(busy)}>
                 異常を補正
@@ -177,7 +177,7 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
               </div>
             </div>
           ) : (
-            <p className="subtle">Step2で正解OCRを選択してから、選択OCRだけを使ってシートを生成してください。</p>
+            <p className="subtle">原本と読取結果を確認しています。失敗した場合は「シートの復旧」から再試行してください。</p>
           )}
           <details
             className="json-details"

@@ -224,9 +224,10 @@ def _build_upload_existing_order_preview(
 
 
 def _intake_protocol(request: Request):
+    from src.services.gemini_fax import staging_worker
     values = request.query_params.getlist("intake_protocol")
     if not values:
-        return None
+        return "native_ingest_v2" if staging_worker() else None
     if values != ["native_ingest_v2"]:
         raise HTTPException(status_code=422, detail="intake_protocol_invalid")
     return values[0]

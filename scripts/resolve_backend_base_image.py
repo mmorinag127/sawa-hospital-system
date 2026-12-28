@@ -8,17 +8,18 @@ import sys
 REPOSITORY = 'asia-northeast2-docker.pkg.dev/sawahospitalsystem/backend/backend'
 
 
-def resolve(fingerprint):
+def resolve(fingerprint, *, gemini=False):
+    prefix = "backend-base-gemini-" if gemini else "backend-base-yomitoku-cpu-"
     if not isinstance(fingerprint, str) or not re.fullmatch('[0-9a-f]{64}', fingerprint):
         raise ValueError('invalid backend base fingerprint')
     raw = subprocess.check_output([
         'gcloud', 'artifacts', 'docker', 'images', 'list', REPOSITORY, '--include-tags',
-        '--filter=tags:backend-base-yomitoku-cpu-' + fingerprint[:12],
+        '--filter=tags:' + prefix + fingerprint[:12],
         '--sort-by=~CREATE_TIME', '--format=json'], text=True, timeout=180)
     rows = json.loads(raw)
     if not isinstance(rows, list):
         raise ValueError('invalid registry image inventory')
-    tag = re.compile(r'(?:stg|prod)-backend-base-yomitoku-cpu-' + fingerprint[:12] + r'-[0-9]{8}-[0-9]{6}')
+    tag = re.compile((r'stg-' if gemini else r'(?:stg|prod)-') + prefix + fingerprint[:12] + r'-[0-9]{8}-[0-9]{6}')
     candidates = []
     for row in rows:
         if (not isinstance(row, dict) or not isinstance(row.get('tags'), list)
@@ -49,9 +50,10 @@ def resolve(fingerprint):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--fingerprint', required=True)
+    parser.add_argument("--gemini", action="store_true")
     args = parser.parse_args()
     try:
-        image = resolve(args.fingerprint)
+        image = resolve(args.fingerprint, gemini=args.gemini)
     except (ValueError, OSError, subprocess.SubprocessError):
         print('backend base lookup failed; refusing unverified reuse', file=sys.stderr)
         return 1

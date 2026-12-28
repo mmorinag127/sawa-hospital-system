@@ -36,11 +36,15 @@ COPY scripts/onnx_ocr/ /converter/
 COPY src/data/ocr_models/hakodate_empty_sequence_v1/ /converter/adapter/
 RUN python /converter/build.py
 
-FROM trusted-base AS runtime
+FROM trusted-base AS fax-staging
 ENV PYTHONPATH=/app
 WORKDIR /app
 COPY requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
+COPY scripts/check_no_gpu_packages.py /tmp/check_no_gpu_packages.py
+RUN python /tmp/check_no_gpu_packages.py && test ! -e /app/yomitoku
+
+FROM fax-staging AS runtime
 COPY --from=export-ocr /export/runtime/yomitoku /app/yomitoku
 COPY scripts/onnx_ocr/verify.py /app/verify_ocr.py
 RUN python /app/verify_ocr.py

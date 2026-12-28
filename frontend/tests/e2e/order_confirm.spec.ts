@@ -33,15 +33,17 @@ for (const status of [200, 409] as const) test(`current OCR selection uses the e
     Object.assign(mounted.workflow, { revision: 8, state: "ocr_selected", selected_ocr_result_id: "OCR-E2E-002", saved_sheet_id: null });
     await route.fulfill({ status, json: { workflow: mounted.workflow } });
   });
+  await page.getByText("読取履歴・復旧", {exact:true}).click();
   await expect(page.getByRole("heading", { name: "正解 OCR を一つ選ぶ", exact: true })).toBeVisible();
   await page.locator(".ocr-card").filter({hasText: "OCR-E2E-002"}).getByRole("button", {name: "詳細を表示", exact: true}).click();
   await page.locator(".ocr-card").filter({ has: page.locator("strong").filter({ hasText: /^OCR-E2E-002$/ }) })
     .getByRole("button", { name: "正解にする", exact: true }).click();
   await expect.poll(() => calls).toEqual([{ path: `/api/orders/${mounted.orderId}/workflow-v2/ocr-results/OCR-E2E-002/select`, revision: '"7"' }]);
   if (status === 200) {
-    await expect(page.getByRole("heading", { name: "選択 OCR からシート作成 / 編集 / 保存", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "注文確認", exact: true })).toBeVisible();
     await expect(page.getByText("正解OCRを選択しました", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "選択OCRからシート生成", exact: true }).click();
+    await page.getByText("シートの復旧", {exact:true}).click();
+    await page.getByRole("button", { name: "シート作成を再試行", exact: true }).click();
     await expect(page.locator('[data-sheet-row="0"][data-sheet-col="2"]')).toHaveValue("Selected Menu A");
     await expect(page.locator('[data-sheet-row="0"][data-sheet-col="3"]')).toHaveValue("21");
     await expect(page.locator('[data-sheet-row="0"][data-sheet-col="4"]')).toHaveValue("0");
@@ -65,7 +67,9 @@ test("saved OCR history refusal shows its actual reason and retains the selected
     ocrResults: [{ ocr_result_id: "OCR-E2E-001", selected: true, selectable: true,
       detail_state: "loaded", overlay_url: "", sheet_review_base_url: "" }],
   });
-  await page.getByRole("button", { name: /Step2.*OCR選択/ }).click();
+  await page.getByText("シートの復旧", {exact:true}).click();
+  await page.getByRole("button", {name:"読取履歴を開く"}).click();
+  await page.getByText("読取履歴・復旧", {exact:true}).click();
   await page.getByRole("button", {name: "詳細を表示", exact: true}).click();
   let deletes = 0;
   await page.route("**/workflow-v2/ocr-results/OCR-E2E-001", async route => {
@@ -78,7 +82,7 @@ test("saved OCR history refusal shows its actual reason and retains the selected
   await expect(page.getByText("このOCR結果に紐づく保存済みシート・修正候補・出力の履歴があるため、削除できません。現在選択中のOCRと保存内容は保持しています。", { exact: true })).toBeVisible();
   expect(deletes).toBe(1);
   expect(mounted.workflow.selected_ocr_result_id).toBe("OCR-E2E-001");
-  await page.getByRole("button", { name: /Step3.*シート編集/ }).click();
+  await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="3"]')).toHaveValue("1");
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="4"]')).toHaveValue("2");
 });
@@ -86,10 +90,10 @@ test("saved OCR history refusal shows its actual reason and retains the selected
 for (const status of [409, 500] as const) test(`final confirm pending prevents duplicates and rejection retains the order: ${status}`, async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page, { workflowState: "output_review",
     workflow: { saved_sheet_id: "SHEET-E2E-001", bagging_result_id: "BAG-E2E-001", output_bundle_id: "BUNDLE-E2E-001" } });
-  await page.getByRole("button", { name: /Step3.*シート編集/ }).click();
+  await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await page.locator('[data-sheet-row="0"][data-sheet-col="3"]').fill("123");
-  await page.getByRole("button", { name: /Step4.*出力確認/ }).click();
-  await expect(page.getByRole("heading", { name: "出力確認", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Step3.*確定・出力/ }).click();
+  await expect(page.getByRole("heading", { name: "確定・出力", exact: true })).toBeVisible();
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   let calls = 0;
@@ -116,7 +120,7 @@ for (const status of [409, 500] as const) test(`final confirm pending prevents d
   await expect(page).toHaveURL(new RegExp(`/orders/${mounted.orderId}/workflow-v2$`));
   await expect(confirm).toBeEnabled();
   expect(calls).toBe(1);
-  await page.getByRole("button", { name: /Step3.*シート編集/ }).click();
+  await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="3"]')).toHaveValue("123");
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="4"]')).toHaveValue("2");
   await expect(page.locator('[data-sheet-row="2"][data-sheet-col="3"]')).toHaveValue("5");
@@ -178,7 +182,7 @@ test("legacy order entry redirects to the current workflow and missing original 
   await expect(page.getByText("原本FAX PDFを現在取得できません。", { exact: true }).first()).toBeVisible();
   await expect(page.locator('iframe[title="workflow-v2-original-pdf"]')).toHaveCount(0);
   expect(mounted.requestCounts[`GET /api/orders/${mounted.orderId}/document`]).toBeGreaterThan(0);
-  await expect(page.getByRole("heading", { name: "注文処理 v2", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "注文処理", exact: true })).toBeVisible();
   const second = await mountWorkflowV2SheetPage(page, {
     orderId: "ORD-E2E-WORKFLOW-SECOND", documentId: "DOC-E2E-SECOND",
     workflowState: "uploaded", originalPdf: secondOrderPreviewPdf,
@@ -227,6 +231,7 @@ for (const artifactsAvailable of [true, false]) test(`owned OCR completion refre
       ocr_job: { order_id: orderId, ocr_job_id: "OCR-E2E-RECORDED", workflow_attempt_id: "ATTEMPT-E2E-RECORDED", status: "done" } },
     polledOcrResults: [result],
   });
+  await page.getByText("読取履歴・復旧", {exact:true}).click();
   await expect(page.getByRole("heading", { name: "正解 OCR を一つ選ぶ", exact: true })).toBeVisible();
   const card = page.locator(".ocr-card").filter({ hasText: "OCR-E2E-COMPLETED" });
   await expect(card).toBeVisible();

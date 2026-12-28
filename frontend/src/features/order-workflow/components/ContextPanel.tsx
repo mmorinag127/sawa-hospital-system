@@ -21,7 +21,7 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
           <p className="step-tag">Step1</p>
           <header className="panel-header">
             <div>
-              <h2>注文書 (FAX PDF)</h2>
+              <h2>FAX受付</h2>
               <p className="subtle">原本PDFを確認し、施設と週設定を完了してください。OCR再実行は選択中のFAX PDFを入力にします。</p>
             </div>
             {pdfUrl ? (
@@ -223,19 +223,6 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                   <option value="disabled">OFF</option>
                 </NativeSelect>
               </label>
-              <label className="toolbar-field ocr-mode-field">
-                <span>OCR実行方式</span>
-                <NativeSelect disableUnderline className="workflow-ordinary-control" value={ocrRunMode} onChange={(event) => { ++workingInputGenerationRef.current; setOcrRunMode(event.target.value as OcrRunMode); }} disabled={Boolean(busy)}>
-                  <option value="hakodate">箱館方式</option>
-                  <option value="llm">AIに任せる</option>
-                </NativeSelect>
-              </label>
-              <label>
-                <input type="checkbox" checked={effectiveFaxRotation === 180}
-                  disabled={Boolean(busy || !effectiveSelectedDocumentId || ocrRunMode !== "hakodate")}
-                  onChange={(event) => { ++workingInputGenerationRef.current; setFaxRotation(event.target.checked ? 180 : 0); }} />
-                FAXを上下反転（180度回転・箱館方式）
-              </label>
               <Button
                 className="btn workflow-ordinary-control"
                 type="button"
@@ -246,14 +233,13 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                   || contextFacilityResolution.status !== "ready"
                   || !facilityTemplateReadyForOcr
                   || ocrPrerequisiteBlockers.length > 0
-                  || (ocrRunMode === "llm" && llmProvider === "gemini" && llmModelMode === "other" && !llmCustomModel.trim())
                 )}
               >
-                OCRを実行
+                FAXを読み取る
               </Button>
-              <Button type="button" className="btn ghost workflow-ordinary-control"
+              <details><summary>読取結果の復旧</summary><Button type="button" className="btn ghost workflow-ordinary-control"
                 disabled={Boolean(busy) || !workflow?.revision || workflow?.state === "ocr_running"}
-                onClick={resetOcrSelection}>OCR選択を解除</Button>
+                onClick={resetOcrSelection}>OCR選択を解除</Button></details>
             </div>
             {workflow?.ocr_reset && !workflow.selected_ocr_result_id ? (
               <p role="status">OCR選択を解除済みです。以前のOCR候補と保存済みシートは履歴に保持しています。
@@ -276,91 +262,6 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
             ) : null}
             {contextFacilityResolution.status !== "ready" ? (
               <p className="workflow-warning">{canonicalFacilityResolutionMessage(contextFacilityResolution)}</p>
-            ) : null}
-            {ocrRunMode === "llm" ? (
-              <div className="ocr-run-options compact">
-                <label className="toolbar-field">
-                  <span>自動調整プリセット</span>
-                  <NativeSelect disableUnderline className="workflow-ordinary-control" value={llmPromptPreset} onChange={(event) => { ++workingInputGenerationRef.current; setLlmPromptPreset(event.target.value as LlmPromptPreset); }} disabled={Boolean(busy)}>
-                    {(Object.keys(llmPromptPresetLabels) as LlmPromptPreset[]).map((preset) => (
-                      <option key={preset} value={preset}>{llmPromptPresetLabels[preset]}</option>
-                    ))}
-                  </NativeSelect>
-                </label>
-                <label className="toolbar-field">
-                  <span>AIエンジン</span>
-                  <NativeSelect disableUnderline className="workflow-ordinary-control" value={llmProvider} onChange={(event) => { ++workingInputGenerationRef.current; setLlmProvider(event.target.value); }} disabled={Boolean(busy)}>
-                    <option value="openai">OpenAI</option>
-                    <option value="gemini">Gemini</option>
-                  </NativeSelect>
-                </label>
-                {llmProvider === "gemini" ? (
-                  <label className="toolbar-field">
-                    <span>Geminiモデル</span>
-                    <NativeSelect disableUnderline className="workflow-ordinary-control" value={llmModelMode} onChange={(event) => { ++workingInputGenerationRef.current; setLlmModelMode(event.target.value as "flash" | "pro" | "other"); }} disabled={Boolean(busy)}>
-                      <option value="flash">Flash</option>
-                      <option value="pro">Pro</option>
-                      <option value="other">カスタム</option>
-                    </NativeSelect>
-                  </label>
-                ) : null}
-                {llmProvider === "gemini" && llmModelMode === "other" ? (
-                  <Input disableUnderline
-                    className="compact-input llm-model-input workflow-ordinary-control"
-                    value={llmCustomModel}
-                    onChange={(event) => { ++workingInputGenerationRef.current; setLlmCustomModel(event.target.value); }}
-                    placeholder="gemini model"
-                  />
-                ) : null}
-                <details className="inline-details">
-                  <summary>AI追加指示（任意）</summary>
-                  <Input disableUnderline multiline
-                    className="ocr-llm-prompt-textarea workflow-ordinary-control"
-                    value={ocrPrompt}
-                    onChange={(event) => { ++workingInputGenerationRef.current; setOcrPrompt(event.target.value); }}
-                    placeholder="例: 読みづらい手書き数量は前後セルの連続性を見て補完する"
-                  />
-                </details>
-              </div>
-            ) : null}
-            <p className="subtle">
-              拡大セルコピーは、merged cell施設で同じ食区分内へ数量を反映する設定です。自動は施設テンプレート設定に従います。
-            </p>
-            {contextForm.facility_id ? (
-              <div className={`facility-template-resolution ${facilityTemplateReadyForOcr ? "resolved" : "blocked"}`}>
-                <div className="facility-template-resolution-copy">
-                  <strong>施設テンプレート登録</strong>
-                  <p>
-                    {facilityTemplateStatus.loading
-                      ? "施設テンプレート設定を確認中です。"
-                      : facilityTemplateStatus.error
-                        ? "施設テンプレート設定を取得できませんでした。未登録かどうかは未確認です。"
-                      : facilityTemplateStatus.templateId
-                        ? `登録済み: ${facilityTemplateStatus.facilityTemplateId || contextFacilityLabel}`
-                        : "この施設には帳票レイアウトが登録されていません。未登録のままOCRは実行できません。"}
-                  </p>
-                  {facilityTemplateStatus.templateId ? (
-                    <p className="subtle">
-                      帳票レイアウト: {facilityTemplateStatus.templateId}
-                    </p>
-                  ) : null}
-                  {selectedFacility ? (
-                    <p className="subtle">対象施設: {formatFacilityLabel(selectedFacility)}</p>
-                  ) : null}
-                  {facilityTemplateQuantitySummary.length ? (
-                    <p className="subtle">OCR前確認: {facilityTemplateQuantitySummary.join(" / ")}</p>
-                  ) : null}
-                  {facilityTemplateStatus.error ? <p className="subtle">{facilityTemplateStatus.error}</p> : null}
-                </div>
-                {facilityTemplateMissing ? (
-                  <div className="facility-template-register">
-                    <p className="workflow-warning">施設設定の JSON 正本に帳票テンプレートがありません。候補からの補完は行わず、設定を完了するまで OCR は実行できません。</p>
-                    <Link className="btn primary" href={`/facilities/${encodeURIComponent(contextForm.facility_id)}`} onNavigate={event => { if (!navigation.allow(`/facilities/${encodeURIComponent(contextForm.facility_id)}`)) event.preventDefault(); }}>
-                      施設設定を開く
-                    </Link>
-                  </div>
-                ) : null}
-              </div>
             ) : null}
             {contextForm.facility_id && !facilityTemplateMissing ? (
               <div className="facility-template-editor">

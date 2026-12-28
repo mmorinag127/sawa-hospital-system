@@ -47,8 +47,8 @@ _CONTEXT = Phase(1, "summary")
 _PHASES = {
     "context_confirmed": Phase(1, "summary", ("施設・週次・テンプレートが確定しました", "run_ocr")),
     "uploaded": Phase(1, "summary", ("PDFから施設・週次を確認してください", "confirm_context")),
-    "ocr_completed": Phase(2, "ocr", ("OCR結果が作成されました。正解OCRを一つ選択してください", "select_ocr")),
-    "ocr_selected": Phase(3, "sheet", ("正解OCRが選択されました", "edit_sheet"), evidence=True),
+    "ocr_completed": Phase(2, "ocr", ("読取結果を確認しています", "select_ocr")),
+    "ocr_selected": Phase(3, "sheet", ("原本と注文数量を確認してください", "edit_sheet"), evidence=True),
     "sheet_saved": Phase(4, "output", ("シートが保存されました", "run_bagging"), evidence=True, sheet=True),
     "bagging_ready": Phase(4, "output", ("袋分け結果を確認してください", "confirm_bagging"), evidence=True, sheet=True, bagging=True),
     "bagging_confirmed": Phase(4, "output"),
