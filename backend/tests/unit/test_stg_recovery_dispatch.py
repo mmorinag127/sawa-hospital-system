@@ -65,12 +65,14 @@ def test_normal_jobs_dependencies_and_checks_unchanged():
                 expected = phase4_worker_step if step.get('name') == 'Deploy worker-stg' else step
                 expected = central_step(expected)
                 if step.get('name') == 'Deploy and verify same-source OCR producer before worker':
-                    expected = {**expected, 'if': "needs.build-backend.outputs.reused != 'ocr-pipeline'"}
                     steps = current['jobs'][name]['steps']
                     guard = next(s for s in steps if 'stg_independent_build.py check' in s.get('run', ''))
                     assert guard['if'] == "needs.build-backend.outputs.reused != ''"
                     assert guard['env']['REUSE_PROOF'] == '${{ needs.build-backend.outputs.reuse_proof }}'
-                    assert steps.index(guard) < steps.index(expected)
+                    assert not any('stg_ocr_producer_deploy.py' in s.get('run', '') for s in steps)
+                    worker = next(s for s in steps if s.get('name') == 'Deploy worker-stg')
+                    assert steps.index(guard) < steps.index(worker)
+                    continue
                 if step.get('name') == 'Deploy worker-stg':
                     expected = {**expected, 'env': {**expected['env'],
                         'STG_RETAIN_WORKER': "${{ needs.build-backend.outputs.reused == 'backend' }}",

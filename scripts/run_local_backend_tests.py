@@ -344,8 +344,12 @@ def main():
            if not key.startswith("DB_")
            and key not in ("DATABASE_URL", "ALEMBIC_DB_URI", "PYTEST_ADDOPTS", "PYTEST_PLUGINS")}
     env["PYTHONPATH"] = os.pathsep.join(str(ROOT / path) for path in ("backend", "backend/tests/unit", "infra/ci", "scripts", "."))
-    image = env.get("SAWA_LOCAL_TEST_IMAGE_OCR_PIPELINE")
-    if image and not contracts:
+    if env.get("SAWA_LOCAL_TEST_IMAGE_BACKEND") and not contracts:
+        # Only the hospital export includes the learned empty-cell adapter.
+        image = f"sawa-hospital-legacy-regression:{source}"
+        subprocess.run(["docker", "build", "--platform", "linux/amd64", "--target", "runtime",
+                        "--label", f"sawa.git_sha={source}", "-t", image,
+                        "-f", "backend/Dockerfile.base", "backend"], cwd=ROOT, check=True)
         ocr_path = extract_ocr_runtime(image, source, evidence)
         env["PYTHONPATH"] = str(ocr_path) + os.pathsep + env["PYTHONPATH"]
     branch = git("branch", "--show-current")
