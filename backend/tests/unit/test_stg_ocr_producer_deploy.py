@@ -233,37 +233,21 @@ def test_safe_failure_output(monkeypatch, capsys):
                       'reason': 'command_failed_no_IAM_repair', 'returncode': 7}
 
 
-def test_workflow_keeps_graph_and_producer_before_worker():
+def test_workflow_protects_images_before_worker_without_legacy_producer():
     workflow = yaml.safe_load((ROOT / '.github/workflows/deploy-stg.yml').read_text())
     jobs = workflow['jobs']
     assert jobs['deploy-backend']['needs'] == ['deploy-portal-auth', 'source-gate', 'build-backend', 'menu-master-migration']
     steps = jobs['deploy-backend']['steps']
-    producer = next(i for i, step in enumerate(steps) if 'stg_ocr_producer_deploy.py' in step.get('run', ''))
+    assert 'producer_image' not in jobs['build-backend']['outputs']
+    assert not any('stg_ocr_producer_deploy.py' in step.get('run','') for step in steps)
     worker = next(i for i, step in enumerate(steps) if step.get('name') == 'Deploy worker-stg')
-    assert producer < worker
-    assert jobs['build-backend']['outputs']['producer_image'] == '${{ steps.build.outputs.producer_image }}'
-    build = next(step['run'] for step in jobs['build-backend']['steps'] if step.get('id') == 'build')
-    assert build.index('build_worker &') < build.index('build_producer &') < build.index('wait "$worker_pid"')
-    assert 'wait "$producer_pid" || result=1' in build and 'exit "$result"' in build
-
-
-def test_deploy_runner_configures_docker_with_existing_wif_before_producer():
-    workflow = yaml.safe_load((ROOT / '.github/workflows/deploy-stg.yml').read_text())
-    steps = workflow['jobs']['deploy-backend']['steps']
     auth = next(i for i, step in enumerate(steps) if step.get('id') == 'auth-backend')
     setup = next(i for i, step in enumerate(steps) if step.get('uses') == 'google-github-actions/setup-gcloud@v3')
-    producer = next(i for i, step in enumerate(steps) if 'stg_ocr_producer_deploy.py' in step.get('run', ''))
-    assert auth < setup < producer
+    protect = next(i for i, step in enumerate(steps) if 'stg_image_protection.py --current' in step.get('run',''))
+    assert auth < setup < protect < worker
+    assert 'gcloud auth configure-docker' in steps[protect]['run']
     assert steps[auth]['with']['workload_identity_provider'] == '${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}'
     assert steps[auth]['with']['service_account'] == '${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}'
-    commands = steps[producer]['run'].strip().splitlines()
-    assert commands == [
-        'set -euo pipefail',
-        'gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet',
-        'uv run --project backend --extra dev --frozen python scripts/stg_ocr_producer_deploy.py --image "$PRODUCER_IMAGE" --source-sha "$ORDER_SOURCE_SHA"',
-    ]
-
-
 @pytest.mark.parametrize('drift', [None, 'revision', 'iam', 'digest', 'settings'])
 def test_unchanged_retry_keeps_all_post_checks(environment, monkeypatch, drift):
     before = mod.replacement(exported(), IMAGE)

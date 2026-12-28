@@ -844,6 +844,7 @@ jobs:
           version: '0.13.4'
       - name: Protect current staging images
         run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           set -euo pipefail
           git fetch origin '+refs/heads/develop:refs/remotes/origin/develop'
           uv run --project backend --extra dev --frozen python scripts/stg_image_protection.py --current

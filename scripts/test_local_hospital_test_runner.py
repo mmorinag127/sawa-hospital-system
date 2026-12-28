@@ -1943,10 +1943,10 @@ class StagingUnitsTest(unittest.TestCase):
                 }
                 """
                 result = subprocess.run(["bash","-c",stub+script],env=env)
-                self.assertEqual(result.returncode,0 if failure=="none" else 1)
+                self.assertEqual(result.returncode,7 if failure=="backend/backend" else 0)
                 if failure=="none":
                     self.assertEqual({s.split("=")[0] for s in output.read_text().splitlines()},
-                                     {"image","producer_image"})
+                                     {"image"})
 
 
 if __name__ == "__main__":
@@ -2091,13 +2091,16 @@ docker() {
         env = dict(GITHUB_OUTPUT=str(output), ORDER_SOURCE_SHA='a'*40, PROJECT_ID='test', BUILDS=str(calls),
                    GITHUB_RUN_ID='2', GITHUB_RUN_ATTEMPT='1', REUSED=component, REUSE_IMAGE='pinned')
         subprocess.run(['bash','-c',stub+script],env=env,check=True)
-        assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()
+        if component == 'backend':
+            assert not calls.exists()
+        else:
+            assert len(calls.read_text().splitlines()) == 1 and expected in calls.read_text()
         outputs = dict(line.split('=',1) for line in output.read_text().splitlines())
-        assert outputs['image' if component == 'backend' else 'producer_image'] == 'pinned'
+        assert outputs == {'image': 'pinned' if component == 'backend' else 'new-digest'}
     steps = jobs['deploy-backend']['steps']
     recheck = next(i for i,s in enumerate(steps) if 'stg_independent_build.py check' in s.get('run',''))
-    deploy = next(i for i,s in enumerate(steps) if 'stg_ocr_producer_deploy.py' in s.get('run',''))
-    assert recheck < deploy and steps[deploy]['if'] == "needs.build-backend.outputs.reused != 'ocr-pipeline'"
+    deploy = next(i for i,s in enumerate(steps) if s.get('name') == 'Deploy worker-stg')
+    assert recheck < deploy and 'build_producer' not in build
 
 
 def test_page_and_postgres_scope_keeps_dependencies():
