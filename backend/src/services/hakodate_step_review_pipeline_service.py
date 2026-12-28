@@ -2290,6 +2290,9 @@ def _fit_extra_y_clusters_to_template_count(
     }
 
 
+_COLUMN_INTERSECTION_TOLERANCE_PX = 30.0
+
+
 def _enrich_y_clusters_with_column_votes(
     *,
     points: list[dict[str, Any]],
@@ -2306,7 +2309,7 @@ def _enrich_y_clusters_with_column_votes(
             except (TypeError, ValueError, IndexError, KeyError):
                 continue
             nearest_index = min(range(len(corrected_xs)), key=lambda index: abs(float(corrected_xs[index]) - x))
-            if abs(float(corrected_xs[nearest_index]) - x) <= 30.0:
+            if abs(float(corrected_xs[nearest_index]) - x) <= _COLUMN_INTERSECTION_TOLERANCE_PX:
                 column_votes.append(nearest_index)
         unique_columns = sorted(set(column_votes))
         item = dict(cluster)
@@ -3443,14 +3446,27 @@ def _post_menu_boundary_preserving_xs(
             "candidates": [round(float(value), 3) for value in deduped],
         }
 
+    # A full-height projection can also pick up repeated marks inside cells.
+    # Match the printed header intersections before discarding any surplus.
     if len(deduped) == required_count:
         selected_post_edges = deduped
     else:
-        # Preserve the first physical quantity boundary after the menu.  If the
-        # detected FAX has more post-menu lines than the canonical target grid,
-        # the surplus belongs to a trailing absorbed column such as remarks,
-        # not to the first quantity column.
-        selected_post_edges = [*deduped[: required_count - 1], deduped[-1]]
+        supports = [
+            [x for x in deduped if abs(x - edge) <= _COLUMN_INTERSECTION_TOLERANCE_PX]
+            for edge in matched_xs[post_start_edge_index:]
+        ]
+        if (any(len(group) != 1 for group in supports)
+                or len({group[0] for group in supports}) != required_count
+                or supports[-1][0] != deduped[-1]):
+            return matched_xs, {"used": False, "reason": "post_menu_boundaries_unresolved",
+                                "candidate_count": len(deduped), "required_count": required_count}
+        selected_post_edges = [group[0] for group in supports]
+        if deduped[0] < selected_post_edges[0]:
+            # Preserve the established leading quantity edge / absorbed remarks
+            # layout only when it accounts for the entire surplus.
+            if deduped[1:] != selected_post_edges:
+                return matched_xs, {"used": False, "reason": "post_menu_boundaries_unresolved"}
+            selected_post_edges = [*deduped[: required_count - 1], deduped[-1]]
     adjusted = [float(value) for value in matched_xs]
     adjusted[post_start_edge_index:] = [float(value) for value in selected_post_edges]
     if len(adjusted) != len(matched_xs) or not np.all(np.diff(np.array(adjusted, dtype=np.float32)) > 0):
@@ -3514,6 +3530,15 @@ def _align_axes(
         matched_xs = list(manual_header_xs)
         x_match = {"used": False, "reason": "operator_header_axis_preserved"}
         header_corrected_xs, header_x_match = manual_header_xs, {}
+    if manual_header_xs is None and header_corrected_xs is not None:
+        matched_xs, post_menu_x_match = _post_menu_boundary_preserving_xs(
+            worksheet=worksheet, matched_xs=[float(value) for value in header_corrected_xs],
+            fax_x_candidates=fax_x_candidates, fax_template=fax_template,
+        )
+        if post_menu_x_match.get("reason") == "post_menu_boundaries_unresolved":
+            header_x_match = {**header_x_match, "used": False, "reason": post_menu_x_match["reason"],
+                              "post_menu": post_menu_x_match}
+            header_corrected_xs = None
     if manual_header_xs is None and header_corrected_xs is None:
         reason = str(header_x_match.get("reason") or "header_boundaries_unresolved")
         detected_xs = recovery.header_candidates(header_x_match)
@@ -3540,8 +3565,6 @@ def _align_axes(
         if diagnostic_only:
             return detected_xs, [], evidence, axis_image
         raise ValueError(f"header_axis_unresolved:{reason}")
-    if header_corrected_xs is not None:
-        matched_xs = [float(value) for value in header_corrected_xs]
     if manual_header_xs is not None:
         matched_xs = [float(value) for value in manual_header_xs]
         header_x_match = {
@@ -3557,12 +3580,6 @@ def _align_axes(
                 "height": int(rectified_fax.shape[0]),
             },
         }
-    if manual_header_xs is None:
-        matched_xs, post_menu_x_match = _post_menu_boundary_preserving_xs(
-            worksheet=worksheet, matched_xs=[float(value) for value in matched_xs],
-            fax_x_candidates=fax_x_candidates, fax_template=fax_template,
-        )
-    else:
         post_menu_x_match = {"used": False, "reason": "operator_header_axis_preserved"}
     row_y_match = {}
     adjusted_ys = []

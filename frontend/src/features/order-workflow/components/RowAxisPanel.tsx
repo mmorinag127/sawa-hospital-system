@@ -5,6 +5,12 @@ import type { OrderWorkflowController } from "../types";
 
 export function RowAxisPanel({ setVisibleStep, rowAxisLoading, rowAxisMessage, setRowAxisMessage, rowAxisYs, rowDayBoundaries, setRowDayBoundaries, setDraggingRowAxisIndex, selectedRowAxisIndex, setSelectedRowAxisIndex, rowAxisAddMode, setRowAxisAddMode, busy, message, rowAxisReview, beginWorkflowEditorEdit, loadRowAxisReview, saveRowAxisAndRerun, deleteSelectedRowAxis, resetRowAxisYs, handleRowAxisPointerMove, handleRowAxisCanvasClick, rowAxisImageSrc, rowAxisImageWidth, rowAxisImageHeight, rowAxisWarning }: Pick<OrderWorkflowController,
   "setVisibleStep" | "rowAxisLoading" | "rowAxisMessage" | "setRowAxisMessage" | "rowAxisYs" | "rowDayBoundaries" | "setRowDayBoundaries" | "setDraggingRowAxisIndex" | "selectedRowAxisIndex" | "setSelectedRowAxisIndex" | "rowAxisAddMode" | "setRowAxisAddMode" | "busy" | "message" | "rowAxisReview" | "beginWorkflowEditorEdit" | "loadRowAxisReview" | "saveRowAxisAndRerun" | "deleteSelectedRowAxis" | "resetRowAxisYs" | "handleRowAxisPointerMove" | "handleRowAxisCanvasClick" | "rowAxisImageSrc" | "rowAxisImageWidth" | "rowAxisImageHeight" | "rowAxisWarning">) {
+  const days = rowAxisReview?.calendar_days ?? [];
+  const headerBands = rowAxisReview?.header_band_count ?? 0;
+  const firstMissing = days.findIndex((_, index) => !rowDayBoundaries[index]);
+  const firstMismatch = days.findIndex((day, i) =>
+    day.expected_band_count != null && rowDayBoundaries[i] && rowDayBoundaries[i + 1] &&
+    Number(rowDayBoundaries[i + 1]) - Number(rowDayBoundaries[i]) !== day.expected_band_count);
   return (<section className="panel row-axis-review-panel">
           <p className="step-tag">Step1.7</p>
           <header className="panel-header">
@@ -40,6 +46,20 @@ export function RowAxisPanel({ setVisibleStep, rowAxisLoading, rowAxisMessage, s
               </Button>
             </div>
           </header>
+          {rowAxisReview?.error_detail === "fax_body_header_boundary_unresolved" && (
+            <div className="row-actions">
+              <Button disabled={Boolean(busy)} onClick={() => setVisibleStep(1.6)}>STEP1.6で数量欄の縦線を確認</Button>
+              {rowAxisYs.length > headerBands + 1 && <Button disabled={Boolean(busy)}
+                onClick={() => setSelectedRowAxisIndex(headerBands)}>最初の献立行の上端候補を強調</Button>}
+            </div>
+          )}
+          {days.length > 0 && !rowAxisLoading && !rowAxisReview?.prerequisite_action && (
+            <p role="status">{firstMissing >= 0
+              ? `${days[firstMissing].date} の最初の行を原本で確認し、下の選択欄で指定してください。`
+              : !rowDayBoundaries.at(-1) ? "最終日の下端を原本の最下線に合わせてください。"
+              : firstMismatch >= 0 ? `${days[firstMismatch].date} の献立は${days[firstMismatch].expected_band_count}行です。この日の開始位置と次の区切りを確認してください。`
+              : "原本と各日の区切りを照合してから「行推定補正を保存してOCR再実行」を押してください。"}</p>
+          )}
           {rowAxisWarning ? <div className="notice warning">{rowAxisWarning}</div> : null}
           {rowAxisReview?.error_detail ? <details><summary>行の自動推定の診断詳細</summary>{rowAxisReview.error_detail}</details> : null}
           {rowAxisReview?.prerequisite_action ? <Button onClick={() => setVisibleStep(rowAxisReview.prerequisite_action === "review_or_edit_quad" ? 1.5 : 1.6)}>{rowAxisReview.prerequisite_action === "review_or_edit_quad" ? "先に表の四隅を指定" : "先に列の境界を確認"}</Button> : null}
@@ -81,7 +101,7 @@ export function RowAxisPanel({ setVisibleStep, rowAxisLoading, rowAxisMessage, s
             </label>
           </div>
           <p className="subtle">
-            現在 {rowAxisYs.length} 本。横線をクリックすると選択、ドラッグで移動、追加モード中は画像上のクリック位置に行境界を追加します。
+            {rowAxisLoading ? "原本の横線を取得中です。" : `現在 ${rowAxisYs.length} 本。横線はドラッグで移動できます。追加する場合は「行境界を追加」を押して原本の横線をクリックしてください。`}
           </p>
           {rowAxisMessage ? <div className="notice error">{rowAxisMessage}</div> : null}
           <div className="row-axis-canvas-wrap">

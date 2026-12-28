@@ -954,3 +954,24 @@ def test_post_menu_boundary_preserving_xs_keeps_first_quantity_line(authored_geo
     assert 1087.0 not in adjusted
     assert 1105.0 not in adjusted
     assert 2167.0 not in adjusted
+
+
+@pytest.mark.parametrize("extra", [997, 1400, 2000])
+def test_interior_projection_does_not_displace_a_printed_quantity_edge(authored_geometry, extra):
+    ws, template, _ = authored_geometry(["献立"],
+        roles=("regular", "diabetes", "soft", "mixer", "no_meat", "no_fish", "note"))
+    header = [13.55, 105, 143.5, 223.11, 937.5, 1109.9, 1280.5, 1506.25, 1733, 1903.67, 2073.98, 2348.75]
+    observed = [937, 1109, 1280, 1507, 1733, 1904, 2073, 2347]
+    xs, evidence = _post_menu_boundary_preserving_xs(
+        worksheet=ws, matched_xs=header, fax_x_candidates=sorted([*observed, extra]), fax_template=template)
+    assert xs == header[:4] + observed
+    assert evidence["selected_post_edges"] == observed
+
+
+def test_unmatched_header_with_surplus_cannot_be_truncated_to_fit(authored_geometry):
+    ws, template, _ = authored_geometry(["献立"], roles=("regular", "diabetes", "note"))
+    header = [13, 105, 144, 223, 937, 1109, 1280, 1507]
+    _, evidence = _post_menu_boundary_preserving_xs(
+        worksheet=ws, matched_xs=header, fax_x_candidates=[937, 997, 1180, 1280, 1507], fax_template=template)
+    assert evidence["used"] is False
+    assert evidence["reason"] == "post_menu_boundaries_unresolved"

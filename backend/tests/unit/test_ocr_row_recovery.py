@@ -235,3 +235,23 @@ def test_short_arm_with_multiple_supported_interruptions(mirror):
     result = pipeline._restore_supported_ruling_junctions(ink, horizontal, vertical, opening_width=42)
     assert result[100, ink.shape[1] - 16 if mirror else 15] > 0
     assert np.all(result[(ink == 0) & (horizontal == 0)] == 0)
+
+
+@pytest.mark.parametrize("code", ["fax_body_header_boundary_unresolved", "fax_day_boundaries_disagree_with_monthly_menu"])
+def test_archived_failure_routes_to_same_review_without_changing_original(code):
+    message = "hakodate_live_rerun_failed:" + code
+    detail = recovery.failure_details(message)
+    assert detail["error"] == code
+    assert detail["error_detail"] == message
+    assert detail["recovery_action"] == "review_row_day_boundaries"
+    assert "STEP1.7" in detail["error_user_message"]
+    assert recovery.failure_details("hakodate_live_rerun_failed:provider_timeout") is None
+
+
+def test_ambiguous_vertical_edges_block_row_adoption(axis_environment, monkeypatch):
+    monkeypatch.setattr(pipeline, "_post_menu_boundary_preserving_xs",
+                        lambda **kw: (kw["matched_xs"], {"used": False, "reason": "post_menu_boundaries_unresolved"}))
+    with pytest.raises(ValueError, match="header_axis_unresolved:post_menu_boundaries_unresolved"):
+        pipeline._align_axes(**axis_environment)
+    _, ys, evidence, _ = pipeline._align_axes(**axis_environment, diagnostic_only=True)
+    assert not ys and not evidence["header_intersection_x_match"]["used"]

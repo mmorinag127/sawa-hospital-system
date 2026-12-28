@@ -49,6 +49,9 @@ export function HeaderAxisPanel({ setVisibleStep, headerAxisLoading, headerAxisM
               </Button>
             </div>
           </header>
+          {headerAxisReview?.error_detail === "header_x_cluster_count_mismatch" && (
+            <Button disabled={Boolean(busy)} onClick={() => setVisibleStep(1)}>STEP1で原本の施設名・対象週と登録内容を照合</Button>
+          )}
           {headerAxisCountWarning ? <div className="notice warning">{headerAxisCountWarning}</div> : null}
           <p className="subtle">
             現在 {headerAxisXs.length} 本{headerAxisExpectedCount ? ` / テンプレート期待 ${headerAxisExpectedCount} 本` : ""}。

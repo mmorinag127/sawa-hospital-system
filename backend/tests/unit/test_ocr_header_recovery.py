@@ -67,3 +67,10 @@ def test_invalid_saved_header_stops_ocr_but_keeps_diagnostic_image(axis_environm
     assert image.size == (100, 100)
     assert evidence["header_intersection_x_match"]["used"] is False
     assert evidence["header_intersection_x_match"]["reason"] == "header_axis_override_invalid"
+
+
+def test_header_count_conflict_directs_operator_to_check_the_form_before_editing():
+    guidance = recovery.review_guidance("header_x_cluster_count_mismatch", axis="header",
+                                       match={"template_x_count": 10, "fax_x_cluster_count": 12})
+    assert "10本" in guidance["message"] and "12本" in guidance["message"]
+    assert "STEP1で施設" in guidance["message"]

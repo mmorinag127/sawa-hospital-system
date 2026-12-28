@@ -9,16 +9,20 @@ from src.services.hakodate_physical_menu_row_service import full_week_fax_period
 
 def failure_details(message):
     """Only known geometry failures authorize a geometry correction action."""
-    code = message.split(":", 1)[0]
+    code = message.removeprefix("hakodate_live_rerun_failed:").split(":", 1)[0]
     row_codes = {"fax_day_boundaries_disagree_with_monthly_menu", "fax_date_column_physical_boundaries_changed",
                  "fax_physical_body_count_changed", "fax_body_header_boundary_unresolved",
                  "fax_header_sequence_ambiguous", "fax_calendar_day_boundaries_ambiguous",
                  "fax_row_boundaries_unresolved", "fax_row_boundaries_shorter_than_menu"}
     if code.startswith("row_axis_") or code in row_codes:
+        guidance = {
+            "fax_body_header_boundary_unresolved": "見出しと献立の境目を特定できません。STEP1.6で縦線を確認し、列が正しければSTEP1.7で最初の献立行の上端と日付を確認してください。",
+            "fax_day_boundaries_disagree_with_monthly_menu": "原本と月次献立の日別行数が一致しません。STEP1で施設・対象週を確認し、STEP1.7で各日の先頭と最終日の下端を原本に合わせてください。",
+        }
         return {"error": code, "error_detail": message, "processing_stage": "row_day_boundaries",
                 "recovery_action": "review_row_day_boundaries",
                 "result_state": "review_required",
-                "error_user_message": "行・日付の境界を確認してください。原本の横罫線と日付の開始位置を指定すると再開できます。"}
+                "error_user_message": guidance.get(code, "行・日付の境界を確認してください。原本の横罫線と日付の開始位置を指定すると再開できます。")}
     if code.startswith("header_axis_") or code in {"header_boundaries_unresolved", "corrected_x_not_monotonic", "post_menu_boundaries_unresolved"}:
         return {"error": code, "error_detail": message, "processing_stage": "header_boundaries",
                 "recovery_action": "review_header_boundaries",
@@ -41,6 +45,12 @@ def review_guidance(reason, *, axis, match):
         "fax_calendar_day_boundaries_ambiguous": "日付の切り替わりが複数の位置に見つかりました。各日の最初の行を選択してください。",
         "fax_header_sequence_ambiguous": "見出しと本文の区切りを一意に決められません。本文より上の横線を確認してください。",
     }
+    if axis == "header" and reason == "header_x_cluster_count_mismatch":
+        expected, actual = match.get("template_x_count"), match.get("fax_x_cluster_count")
+        if expected is not None and actual is not None:
+            messages[reason] = (f"登録テンプレートの縦線は{expected}本、原本の検出は{actual}本です。"
+                                "STEP1で施設・週・テンプレートと原本の列名を照合してください。施設・週が違う場合は訂正して保存し、OCRを再実行してください。本数合わせで線を削除しないでください。")
+    messages["post_menu_boundaries_unresolved"] = "献立の右側で縦線の候補が競合しています。原本の数量欄と備考欄の境界を確認し、列補正を保存してOCRを再実行してください。"
     source = match.get("canonical_day_source") or (match.get("structural_match") or {}).get("canonical_day_source") or {}
     return {
         "message": messages.get(reason, "原本の縦罫線に列境界を合わせてください。" if axis == "header" else "原本の横罫線に行境界を合わせ、各日の最初の行を選択してください。"),
