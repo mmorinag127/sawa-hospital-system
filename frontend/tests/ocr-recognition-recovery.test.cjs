@@ -58,7 +58,7 @@ test('output refusal explains invalid quantities without replacing or accepting 
   const message = describeWorkflowBlocker('sheet_ocr_review_required');
   assert.match(message, /保存済みシートの数量欄/);
   assert.match(message, /文字・記号/);
-  assert.match(message, /Step3/);
+  assert.match(message, /Step2の「注文確認」/);
   assert.match(message, /手動修正して保存/);
   assert.match(message, /OCR原文と保存履歴は保持/);
   assert.equal(handler('formatApiError', {describeWorkflowBlocker})(
