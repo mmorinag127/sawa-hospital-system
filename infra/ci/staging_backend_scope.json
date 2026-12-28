@@ -42,6 +42,13 @@
     ]
   },
   "supplemental_targets": {
+    "backend/src/services/workflow_v2/ocr_selection.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
+    "backend/src/services/workflow_v2/fax_template.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
+    "backend/src/services/ocr_row_recovery_service.py": ["backend/tests/unit/test_ocr_row_recovery.py"],
+    "backend/src/services/gemini_fax_layout.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
+    "backend/src/services/gemini_fax.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
+    "backend/src/services/fax_mapping.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
+    "backend/src/services/evidence_manifest_service.py": ["backend/tests/unit/test_gemini_fax.py", "backend/tests/unit/test_modernization_owned_ocr_workflow.py"],
     "backend/src/services/orders/reparse.py": [
       "backend/tests/unit/test_modernization_reparse_helper_preservation.py",
       "backend/tests/unit/test_reparse_start_week_source.py",
@@ -197,6 +204,13 @@
     ]
   },
   "sources": {
+    "backend/src/services/workflow_v2/ocr_selection.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/workflow_v2/fax_template.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/ocr_row_recovery_service.py": ["onnx-recognition-and-deployment", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/gemini_fax_layout.py": ["onnx-recognition-and-deployment", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/gemini_fax.py": ["onnx-recognition-and-deployment", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/fax_mapping.py": ["onnx-recognition-and-deployment", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/evidence_manifest_service.py": ["onnx-recognition-and-deployment", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/data/facility_master.template.json": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
     "backend/src/services/config_validator.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],
     "backend/src/services/separate_sauce_policy.py": ["menu-amounts-and-facility-bagging", "revision-history-and-output-isolation"],

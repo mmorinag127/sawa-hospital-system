@@ -99,7 +99,7 @@ def ensure_binding(resource, member, role, *, read_only=False):
 
 def bootstrap(*, allow_paused=False):
     environment = require_context()
-    read_only = environment == "prod"
+    read_only = environment == "prod" or bool(os.environ.get("SAWA_RETAIN_STG_AGENT_REVISION"))
     service_target = "worker-" + environment
     url = f"https://worker-{environment}-avlnzjjrca-dt.a.run.app"
     runtime = email("worker-exec-" + environment)
