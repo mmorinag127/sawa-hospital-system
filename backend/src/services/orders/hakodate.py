@@ -459,6 +459,7 @@ def _build_live_hakodate_manifest_item(
     configured_input: dict[str, Any] | None = None,
     synchronous_write_input: dict[str, Any] | None = None,
     review_start_input: dict[str, Any] | None = None,
+    page_read: bool = False,
 ) -> dict[str, Any]:
     from src.services import hakodate_cell_ocr_batch_service
 
@@ -557,6 +558,14 @@ def _build_live_hakodate_manifest_item(
     if not week_sheet_name:
         raise ValueError("week_unresolved")
 
+    from src.services import gemini_fax
+    if page_read and gemini_fax.verification_route(verified_input.selected_pdf_receipt):
+        config_service._validate_authored_facility_config(quad_configured_input["facility"], selected_template_id)
+        return {"_verified_pdf_bytes": pdf_bytes_override, "selected_pdf_receipt": verified_input.selected_pdf_receipt,
+                "configured_input": quad_configured_input, "week_sheet_name": week_sheet_name,
+                "rotation": fax_rotation, "quad": quad_override_px, "render_width": render_width,
+                "header_axis": header_axis_override, "row_axis": row_axis_override,
+                "source": "gemini_fax_page"}
     structure_dir = output_dir / "_structure_template"
     structure_dir.mkdir(parents=True, exist_ok=True)
     from src.services.storage_service import verify_selected_pdf_bytes
@@ -1038,6 +1047,7 @@ def _hakodate_canonical_payload_from_manifest_item(
                 render_width=1864,
                 document_uri_override=document_uri_override,
                 pdf_bytes_override=pdf_bytes_override,
+                page_read=True,
                 configured_input=configured_input,
                 synchronous_write_input=synchronous_write_input,
             )
@@ -1048,15 +1058,25 @@ def _hakodate_canonical_payload_from_manifest_item(
         original_source = _hakodate_owned_source(runtime_item["configured_input"], runtime_item["selected_pdf_receipt"], synchronous_write_input)
         runtime_item["original_expected_sheet_cells"] = deepcopy(original_source["expected_sheet_cells"])
         runtime_item["original_target_semantics"] = deepcopy(original_source["expected_target_semantics"])
-        result, _review_page = hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item(
-            item=runtime_item,
-            page=_authored_geometry_page(runtime_item["configured_input"]),
-            draft_sheet=draft_sheet,
-            output_dir=output_dir,
-            render_width=1864,
-            checkpoint_callback=_persist_hakodate_recognition_checkpoint if synchronous_write_input is None else None,
-            **resume_options,
-        )
+        from src.services import gemini_fax
+        direct = recognition_override is None and runtime_item.get("source") == "gemini_fax_page"
+        if direct:
+            result = gemini_fax.build_result(
+                pdf=runtime_item["_verified_pdf_bytes"],
+                captured={**captured, "selected_pdf_receipt": runtime_item["selected_pdf_receipt"]},
+                plan=original_source["expected_target_semantics"], sheet=draft_sheet, layout=runtime_item,
+                output_dir=output_dir, page=original_source["page"])
+        else:
+            # Normal orders and historical checkpoints retain their existing reader.
+            result, _review_page = hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item(
+                item=runtime_item,
+                page=_authored_geometry_page(runtime_item["configured_input"]),
+                draft_sheet=draft_sheet,
+                output_dir=output_dir,
+                render_width=1864,
+                checkpoint_callback=_persist_hakodate_recognition_checkpoint if synchronous_write_input is None else None,
+                **resume_options,
+            )
         runtime_metrics_raw = getattr(result, "metrics", None)
         runtime_metrics = dict(runtime_metrics_raw) if isinstance(runtime_metrics_raw, dict) else {}
         expected_cells = list(result.expected_sheet_cells)
@@ -1100,6 +1120,7 @@ def _hakodate_canonical_payload_from_manifest_item(
             order_id=order_id, outputs=outputs, source_receipt=owned_source,
             expected_sheet_cells=expected_cells, producer_version=HAKODATE_CANONICAL_PIPELINE_VERSION,
             workspace=output_dir,
+            contract=canonical_ocr_artifact_service.FAX_CONTRACT if direct else canonical_ocr_artifact_service.CONTRACT,
         )
         outputs = {key: receipt["uri"] for key, receipt in artifact_packet["outputs"].items()}
         evidence_source_records = digit_records
@@ -1169,8 +1190,8 @@ def _hakodate_canonical_payload_from_manifest_item(
         evidence_records = hakodate_ocr_evidence_service.evidence_from_records(
             raw_evidence_records,
             run_id=f"{order_id}:hakodate-best-method",
-            engine=str(result.ocr_engine or hakodate_cell_ocr_batch_service.DEFAULT_CELL_OCR_ENGINE),
-            source_scope="operator_cell_review" if recognition_override is not None else "hakodate_cell_crop_batch",
+            engine=result.ocr_engine,
+            source_scope="gemini_fax_page" if direct else ("operator_cell_review" if recognition_override is not None else "hakodate_cell_crop_batch"),
             raw_payload_ref=outputs["records"],
             retain_empty_records=True,
         )
@@ -1256,6 +1277,7 @@ def _hakodate_canonical_payload_from_manifest_item(
             "hakodate_ocr_evidence": {"records": deepcopy(evidence_records)},
             "hakodate_overlay": {
                 "uri": overlay_uri,
+                **({"fax_notes": result.fax_notes} if direct else {}),
                 "sheet_review_base_uri": sheet_review_base_uri,
                 "fingerprint": overlay_fingerprint,
                 "producer": "hakodate_best_method_pipeline",
@@ -1266,7 +1288,7 @@ def _hakodate_canonical_payload_from_manifest_item(
             if overlay_uri
             else None,
             "hakodate_canonical_pipeline": {
-                "producer": "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
+                "producer": "gemini_fax.build_result" if direct else "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
                 "version": HAKODATE_CANONICAL_PIPELINE_VERSION,
                 "expected_sheet_cells": expected_cells,
                 "status": "ready" if not canonical_blockers else "blocked",
@@ -1347,7 +1369,7 @@ def _augment_hakodate_ocr_payload_artifacts(
     except Exception as exc:  # noqa: BLE001
         logger.warning("Hakodate canonical live pipeline failed", order_id=order_id, error=str(exc))
         next_payload["hakodate_canonical_pipeline"] = {
-            "producer": "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
+            "producer": "gemini_fax.build_result" if direct else "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
             "status": "blocked",
             "blockers": ["hakodate_canonical_pipeline_failed"],
             "source": "live_order_facility_source_workbook",
@@ -1357,7 +1379,7 @@ def _augment_hakodate_ocr_payload_artifacts(
         return next_payload
     if not isinstance(canonical_payload, dict):
         next_payload["hakodate_canonical_pipeline"] = {
-            "producer": "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
+            "producer": "gemini_fax.build_result" if direct else "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
             "status": "blocked",
             "blockers": ["hakodate_canonical_pipeline_failed"],
             "source": "live_order_facility_source_workbook",

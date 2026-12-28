@@ -873,7 +873,15 @@ def _rerun_ocr_evidence_only_with_input(
         from src.hakodate_best_method_runtime.render_best_method_overlay_all_facilities import HakodateRecognizerCheckpointError
         from src.services.ocr_row_recovery_service import failure_details
 
+        from src.services.gemini_fax import TemplateReviewRequired
+        if isinstance(exc, TemplateReviewRequired):
+            return {"error": "fax_template_review_required", "processing_stage": "template_review",
+                    "fax_template_proposal": exc.proposal, "gemini_usage": exc.proposal["usage"], "recovery_action": "review_facility_template",
+                    "error_user_message": "FAXと施設マスタの列が異なります。注文画面で列の変更案を確認してください。"}
         raw_message = str(exc).strip()
+        if raw_message.startswith("fax_"):
+            return {"error": raw_message, "processing_stage": "fax_review",
+                    "error_user_message": "FAXと登録内容の対応を確認できません。Step1で原本・施設・週・献立を確認し、OCRを再実行してください。"}
         if isinstance(exc, HakodateRecognizerCheckpointError):
             return {
                 "error": "hakodate_recognizer_failed_after_checkpoint",

@@ -797,6 +797,7 @@ def _serialize_ocr_job(job: OcrJob | None, *, session: Any = None, _analysis=Non
     if elapsed_seconds is None and isinstance(started_at, datetime) and isinstance(finished_at, datetime):
         elapsed_seconds = max((finished_at - started_at).total_seconds(), 0.0)
     progress = _ocr_progress_payload(job, metrics)
+    from src.services.canonical_facility_store import digest
     error_code = _normalize_id(metrics.get("error")) or None
     error_message = _normalize_id(job.error_message) or None
     error_detail = _normalize_id(metrics.get("error_detail")) or None
@@ -831,6 +832,9 @@ def _serialize_ocr_job(job: OcrJob | None, *, session: Any = None, _analysis=Non
         "error": error_code,
         "error_detail": error_detail,
         "error_user_message": error_user_message,
+        "fax_template_proposal": ({**metrics["fax_template_proposal"], "digest": digest(metrics["fax_template_proposal"])}
+                                  if error_code == "fax_template_review_required" and isinstance(metrics.get("fax_template_proposal"), dict) else None),
+        "fax_cost_notice": (metrics.get("gemini_usage") or {}).get("notice") if isinstance(metrics.get("gemini_usage"), dict) else None,
         "recovery_action": recovery_action,
         "evidence_run_id": evidence_id or None,
         "recognition_review": copy.deepcopy(metrics.get("recognition_review")) if review_failure else None,

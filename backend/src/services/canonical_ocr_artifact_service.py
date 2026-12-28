@@ -26,6 +26,18 @@ REQUIRED_OUTPUTS = (
 CONTRACT = "hakodate_best_method_outputs/v1"
 
 
+FAX_CONTRACT = "gemini_fax_page/v1"
+FAX_OUTPUTS = tuple(k for k in REQUIRED_OUTPUTS if k != "contact_sheet") + ("fax_reading",)
+
+
+def required_outputs(contract):
+    if contract == FAX_CONTRACT:
+        return FAX_OUTPUTS
+    if contract == CONTRACT:
+        return REQUIRED_OUTPUTS
+    raise ValueError("canonical_artifact_packet_required")
+
+
 def _reset_transfer_pool():
     global _TRANSFER_POOL, _TRANSFER_SLOTS
     _TRANSFER_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix='artifact-verify')
@@ -211,11 +223,20 @@ def validate_payload(payload, *, _analysis=None):
             or any(not isinstance(record, dict)
                    or record.get("raw_payload_ref") != outputs["records"] for record in records)):
         raise ValueError("canonical_artifact_evidence_reference_changed")
+    if "fax_reading" in verified_inputs:
+        originals = json.loads(verified_inputs["records"])
+        if (len(originals) != len(records) or
+                any(record["engine_metadata"].get("recognizer_output") != original
+                    or record["raw_text"] != original["ocr_text"]
+                    or record["source_scope"] != "gemini_fax_page"
+                    or record["engine"] != original["recognition_source"]
+                    for record, original in zip(records, originals))):
+            raise ValueError("fax_recognition_binding_changed")
     return verified_inputs
 
 
-def persist_outputs(*, order_id, outputs, source_receipt, expected_sheet_cells, producer_version, workspace):
-    if not isinstance(outputs, dict) or any(not outputs.get(key) for key in REQUIRED_OUTPUTS):
+def persist_outputs(*, order_id, outputs, source_receipt, expected_sheet_cells, producer_version, workspace, contract=CONTRACT):
+    if not isinstance(outputs, dict) or any(not outputs.get(key) for key in required_outputs(contract)):
         raise ValueError("canonical_artifact_outputs_missing")
     if not isinstance(source_receipt, dict) or not source_receipt or not expected_sheet_cells:
         raise ValueError("canonical_artifact_source_required")
@@ -239,7 +260,7 @@ def persist_outputs(*, order_id, outputs, source_receipt, expected_sheet_cells, 
             saved_paths[path] = _receipt(uri, data, content_type)
             _verify(saved_paths[path])
         receipts[key] = deepcopy(saved_paths[path])
-    metadata = {"contract": CONTRACT, "order_id": order_id, "producer_version": producer_version,
+    metadata = {"contract": contract, "order_id": order_id, "producer_version": producer_version,
                 "source_receipt": deepcopy(source_receipt), "expected_sheet_cells": list(expected_sheet_cells),
                 "outputs": receipts}
     data = _json_bytes(metadata)
@@ -252,7 +273,8 @@ def persist_outputs(*, order_id, outputs, source_receipt, expected_sheet_cells, 
 
 def validate_packet(packet, *, source_receipt, outputs, expected_sheet_cells, producer_version, order_id,
                     _analysis=None):
-    if not isinstance(packet, dict) or packet.get("contract") != CONTRACT:
+    contract = packet.get("contract") if isinstance(packet, dict) else None
+    if contract not in (CONTRACT, FAX_CONTRACT):
         raise ValueError("canonical_artifact_packet_required")
     if (packet.get("source_receipt") != source_receipt or not source_receipt
             or packet.get("expected_sheet_cells") != expected_sheet_cells or not expected_sheet_cells
@@ -261,7 +283,7 @@ def validate_packet(packet, *, source_receipt, outputs, expected_sheet_cells, pr
         raise ValueError("canonical_artifact_source_changed")
     receipts = packet.get("outputs")
     if (not isinstance(receipts, dict) or not isinstance(outputs, dict) or set(receipts) != set(outputs)
-            or any(key not in receipts for key in REQUIRED_OUTPUTS)):
+            or any(key not in receipts for key in required_outputs(contract))):
         raise ValueError("canonical_artifact_outputs_missing")
     metadata = {key: value for key, value in packet.items() if key != "metadata"}
     if _verify(packet.get("metadata")) != _json_bytes(metadata):
@@ -292,6 +314,8 @@ def validate_packet(packet, *, source_receipt, outputs, expected_sheet_cells, pr
             current_transfer = None
             if key in ("records", "ocr_regions") and not isinstance(json.loads(data), list):
                 raise ValueError("canonical_artifact_content_invalid")
+            if contract == FAX_CONTRACT and key in ("fax_reading", "pdf", "ocr_regions"):
+                verified_inputs[key] = data
             if key == "sheet_values" and not isinstance(json.loads(data), dict):
                 raise ValueError("canonical_artifact_content_invalid")
             if key in ("overlay", "overlay_png", "sheet_review_base", "contact_sheet") and not data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -309,6 +333,17 @@ def validate_packet(packet, *, source_receipt, outputs, expected_sheet_cells, pr
             outstanding.append(current_transfer)
         wait(outstanding)
     original_records = json.loads(verified_inputs['records'])
+    if contract == FAX_CONTRACT:
+        response = json.loads(verified_inputs["fax_reading"])
+        digest = hashlib.sha256(verified_inputs["pdf"]).hexdigest()
+        if (digest != source_receipt["selected_pdf_receipt"]["sha256"] or response["pdf_sha256"] != digest
+                or original_records != json.loads(verified_inputs["ocr_regions"])
+                or [record["sheet_cell"] for record in original_records] != expected_sheet_cells
+                or any(record["fax_call_id"] != response["usage"]["call_id"]
+                       or record["recognition_source"] != response["usage"]["model"]
+                       or record["fax_original"] != response["reading"]["rows"][record["fax_position"][0]]["cells"][record["fax_position"][1]]
+                       for record in original_records)):
+            raise ValueError("fax_artifact_source_changed")
     has_observation = any(isinstance(row,dict) and 'recognizer_preprocess_observation' in row for row in original_records)
     if has_observation != ('preprocess_observation' in verified_inputs):
         raise ValueError('hakodate_observation_artifact_required')

@@ -68,6 +68,11 @@ export type WorkflowV2 = {
     error_message?: string | null;
     error_detail?: string | null;
     error_user_message?: string | null;
+    fax_template_proposal?: {
+      roles: string[]; registered_facility: string; printed_facility: string; facility_matches: boolean;
+      registered: string[][]; observed: string[][]; digest: string; facility_id: string;
+    } | null;
+    fax_cost_notice?: string | null;
     recovery_action?: string | null;
     evidence_run_id?: string | null;
     quantity_content_editable?: boolean;
@@ -270,6 +275,7 @@ export type OcrResult = {
   selected?: boolean;
   artifact_digest?: string | null;
   artifact_manifest?: Record<string, unknown> | null;
+  fax_notes?: {cell: string; text: string; label: string; box: number[]}[];
   overlay_url?: string | null;
   sheet_review_base_url?: string | null;
   overlay_status?: string | null;

@@ -1,3 +1,4 @@
+import { FaxTemplateReview } from "./FaxTemplateReview";
 import { ThemeProvider } from "@mui/material/styles";
 import { JobStatus, sawaTheme } from "@sawa/ui";
 import TopNav from "../../../components/TopNav";
@@ -48,6 +49,10 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
       ) : null}
 
       <WorkflowStatusPanel controller={controller.workflowStatusPanel} />
+      {workflow?.order_id === orderId && workflow && !ocrBindingError && (
+        <FaxTemplateReview key={workflow.ocr_job?.ocr_job_id} workflow={workflow}
+          disabled={sheetDirty || !workflowInputReady || workflow.ocr_job?.selected_document_id !== effectiveSelectedDocumentId} />
+      )}
 
       {message ? <div className="notice success">{message}</div> : null}
       {error && !(visibleWorkflowBlockers.includes("menu_amount_unresolved")

@@ -1,3 +1,4 @@
+import { FaxNotes } from "./FaxNotes";
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
 import type { OrderWorkflowController } from "../types";
@@ -63,7 +64,7 @@ export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode
                     <iframe title="workflow-v2-step3-original-pdf" src={step3PreviewPdfUrl} className="step3-overlay-pdf" />
                   ) : ocrPreviewMode !== "original" && step3PreviewImageUrl ? (
                     <>
-                      <img
+                      <FaxNotes key={selectedOcr?.ocr_result_id} notes={ocrPreviewMode === "overlay" ? selectedOcr?.fax_notes : undefined}><img
                         ref={overlayImageRef}
                         className="step3-overlay-image"
                         src={step3PreviewImageUrl}
@@ -77,7 +78,7 @@ export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode
                             height: image.clientHeight,
                           });
                         }}
-                      />
+                      /></FaxNotes>
                       {focusedSheetCell && (focusedRowBox || focusedColumnBox || focusedTargetBox) ? (
                         <>
                           {focusedRowBox ? (

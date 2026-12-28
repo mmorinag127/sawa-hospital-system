@@ -115,7 +115,10 @@ def _canonical_output_manifest(payload: dict[str, Any], *, _analysis=None) -> di
     pipeline = payload.get("hakodate_canonical_pipeline")
     pipeline = pipeline if isinstance(pipeline, dict) else {}
     packet = pipeline.get("artifact_packet")
-    artifacts = {key: False for key in artifacts_service.REQUIRED_OUTPUTS}
+    contract = packet.get("contract") if isinstance(packet, dict) else None
+    contract = artifacts_service.FAX_CONTRACT if contract == artifacts_service.FAX_CONTRACT else artifacts_service.CONTRACT
+    required = artifacts_service.required_outputs(contract)
+    artifacts = {key: False for key in required}
     errors = []
     try:
         artifacts_service.validate_payload(payload, _analysis=_analysis)
@@ -123,8 +126,8 @@ def _canonical_output_manifest(payload: dict[str, Any], *, _analysis=None) -> di
     except (ValueError, OSError, KeyError, TypeError) as exc:
         errors.append(str(exc))
     missing = [key for key, present in artifacts.items() if not present]
-    manifest = {"version": 2, "contract": artifacts_service.CONTRACT,
-                "required_artifacts": list(artifacts_service.REQUIRED_OUTPUTS), "artifacts": artifacts,
+    manifest = {"version": 2, "contract": contract,
+                "required_artifacts": list(required), "artifacts": artifacts,
                 "missing_artifacts": missing, "artifacts_complete": not missing and not errors,
                 "validation_errors": errors, "artifact_packet": packet}
     manifest["digest"] = _digest(manifest)

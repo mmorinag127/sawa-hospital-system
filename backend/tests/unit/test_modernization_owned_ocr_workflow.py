@@ -1,8 +1,8 @@
 """Synthetic native/local service proof; NOT operator FAX, HTTP bagging, PG or live.
 
-No recognizer, geometry, ownership, assignment or projection doubles. Missing
-native dependencies/model cache fail normally, never skip. Only session/engine,
-local canonical JSON/output and offline environment wiring are substituted.
+The offline page reader reads the rasterized quantities using Tesseract from the actual
+synthetic PDF instead of sending test documents to the paid Gemini endpoint.
+This tests the ledger and projection, not model accuracy or remote auth.
 Receipts, expected targets, execution IDs and evidence manifests are produced by
 the real capture/rerun/persistence services, not fixture-authored dictionaries.
 """
@@ -174,6 +174,35 @@ class OwnedProducer:
             fax_xlsx, output_path=root / "synthetic-fax.pdf",
             sheet_name=master.FACILITY_TEMPLATE_SHEET_NAME,
         )
+        from src.services import gemini_fax
+        def read_page(pdf, captured):
+            import io
+            import subprocess
+            from src.services.storage_service import verify_selected_pdf_bytes
+            from src.services.gemini_fax_layout import measure
+            from src.services.hakodate_physical_menu_row_service import physical_row_ids_from_entries
+            verify_selected_pdf_bytes(pdf, captured["selected_pdf_receipt"])
+            entries = captured["physical_menu_entries"]
+            columns = gemini_fax.physical_columns(self.facility["fax_template"]["columns"])
+            image, boxes, ink = measure(pdf, 1, {"week_id": WEEK,
+                "physical_menu_row_ids": physical_row_ids_from_entries(entries)}, columns, {})
+            rows = [{"id":i+1,"date":str(e["menu_date"])[5:].replace("-","/"),"printed":e["name"],
+                     "cells":[""]*(len(columns)-3)} for i,e in enumerate(entries)]
+            for (i,k), amount in ink.items():
+                if not amount:
+                    continue
+                x,y,r,u = boxes[i,k]
+                buffer = io.BytesIO()
+                image.crop((x+6,y+4,r-6,u-4)).resize((1300,120)).save(buffer,format="PNG")
+                rows[i]["cells"][k] = subprocess.check_output(
+                    ["tesseract","stdin","stdout","--psm","6","-c","tessedit_char_whitelist=0123456789"],
+                    input=buffer.getvalue()).decode().strip()
+            return {"usage":{"model":gemini_fax.MODEL,"call_id":"offline-pdf-layer"},
+                    "pdf_sha256":sha256(pdf).hexdigest(),
+                    "reading":{"facility":self.facility["facility_name"],"rows":rows,
+                               "headers":[["常食","常食"],["常食","備考"]],"exceptions":[],"issues":[]}}
+        monkeypatch.setattr(gemini_fax,"verification_route",lambda source: True)
+        monkeypatch.setattr(gemini_fax,"read_verified_fax",read_page)
         with db.session_scope() as session:
             for identifier in (ORDER, OTHER):
                 session.add(Order(id=identifier, facility_code=FACILITY, week_code=WEEK,
@@ -223,6 +252,9 @@ class OwnedProducer:
             ORDER, job_id=JOB, project_sheet=False, refresh_workflow=False,
             selected_document_id=self.receipt["document_id"],
         )
+        if error:
+            with self.sessions() as session:
+                raise AssertionError((error, (session.get(OcrJob, JOB).metrics or {}).get("error_detail")))
         assert error is None, (error, evidence)
         assert evidence["terminal_receipt"]["status"] == "done"
         self.evidence = evidence

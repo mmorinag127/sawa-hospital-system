@@ -1,3 +1,4 @@
+import { FaxNotes } from "./FaxNotes";
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import { formatDateTime, formatApiError } from "../helpers/formatting";
 import { recognitionReviewReason } from "../constants";
@@ -112,7 +113,7 @@ export function OcrSelectionPanel({ ocrResults, ocrHistoryBeforeId, ocrHistoryLo
                         </div>
                       </div>
                       {ocrPreviewMode !== "original" && item.overlay_url ? (
-                        <img className="ocr-overlay-preview-image" src={item.overlay_url} alt={`${item.ocr_result_id} overlay`} />
+                        <FaxNotes compact key={item.ocr_result_id} notes={item.fax_notes}><img className="ocr-overlay-preview-image" src={item.overlay_url} alt={`${item.ocr_result_id} overlay`} /></FaxNotes>
                       ) : ocrPreviewMode === "original" && pdfUrl ? (
                         <iframe title={`${item.ocr_result_id}-original-pdf`} src={pdfUrl} className="ocr-overlay-preview-pdf" />
                       ) : (

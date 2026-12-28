@@ -110,6 +110,9 @@ def _digest(value: object) -> str:
 def hakodate_evidence_record_allowed(record: dict[str, Any]) -> bool:
     source_scope = str(record.get("source_scope") or "").strip()
     engine = str(record.get("engine") or "").strip()
+    if source_scope == "gemini_fax_page":
+        from src.services.gemini_fax import MODEL
+        return engine == MODEL
     if source_scope == "operator_cell_review":
         metadata = record.get("engine_metadata")
         if not isinstance(metadata, dict):

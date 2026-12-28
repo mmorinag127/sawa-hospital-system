@@ -1596,6 +1596,20 @@ def get_order_workflow_v2(order_id: str, references_only: bool = False, projecti
     return _workflow_v2_or_404(order_workflow_v2_service.get_workflow(order_id))
 
 
+class FaxTemplateDecision(BaseModel):
+    targets: list[int]
+    confirmed_facility: str
+    job_id: str
+    proposal_digest: str
+    approved: Literal[True]
+
+
+@router.post("/{order_id}/workflow-v2/fax-template-approval", dependencies=[Depends(require_role("operator"))])
+def approve_fax_template(order_id: str, body: FaxTemplateDecision, expected_revision: int = Depends(_require_workflow_if_match)):
+    from src.services.workflow_v2.fax_template import approve
+    return _workflow_v2_or_404(approve(order_id, body.job_id, body.proposal_digest, body.targets, body.confirmed_facility, expected_revision=expected_revision))
+
+
 @router.post("/{order_id}/workflow-v2/context", dependencies=[Depends(require_role("operator"))])
 def confirm_order_workflow_v2_context(
     order_id: str, body: WorkflowV2ContextConfirmBody, expected_revision: int = Depends(_require_workflow_if_match)

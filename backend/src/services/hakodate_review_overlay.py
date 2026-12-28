@@ -55,6 +55,24 @@ def draw_ocr_results_overlay(
         if not isinstance(box, list) or len(box) != 4:
             continue
         x0, y0, x1, y1 = [int(round(float(value))) for value in box]
+        if region.get("fax_call_id"):
+            note = region.get("role") == "note"
+            height, width = y1-y0, x1-x0
+            size = max(10, min(23, int(height*.59)))
+            limit = width * (.37 if note else .32)
+            while True:
+                face = _load_overlay_font(size)
+                if size <= 15 or draw.textlength(value.splitlines()[0][:48], font=face) <= limit:
+                    break
+                size -= 1
+            label = value.splitlines()[0][:48]
+            clipped = label != value
+            while label and draw.textlength(label + ("…" if clipped else ""), font=face) > limit:
+                label, clipped = label[:-1], True
+            if clipped:
+                label += "…"
+            draw.text((x1-5, y0+height*.43), label, font=face, anchor="rm", fill=(0,56,227,232))
+            continue
         cx = int(round((x0 + x1) / 2.0))
         cy = int(round((y0 + y1) / 2.0))
         label = value[:12]

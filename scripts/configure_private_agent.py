@@ -298,6 +298,18 @@ def main():
             or any(t.get("tag") for t in status["traffic"])
             or original["metadata"]["resourceVersion"] != assistant["metadata"]["resourceVersion"]):
         raise RuntimeError("agent identity or traffic changed")
+    retained = os.environ.get("SAWA_RETAIN_STG_AGENT_REVISION")
+    if retained:
+        if environment != "stg" or retained != previous or document["metadata"]["name"] != "order-web-stg":
+            raise RuntimeError("retained staging agent revision changed")
+        try:
+            replace(document)
+            if serving_revision(service("agent-stg")) != retained:
+                raise RuntimeError("retained agent traffic changed")
+        except Exception:
+            restore_staging("order-web-stg", previous_web, os.environ["IMAGE"])
+            raise
+        return
     assistant["spec"]["traffic"] = [{"latestRevision": True, "percent": 100}]
     try:
         replace(assistant)

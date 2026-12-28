@@ -112,6 +112,7 @@ def _serialize_ocr_result(row: OrderOcrEvidenceRun, *, selected: bool, _analysis
         "artifact_digest": row.artifact_digest,
         "pipeline_version": payload.get("pipeline_version") or row.producer_version,
         "overlay_url": overlay_url or None,
+        "fax_notes": hakodate_overlay.get("fax_notes", []) if overlay_url else [],
         "overlay_uri": overlay_uri or None,
         "sheet_review_base_url": sheet_review_base_url or None,
         "sheet_review_base_uri": sheet_review_base_uri or None,
