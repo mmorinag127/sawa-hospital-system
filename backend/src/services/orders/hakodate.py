@@ -1369,7 +1369,7 @@ def _augment_hakodate_ocr_payload_artifacts(
     except Exception as exc:  # noqa: BLE001
         logger.warning("Hakodate canonical live pipeline failed", order_id=order_id, error=str(exc))
         next_payload["hakodate_canonical_pipeline"] = {
-            "producer": "gemini_fax.build_result" if direct else "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
+            "producer": _hakodate_canonical_payload_from_manifest_item.__name__,
             "status": "blocked",
             "blockers": ["hakodate_canonical_pipeline_failed"],
             "source": "live_order_facility_source_workbook",
@@ -1379,7 +1379,7 @@ def _augment_hakodate_ocr_payload_artifacts(
         return next_payload
     if not isinstance(canonical_payload, dict):
         next_payload["hakodate_canonical_pipeline"] = {
-            "producer": "gemini_fax.build_result" if direct else "hakodate_cell_ocr_batch_service.build_hakodate_best_method_for_manifest_item",
+            "producer": _hakodate_canonical_payload_from_manifest_item.__name__,
             "status": "blocked",
             "blockers": ["hakodate_canonical_pipeline_failed"],
             "source": "live_order_facility_source_workbook",
