@@ -2,11 +2,16 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
+from decimal import Decimal
 import json
 from pathlib import Path
 import sqlite3
 from uuid import uuid4
 from zoneinfo import ZoneInfo
+
+
+# Alert only. This is independent of the run reservation and spending cap.
+GEMINI_CALL_WARNING_USD = Decimal('0.10')
 
 
 class Conflict(ValueError):
@@ -455,7 +460,7 @@ class Store:
                     'has_previous': more if reverse else False,
                     'has_more': more if not reverse else False}
 
-    def gemini_usage_totals(self, ident, interaction, usage):
+    def gemini_usage_totals(self, ident, interaction, usage, *, rates=None):
         keys = ('total_input_tokens', 'total_output_tokens', 'total_thought_tokens')
 
         def values(raw):
@@ -486,8 +491,22 @@ class Store:
                                   'WHERE run_id=? AND interaction_id=?', (ident, interaction)).fetchone()
             if previous is None or any(value > previous[index] for index, value in enumerate(tokens)):
                 upsert(interaction, tokens)
+                receipt = {'id': interaction, 'usage': usage}
+                if rates is not None:
+                    # A poll can return a partial or older counter. Price the same
+                    # component-wise maxima that the ledger uses for settlement.
+                    inp, out, thought = (max(value, previous[i]) if previous is not None else value
+                                         for i, value in enumerate(tokens))
+                    usd = (inp * Decimal(rates['input_rate']) +
+                           (out + thought) * Decimal(rates['output_rate'])) / 1_000_000
+                    receipt.update(estimated_usd=str(usd), model=rates['model'])
+                    if usd >= GEMINI_CALL_WARNING_USD:
+                        notice = {'code': 'gemini_call_cost_high',
+                                  'message': 'AIの1回の利用料が通知基準に達しました。管理者は依頼履歴を確認してください。'}
+                        db.execute('INSERT OR IGNORE INTO events(run_id,provider_id,kind,payload,created) VALUES(?,?,?,?,?)',
+                                   (ident, 'cost:high:' + interaction, 'notice', json.dumps(notice, ensure_ascii=False), now()))
                 db.execute('INSERT INTO events(run_id,kind,payload,created) VALUES(?,?,?,?)',
-                           (ident, 'gemini_usage', json.dumps({'id': interaction, 'usage': usage}), now()))
+                           (ident, 'gemini_usage', json.dumps(receipt), now()))
             totals = db.execute('SELECT COALESCE(SUM(input_tokens),0),COALESCE(SUM(output_tokens),0),'
                                 'COALESCE(SUM(thought_tokens),0) FROM provider_usage WHERE run_id=?', (ident,)).fetchone()
             return dict(zip(keys, totals))

@@ -326,3 +326,32 @@ def test_usage_collection_is_read_only_and_rejects_new_interactions(tmp_path, mo
         assert store.get(ident)['reserved'] == before['reserved']
         await agent.client.aclose()
     asyncio.run(scenario())
+
+
+def test_call_cost_notice_is_durable_private_and_idempotent(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from experiments.agent_assistant.conversation import display_events
+    agent, store, _, _, run = fixture(tmp_path, monkeypatch, lambda _: httpx.Response(500))
+    ident = run['id']
+    value = interaction('first')
+    value['usage'].update(total_input_tokens=10000, total_output_tokens=40000, total_thought_tokens=4999)
+    agent.record_usage(ident, value)
+    assert not store.events(ident, kinds=('notice',))
+    value['usage'].update(total_input_tokens=0, total_thought_tokens=5000)
+    for count in (5000, 5000, 5100):
+        value['usage']['total_thought_tokens'] = count
+        agent.record_usage(ident, value)
+    receipts = store.events(ident, kinds=('gemini_usage',))
+    assert [Decimal(e['payload']['estimated_usd']) for e in receipts] == [
+        Decimal('0.099998'), Decimal('0.10'), Decimal('0.1002')]
+    notices = store.events(ident, kinds=('notice',))
+    assert len(notices) == 1
+    assert '通知基準' in display_events(notices)[0]['payload']['message']
+    assert display_events(receipts)[-1]['payload'] == {}
+    assert store.get(ident)['spent'] == 11
+    for _ in range(2):
+        with pytest.raises(Conflict):
+            agent.record_usage(ident, {'id': 'other'})
+    notices = store.events(ident, kinds=('notice',))
+    assert [e['payload']['code'] for e in notices] == ['gemini_call_cost_high', 'gemini_usage_missing']
+    assert store.get(ident)['spent'] == 11

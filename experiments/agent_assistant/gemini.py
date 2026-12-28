@@ -125,9 +125,13 @@ class Gemini(Managed):
         usage = interaction.get('usage')
         keys = ('total_input_tokens', 'total_output_tokens', 'total_thought_tokens')
         if not isinstance(usage, dict) or any(type(usage.get(k)) is not int or usage[k] < 0 for k in keys):
+            self.store.event(ident, 'notice', {
+                'message': 'AIの利用量を取得できず、今回の利用料を確認できません。管理者にお知らせください。',
+                'code': 'gemini_usage_missing',
+            }, provider_id='cost:missing:' + str(interaction.get('id') or 'unknown'))
             raise Conflict('Geminiのトークン利用量が未確定です。予約額を保持します')
-        totals = self.store.gemini_usage_totals(ident, interaction['id'], usage)
         pin = self.pin(ident)
+        totals = self.store.gemini_usage_totals(ident, interaction['id'], usage, rates=pin)
         amount = (Decimal(totals[keys[0]]) * Decimal(pin['input_rate']) +
                   Decimal(totals[keys[1]] + totals[keys[2]]) * Decimal(pin['output_rate'])) / 10000
         self.store.usage(ident, {**totals, 'provider': 'gemini', 'basis': 'configured_token_rates', 'estimated': True,
