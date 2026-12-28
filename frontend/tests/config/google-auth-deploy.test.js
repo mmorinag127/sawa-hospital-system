@@ -66,7 +66,7 @@ test('agent base resolution uses registry bytes under existing deploy permission
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-registry-contract-'));
     try {
       fs.writeFileSync(path.join(directory, 'gcloud'), '#!/bin/bash\ncase "$*" in\n"auth configure-docker "*) exit 0;;\n"artifacts docker images describe "*) exit 1;;\n*) exit 91;;\nesac\n', {mode:0o700});
-      fs.writeFileSync(path.join(directory, 'python3'), '#!/bin/bash\ncase "$*" in\n"backend/scripts/backend_base_fingerprint.py backend") printf "%s\\n" "$TEST_FINGERPRINT";;\n"scripts/resolve_backend_base_image.py --fingerprint $TEST_FINGERPRINT") printf "%s\\n" "$TEST_RESOLVED_IMAGE"; exit "$TEST_RESOLVER_STATUS";;\n*) exit 92;;\nesac\n', {mode:0o700});
+      fs.writeFileSync(path.join(directory, 'python3'), '#!/bin/bash\ncase "$*" in\n"backend/scripts/backend_base_fingerprint.py backend") printf "%s\\n" "$TEST_FINGERPRINT";;\n"scripts/resolve_backend_base_image.py --gemini --fingerprint $TEST_FINGERPRINT") printf "%s\\n" "$TEST_RESOLVED_IMAGE"; exit "$TEST_RESOLVER_STATUS";;\n*) exit 92;;\nesac\n', {mode:0o700});
       const result = spawnSync('bash', ['-euc', script], {encoding:'utf8', env:{...process.env,
         PATH:directory+path.delimiter+process.env.PATH, GITHUB_REF:'refs/heads/develop',
         GITHUB_REPOSITORY:'mmorinag127/sawa-hospital-system', PROJECT_ID:'sawahospitalsystem',
