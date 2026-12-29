@@ -37,11 +37,9 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
     <main className="order-workflow-v2-root page workflow-v2-page">
       <header className="hero">
         <div>
-          <p className="eyebrow">Workflow V2</p>
           <h1>注文処理</h1>
-          <p className="subtle">FAXを読み取り、原本と注文数量を照合してから出力します。</p>
         </div>
-        <TopNav />
+        <TopNav compact />
       </header>
 
       {sheetDirty ? (
@@ -132,10 +130,17 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
 
         {visibleStep === 2 ? (
         <section className="panel">
-          <h2>注文確認</h2>
+          <span className="task-caption">次にすること</span>
+          <h2>{workflow?.state === "ocr_running" ? "読み取りが終わるまでお待ちください" :
+            controller.workflowStatusPanel.faxReviewPending ? "見出しの変更を確認してください" :
+            workflow?.completed_fax_result_id ? "注文シートを準備しています" :
+            controller.ocrSelectionPanel.ocrResults.length ? "使用する読み取り結果を選んでください" : "FAX受付で読み取りを開始してください"}</h2>
+          {controller.workflowStatusPanel.faxReviewPending ? <button className="task-action" onClick={() => setVisibleStep(1)}>FAXの見出しを確認する</button> :
           <p role="status">{workflow?.state === "ocr_running" ? "FAXを読み取っています。" :
             workflow?.completed_fax_result_id && !error ? "読取結果と原本を照合しています。" :
-            "受付内容を確認してください。過去の結果を使う場合は履歴から選択できます。"}</p>
+            "受付内容を確認してください。過去の結果を使う場合は履歴から選択できます。"}</p>}
+          {!controller.ocrSelectionPanel.ocrResults.length && workflow?.state !== "ocr_running" && !controller.workflowStatusPanel.faxReviewPending &&
+            <Button type="button" onClick={() => setVisibleStep(1)}>FAX受付へ戻る</Button>}
           <details><summary>読取履歴・復旧</summary><OcrSelectionPanel {...controller.ocrSelectionPanel} /></details>
         </section>
         ) : null}
@@ -153,12 +158,13 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
 
       {typeof workflow?.output_bundle_id === "string" && workflow.output_bundle_id.trim()
         && workflow.output_bundle_id === workflow.output_bundle_id.trim()
-        && isPositiveWorkflowRevision(workflowRevisionRef.current?.revision) ? <OutputHistoryPanel orderId={orderId} documentId={effectiveSelectedDocumentId}
+        && isPositiveWorkflowRevision(workflowRevisionRef.current?.revision) ? <details className="panel work-details"><summary>過去の出力</summary><OutputHistoryPanel orderId={orderId} documentId={effectiveSelectedDocumentId}
         workflowRevision={workflowRevisionRef.current?.revision ?? null} route={router.asPath}
         currentOutputBundleId={workflow?.output_bundle_id ?? null}
         inputKey={[quadContextGenerationRef.current, workingInputGenerationRef.current, sheetEditGenerationRef.current, outputEditorSignature()]}
-        captureOwner={() => { const own=captureOutputInput(); return () => ownsOutputInput(own); }} /> : null}
+        captureOwner={() => { const own=captureOutputInput(); return () => ownsOutputInput(own); }} /></details> : null}
 
+      <details className="panel work-details"><summary>処理履歴・技術情報</summary>
       <LineagePanel
         orderId={controller.orderId}
         workflow={controller.workflow}
@@ -169,6 +175,7 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
         loadRawInspection={controller.loadRawInspection}
       />
 
+      </details>
       <OrderWorkflowStyles />
     </main>
     </ThemeProvider>

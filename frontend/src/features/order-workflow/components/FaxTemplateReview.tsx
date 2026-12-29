@@ -64,14 +64,13 @@ export function FaxTemplateReview({workflow, disabled, refresh}: {workflow: Work
     <strong>原本と次の変更内容を照合してください</strong>
     {disabled && <p>編集内容を保存し、読み取り時と同じFAXを選択してから承認してください。</p>}
     {job.fax_cost_notice && <p role="alert">FAXのAI利用料に異常があります。管理者は処理履歴を確認してください。</p>}
-    <p>登録施設は「{proposal.registered_facility}」、原本の読取結果は「{proposal.printed_facility}」です。</p>
+    {!proposal.facility_matches && <p>登録施設は「{proposal.registered_facility}」、原本の読取結果は「{proposal.printed_facility}」です。</p>}
     {!proposal.facility_matches && <label><input type="checkbox" checked={sameFacility}
       onChange={event => setSameFacility(event.target.checked)} />原本と照合し、同じ施設であることを確認しました</label>}
     {canAdopt && <>
       <ul>{changes.map(i => <li key={i}>{i+1}列目　{labels[i]} → <strong>{printed[i]}</strong></li>)}</ul>
-      <p>この様式の見出しを施設マスタに保存し、今回と次回以降の同じ様式に適用します。
-        読み取り済みの結果で続行します。</p>
-      <button type="button" disabled={pending || disabled || !workflow.revision}
+      <p>承認すると今回と次回以降の同じ様式に適用されます。</p>
+      <button className="task-action" type="button" disabled={pending || disabled || !workflow.revision}
         onClick={() => approve(true)}>見出しの変更を承認して続行</button>
     </>}
     <details open={!canAdopt}><summary>既存の列に割り当てる</summary>

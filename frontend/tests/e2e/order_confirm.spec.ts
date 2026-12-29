@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mountWorkflowV2SheetPage } from "../helpers/workflow-v2-browser";
+import { mountWorkflowV2SheetPage, openFaxSettings } from "../helpers/workflow-v2-browser";
 import { secondOrderPreviewPdf } from "../helpers/second-order-preview-pdf";
 
 for (const status of [200, 409] as const) test(`current OCR selection uses the explicit candidate and CAS: ${status}`, async ({ page }) => {
@@ -204,6 +204,7 @@ test("an explicitly saved exception period survives stale week options and docum
     Object.assign(mounted.workflow, body, { revision: 8, state: "context_confirmed" });
     await route.fulfill({ status: 200, json: { workflow: mounted.workflow } });
   });
+  await openFaxSettings(page);
   await page.getByText("例外範囲を指定する", { exact: true }).click();
   const range = page.locator(".exception-range-details");
   await range.locator('input[type="date"]').nth(0).fill("2026-05-20");

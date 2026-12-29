@@ -20,14 +20,18 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
   const {faxReviewPending, workflowInputReady, sheetDirty, sheetConflict, effectiveSelectedDocumentId} = controller;
   return (<section className="panel state-panel">
         <div className="state-panel-main">
-          <p className="eyebrow">注文情報 / 現在状態</p>
-          <h2>{currentStateLabel}</h2>
+          <div className="order-identity">
+            <strong>{workflowFacilityLabel}</strong>
+            <span>{formatWeekLabel(weekValueFromRange(workflow?.week_start, workflow?.week_end)) || "週未設定"}</span>
+            <span>{orderId}</span>
+          </div>
+          {faxReviewPending && <h2>{currentStateLabel}</h2>}
           {faxReviewPending && workflow ? (
             <FaxTemplateReview key={JSON.stringify([orderId,workflow.revision,workflow.ocr_job?.fax_template_proposal?.digest])}
               workflow={workflow} refresh={() => refreshAll()}
               disabled={Boolean(busy || sheetDirty || sheetConflict || !workflowInputReady ||
                 !effectiveSelectedDocumentId || workflow.ocr_job?.selected_document_id !== effectiveSelectedDocumentId)} />
-          ) : <p className="subtle">{quantityContentEditable && !workflow?.saved_sheet_id ? "読み取りは完了しています。注文確認で原本と数量を照合し、必要な箇所を修正してください。" : geometryReviewPending ? ocrJobErrorMessage : recognitionReviewPending ? "要確認セルの原画像と読み取り原文をStep2で確認し、空欄または数値を指定してください。" : workflow?.headline || "workflow-v2 を読み込み中です。"}</p>}
+          ) : null}
           {workflow?.recognition_override_invalidation ? <p role="status">
             {({quad: "4点", header_axis: "ヘッダー", row_axis: "行・日境界"} as Record<string, string>)[workflow.recognition_override_invalidation.geometry_kind] ?? "幾何"}補正が変更されたため、以前のセル手入力は履歴に保持し、新しいセルには適用しません。保存済みシートは保持しています。
           </p> : null}
@@ -92,11 +96,15 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
           closeRecognitionReview={controller.closeRecognitionReview} />
           {selectedOcr?.selectable === true && selectedOcr.recognition_acceptance ? <p>読み取り結果は利用者確認済みです。以下は認識実行時のジョブ履歴です。</p> : null}
           {quantityContentEditable && !workflow?.saved_sheet_id ? <Button className="btn ghost workflow-ordinary-control" disabled={Boolean(busy)} onClick={() => setVisibleStep(workflow?.selected_ocr_result_id ? 3 : 2)}>注文確認を開く</Button> : null}
-          {commonJobStatus ? faxReviewPending || recognitionReviewPending || quantityContentEditable || geometryReviewPending ? <details><summary>認識ジョブの履歴</summary><JobStatus job={commonJobStatus} showDetails /></details> : <JobStatus job={commonJobStatus} showDetails /> : <span>ジョブ記録未取得</span>}
           {workflow?.state === "ocr_running" ? (
             <p className="ocr-progress-inline">OCR進捗: {formatOcrProgress(workflow)}</p>
           ) : null}
         </div>
+        <details className="work-details order-info">
+          <summary>注文の詳細・履歴</summary>
+          <p>{currentStateLabel}</p>
+          {!faxReviewPending && <p>{workflow?.headline}</p>}
+          {commonJobStatus ? faxReviewPending || recognitionReviewPending || quantityContentEditable || geometryReviewPending ? <details><summary>認識ジョブの履歴</summary><JobStatus job={commonJobStatus} showDetails /></details> : <JobStatus job={commonJobStatus} showDetails /> : <span>ジョブ記録未取得</span>}
         <div className="summary-grid summary-grid--compact summary-grid--order-info">
           <div className="summary-primary-card">
             <span className="field-label">注文 / 状態</span>
@@ -154,5 +162,6 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
             </>
           ) : null}
         </div>
+        </details>
       </section>);
 }

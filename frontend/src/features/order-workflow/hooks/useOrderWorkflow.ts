@@ -432,7 +432,7 @@ const { orderId } = runtime;
         }, config), adopt);
       },
       {
-        successMessage: ocrRunMode === "llm" ? "Step1 AI OCR run が開始しました" : "Step1 OCR run が開始しました",
+        successMessage: "FAXの読み取りを開始しました",
         nextStep: 2,
         replacesInput: true,
       },

@@ -228,7 +228,7 @@ const { error } = runtime;
         retireReplacedWorkflowInput("context");
         finishWorkflowEditorEdit("context");
       });
-    }, { replacesInput: true, preservedEditor: "context" });
+    }, { replacesInput: true, preservedEditor: "context", successMessage: "施設と対象週を保存しました" });
     return confirmContext(...args as Parameters<typeof confirmContext>);
   }) as WorkflowRuntime["confirmContext"];
 

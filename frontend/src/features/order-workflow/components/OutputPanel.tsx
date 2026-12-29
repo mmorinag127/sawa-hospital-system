@@ -6,20 +6,31 @@ import { BaggingTable } from "./BaggingTable";
 
 export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
   const { orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked, downloadMessage, outputPreview, outputPreviewMessage, outputPreviewLoading, menuAmountUnresolved, bagRows, bagSummaryGroups, pendingQuantityKeys, jumpToQuantityReview, runBagging, finalConfirm, openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview } = controller;
-  return (<section className="panel">
-          <p className="step-tag">Step3</p>
-          <header className="panel-header">
-            <div>
-              <h2>確定・出力</h2>
-              <p className="subtle">袋分け、ラベル、納品書、総量をまとめて確認して、問題なければ注文を確定します。</p>
-            </div>
-            <div className="row-actions">
-              <Button className="btn primary workflow-ordinary-control" type="button" onClick={runBagging} disabled={Boolean(busy || displayLoading || displayReadyRef.current !== "output" || menuAmountUnresolved || pendingQuantityKeys.size || !workflow?.saved_sheet_id)}>
+  const needsQuantity = Boolean(pendingQuantityKeys.size || quantityOutputBlocked);
+  const confirmed = workflow?.state === "confirmed";
+  const hasOutput = Boolean(workflow?.output_bundle_id);
+  const blocked = !confirmed && (!workflow?.saved_sheet_id || needsQuantity || menuAmountUnresolved);
+  const prompt = confirmed ? "注文を確定しました" : needsQuantity ? "未確定の数量を確認してください"
+    : !workflow?.saved_sheet_id ? "先に注文シートを保存してください"
+    : menuAmountUnresolved ? "不足している献立の分量を登録してください"
+    : hasOutput ? "帳票を確認し、注文を確定してください" : "保存した注文から帳票を作成してください";
+  const create = (<Button className="btn primary workflow-ordinary-control" type="button" onClick={runBagging} disabled={Boolean(busy || displayLoading || displayReadyRef.current !== "output" || menuAmountUnresolved || pendingQuantityKeys.size || !workflow?.saved_sheet_id)}>
                 出力確認を作成
-              </Button>
-              <Button className="btn primary workflow-ordinary-control" type="button" onClick={finalConfirm} disabled={Boolean(busy || displayLoading || displayReadyRef.current !== "output" || (workflow?.state !== "confirmed" && (menuAmountUnresolved || pendingQuantityKeys.size || !workflow?.output_bundle_id)))}>
+              </Button>);
+  const finish = (<Button className="btn primary workflow-ordinary-control" type="button" onClick={finalConfirm} disabled={Boolean(busy || displayLoading || displayReadyRef.current !== "output" || (workflow?.state !== "confirmed" && (menuAmountUnresolved || pendingQuantityKeys.size || !workflow?.output_bundle_id)))}>
                 {workflow?.state === "confirmed" ? "一覧にもどる" : "確定して一覧にもどる"}
-              </Button>
+              </Button>);
+  return (<section className="panel">
+          <h2 className="task-caption">確定・出力</h2>
+          <header className="panel-header">
+            <div><strong className="task-prompt">{prompt}</strong></div>
+            <div className="row-actions">
+              {blocked ?
+                (!workflow?.saved_sheet_id && !needsQuantity ? <Button onClick={() => controller.setVisibleStep(workflow?.selected_ocr_result_id ? 3 : 2)}>注文確認へ戻る</Button> : null)
+                : hasOutput || confirmed ? finish : create}
+              <details className="work-details"><summary>その他の出力操作</summary>
+                {blocked ? <>{create}{finish}</> : hasOutput || confirmed ? create : finish}
+              </details>
             </div>
           </header>
           {pendingQuantityKeys.size || quantityOutputBlocked ? <div role="status" className="notice warning">
@@ -29,7 +40,7 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
           {displayLoading ? <p role="status">保存出力を取得中...</p> : null}
           {inspection?.bagging_result ? (
             <div className="result-summary">
-              <h3>袋分け結果</h3>
+              <details className="work-details"><summary>袋分け結果（{bagRows.length}袋）</summary>
               <div className="summary-grid summary-grid--compact">
                 <div className="summary-primary-card">
                   <span className="field-label">対象行</span>
@@ -68,15 +79,12 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
               ) : (
                 <p className="subtle">数量行がありません。</p>
               )}
+              </details>
             </div>
-          ) : (
-            <div className="empty-result-panel">
-              <p className="subtle">出力確認はまだ作成されていません。保存済みシートから出力確認を作成してください。</p>
-            </div>
-          )}
+          ) : null}
           {inspection?.output_bundle ? (
             <div className="result-summary">
-              <h3>出力</h3>
+              <details className="work-details"><summary>出力日時・管理情報</summary>
               <div className="summary-grid summary-grid--compact">
                 <div className="summary-primary-card">
                   <span className="field-label">出力状態</span>
@@ -91,6 +99,7 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
                   <p className="summary-value">{formatDateTime(String(inspection.output_bundle.created_at || ""))}</p>
                 </div>
               </div>
+              </details>
               <div className="outputs">
                 <div className="output-card">
                   <span className="output-link">ラベルCSV</span>
@@ -164,10 +173,6 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
                 </details>
               ) : null}
             </div>
-          ) : (
-            <div className="empty-result-panel">
-              <p className="subtle">出力確認はまだ作成されていません。保存済みシートから出力確認を作成してください。</p>
-            </div>
-          )}
+          ) : null}
         </section>);
 }

@@ -896,7 +896,7 @@ export function useOrderWorkflowController() {
       canEditRecognitionReview, beginRecognitionEdit, closeRecognitionReview,
     },
     contextPanel: {
-      orderId, workflow, orderDetail, faxHistoryLoading, contextForm, setContextForm, weekDraft,
+      setVisibleStep, orderId, workflow, orderDetail, faxHistoryLoading, contextForm, setContextForm, weekDraft,
       weekOptions, weekOptionsLoading, weekOptionsError, facilityOptions, facilityOptionsLoading,
       facilityOptionsError, facilityTemplateStatus, facilityTemplateColumnDraft, facilityTemplateMessage,
       facilityTemplateSaving, showFacilityTemplateEditor, setShowFacilityTemplateEditor,
@@ -938,7 +938,7 @@ export function useOrderWorkflowController() {
       anomalyCellMap, autoEditCellMap, flushPendingSheetCellEdits, updateSheetCell, handleSheetInputKeyDown,
     },
     outputPanel: {
-      orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked,
+      setVisibleStep, orderId, workflow, inspection, displayLoading, displayReadyRef, busy, quantityOutputBlocked,
       downloadMessage, outputPreview, outputPreviewMessage, outputPreviewLoading, menuAmountUnresolved,
       bagRows, bagSummaryGroups, pendingQuantityKeys, jumpToQuantityReview, runBagging, finalConfirm,
       openOutput, openHtmlOutput, outputPreviewLabels, loadOutputPreview,

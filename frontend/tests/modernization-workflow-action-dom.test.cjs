@@ -859,3 +859,24 @@ for (const mode of ['saved', 'missing', 'old', 'other-document']) {
     } finally {await h.close();}
   });
 }
+
+test('work guidance keeps technical history and bulk controls closed while exposing the next check', async () => {
+  const f = await setup();
+  try {
+    const doc = f.h.document;
+    const closed = el => Boolean(el.closest('details:not([open])'));
+    assert.ok(closed(doc.querySelector('.lineage-summary')));
+    assert.ok(closed(doc.querySelector('.summary-grid--order-info')));
+    assert.ok(closed(f.h.button('列全体へ入力')));
+    assert.ok(closed(f.h.button('AI自動補正を提案')));
+    const main = doc.querySelector('.task-primary button');
+    assert.ok(main && !closed(main));
+    assert.match(main.textContent,/異常チェック|シート確認|シートを保存/);
+    assert.equal(doc.querySelectorAll('.step-nav [aria-current=step]').length,1);
+    assert.ok(!closed(doc.querySelector('.sheet-table')));
+    await f.h.settle(() => f.probe.current.setVisibleStep(1));
+    assert.ok(closed(f.h.button('OCR選択を解除')));
+    assert.ok(!closed(doc.querySelector('.next-task h2')));
+    assert.equal(f.t.calls.filter(call => call.method === 'post').length,0);
+  } finally {await f.h.close();}
+});

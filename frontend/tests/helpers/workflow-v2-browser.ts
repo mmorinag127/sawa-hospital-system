@@ -391,7 +391,15 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
   });
 
   await page.goto(`${baseUrl}/orders/${orderId}${options.entryPath === "legacy" ? "" : "/workflow-v2"}`);
-  if (options.workflow?.output_bundle_id) await expect(page.getByRole("region", { name: "出力生成記録", exact: true })).toBeVisible();
+  if (options.workflow?.output_bundle_id) {
+    const history = page.getByText("過去の出力", {exact:true});
+    await expect(history).toBeVisible();
+    const record = page.getByRole("region", { name: "出力生成記録", exact: true });
+    await expect(record).toBeHidden();
+    await history.click();
+    await expect(record).toBeVisible();
+    await history.click();
+  }
   return {
     orderId,
     requestCounts,
@@ -400,4 +408,10 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
     workflow: workflowPayload,
     sheet: sheetPayload,
   };
+}
+
+export async function openFaxSettings(page: Page) {
+  const settings = page.locator("details.fax-settings");
+  await expect(settings).toBeVisible();
+  if (!(await settings.evaluate(el => el.hasAttribute("open")))) await settings.locator(":scope > summary").click();
 }

@@ -9,6 +9,7 @@ export function SheetReviewTools({ sheetPayload, busy, message, error, ocrConfid
   "sheetPayload" | "busy" | "message" | "error" | "ocrConfidenceDisplayMode" | "setOcrConfidenceDisplayMode" | "sheetAutoEditResult" | "selectedAutoEditIndex" | "selectedAnomalyIndex" | "columnFillTarget" | "setColumnFillTarget" | "columnFillValue" | "setColumnFillValue" | "swapLeftColumn" | "setSwapLeftColumn" | "swapRightColumn" | "setSwapRightColumn" | "quantityColumnOptions" | "anomalyReview" | "anomalyWarnings" | "ocrOverlayItemMap" | "selectAnomalyWarning" | "selectAutoEditPatch" | "fillQuantityColumn" | "swapQuantityColumns" | "applyVisibleOcrSuggestions" | "applySingleSheetAutoEditPatch" | "dismissSingleSheetAutoEditPatch" | "applySingleAnomalyCorrection" | "dismissSingleAnomalyWarning">) {
   if (!sheetPayload) return null;
   return (<div className="sheet-toolbar">
+                  <details className="work-details"><summary>列の一括編集・読み取り設定</summary>
                   <div className="toolbar-row">
                     <Button className="btn ghost workflow-ordinary-control" type="button" onClick={applyVisibleOcrSuggestions} disabled={!ocrOverlayItemMap.size || Boolean(busy)}>
                       表示中提案を採用
@@ -61,6 +62,7 @@ export function SheetReviewTools({ sheetPayload, busy, message, error, ocrConfid
                   <p className="subtle">
                     raw {Number(sheetPayload.ocr_numeric_cell_summary?.raw_ocr_numeric_count || 0)} / accepted {Number(sheetPayload.ocr_numeric_cell_summary?.accepted_count || 0)} / deterministic {Number(sheetPayload.ocr_numeric_cell_summary?.deterministic_candidate_count || 0)} / weak {Number(sheetPayload.ocr_numeric_cell_summary?.weak_candidate_count || 0)}
                   </p>
+                  </details>
                   {sheetAutoEditResult ? (
                     <div className="llm-review-panel">
                       <div className="llm-review-header">

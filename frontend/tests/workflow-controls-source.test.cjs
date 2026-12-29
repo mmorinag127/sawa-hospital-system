@@ -37,7 +37,9 @@ test('unmodified mutation and owner declarations remain exact', () => {
   const normalized = live.replace(/(const (?:runOcr|selectOcr|deleteOcr) = [^\n]*?=>) \{\n    const \{ [^\n]+? \} = runtime;\n    return (runAction\([\s\S]*?\);)\n  \};/g,
     '$1 $2');
   assert.deepEqual(declarations(normalized, names),
-    declarations(cp.execFileSync('git', ['show', '9e3b6793:' + filename], {cwd: root, encoding: 'utf8'}), names));
+    declarations(cp.execFileSync('git', ['show', '9e3b6793:' + filename], {cwd: root, encoding: 'utf8'})
+      .replace('successMessage: ocrRunMode === "llm" ? "Step1 AI OCR run が開始しました" : "Step1 OCR run が開始しました"',
+        'successMessage: "FAXの読み取りを開始しました"'), names));
   const lineage = [base, migration, '4c33813', 'ded7f15', 'bdbc6de', '91d293c', '3c5a9ca', 'd26febd', 'd4b7d36', '227cae9', '2a180d57', 'HEAD'];
   for (let i = 1; i < lineage.length; i++)
     cp.execFileSync('git', ['merge-base', '--is-ancestor', lineage[i - 1], lineage[i]], { cwd: root });

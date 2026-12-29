@@ -17,12 +17,25 @@ import { OriginalPdfPanel } from "./OriginalPdfPanel";
 
 export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">) {
   const { orderId, workflow, orderDetail, faxHistoryLoading, contextForm, setContextForm, weekDraft, weekOptions, weekOptionsLoading, weekOptionsError, facilityOptions, facilityOptionsLoading, facilityOptionsError, facilityTemplateStatus, facilityTemplateColumnDraft, facilityTemplateMessage, facilityTemplateSaving, showFacilityTemplateEditor, setShowFacilityTemplateEditor, facilityTemplateSwapLeft, setFacilityTemplateSwapLeft, facilityTemplateSwapRight, setFacilityTemplateSwapRight, expandedCellCopyMode, expandedCellCopySaving, showExceptionRange, setShowExceptionRange, customWeekRangeStart, setCustomWeekRangeStart, customWeekRangeEnd, setCustomWeekRangeEnd, setQuadReview, setManualQuadPoints, setFaxRotation, pdfError, busy, setSelectedDocumentId, error, ocrRunMode, setOcrRunMode, llmProvider, setLlmProvider, llmPromptPreset, setLlmPromptPreset, llmModelMode, setLlmModelMode, llmCustomModel, setLlmCustomModel, ocrPrompt, setOcrPrompt, documentVersionOptions, effectiveSelectedDocumentId, effectiveFaxRotation, workingInputGenerationRef, pdfUrl, navigation, confirmWorkflowReplacement, beginWorkflowEditorEdit, selectedWeekValue, contextSuggestion, contextFacilityResolution, contextReady, workflowContextConfirmed, ocrPrerequisiteBlockers, selectedFacility, workflowFacilityLabel, contextFacilityLabel, facilityTemplateMissing, facilityTemplateDirty, facilityTemplateQuantitySummary, facilityTemplateColumnsUnresolved, facilityTemplateReadyForOcr, applyWeekValue, applyCanonicalFacilityContext, applyContextSuggestion, loadFaxHistoryPage, confirmContext, applySelectedFacilityTemplateColumnSwap, appendFacilityTemplateColumn, saveFacilityTemplateColumns, updateExpandedCellCopyMode, applyCustomWeekRange, runOcr, resetOcrSelection, restoreOcrSelection, selectedFaxVersionLabel } = controller;
+  const reviewing = Boolean(workflow?.ocr_job?.fax_template_proposal?.source && workflow.state === "ocr_failed");
+  const reading = workflow?.state === "ocr_running";
+  const configured = workflow?.state !== "not_initialized" && workflowContextConfirmed && contextReady && workflow?.facility_id === contextForm.facility_id
+    && selectedWeekValue === weekValueFromRange(workflow.week_start, workflow.week_end);
+  const ready = configured && contextFacilityResolution.status === "ready" && facilityTemplateReadyForOcr && !ocrPrerequisiteBlockers.length;
+  const existing = ready && !reviewing && !reading && Boolean(workflow?.selected_ocr_result_id || workflow?.completed_fax_result_id)
+    && effectiveSelectedDocumentId === workflow?.ocr_job?.selected_document_id;
+  const readButton = (
+    <Button className="btn primary workflow-ordinary-control" type="button" onClick={runOcr}
+      disabled={Boolean(busy || reading || !ready)}>FAXを読み取る</Button>
+  );
   return (<section className="panel">
-          <p className="step-tag">Step1</p>
-          <header className="panel-header">
+          <header className="panel-header next-task">
             <div>
-              <h2>FAX受付</h2>
-              <p className="subtle">原本PDFを確認し、施設と週設定を完了してください。OCR再実行は選択中のFAX PDFを入力にします。</p>
+              <span className="task-caption">{reviewing ? "原本の照合" : reading ? "処理中" : "次にすること"}</span>
+              <h2>{reviewing ? "原本と見出しを見比べてください" : reading ? "FAXを読み取っています" :
+                existing ? "読み取り済みの注文を確認できます" : facilityTemplateMissing ? "施設の帳票を登録してください" :
+                !contextReady ? "施設と対象週を選んでください" : !configured ? "施設と対象週を確認して保存してください" :
+                !ready ? "読み取り前に設定を確認してください" : "このFAXを読み取りますか？"}</h2>
             </div>
             {pdfUrl ? (
               <a className="ghost-link" href={pdfUrl} target="_blank" rel="noreferrer">
@@ -32,6 +45,13 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
               <span className="subtle">{pdfError || "PDFを読み込み中..."}</span>
             )}
           </header>
+          {ready && !reviewing && !reading && <div className="next-actions">
+            {existing ? <Button type="button" className="btn primary workflow-ordinary-control"
+              onClick={() => controller.setVisibleStep(workflow?.selected_ocr_result_id ? 3 : 2)}>注文確認に戻る</Button> : readButton}
+          </div>}
+          <details className="work-details fax-settings"
+            open={!ready && !reviewing && !reading}>
+            <summary>{reviewing || reading ? "受付設定・読み取りの詳細" : ready ? "施設・対象週・FAXを変更" : "施設と対象週の設定"}</summary>
           <div className="step1-facility-block">
             {documentVersionOptions.length > 1 ? (
               <label className="field">
@@ -65,6 +85,7 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
               <Button type="button" disabled={faxHistoryLoading || Boolean(busy)}
                 onClick={() => void loadFaxHistoryPage()}>{faxHistoryLoading ? "取得中..." : "過去のFAXを表示"}</Button>
             ) : null}
+            <details className="work-details"><summary>登録済みの設定と選択内容</summary>
             <div className="step1-current-strip">
               <div className="step1-current-pills">
                 <span>現在: {workflowFacilityLabel}</span>
@@ -76,6 +97,7 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                 <span>{formatWeekLabel(selectedWeekValue || "") || "週未選択"}</span>
               </div>
             </div>
+            </details>
             <div className="step1-control-grid">
               <div className="step1-control-column">
                 {contextSuggestion ? (
@@ -211,6 +233,7 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
               <Button className="btn primary workflow-ordinary-control" type="button" onClick={confirmContext} disabled={Boolean(busy || !contextReady || facilityTemplateMissing)}>
                 {facilityTemplateMissing ? "先にテンプレート登録" : contextReady ? "設定を保存" : "施設と週を選択"}
               </Button>
+              <details className="work-details"><summary>読取オプション</summary>
               <label className="toolbar-field expanded-cell-toggle">
                 <span>拡大セルコピー</span>
                 <NativeSelect disableUnderline className="workflow-ordinary-control"
@@ -229,20 +252,7 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                   onChange={(event) => { ++workingInputGenerationRef.current; setFaxRotation(event.target.checked ? 180 : 0); }} />
                 FAXを上下反転（180度回転）
               </label>
-              <Button
-                className="btn workflow-ordinary-control"
-                type="button"
-                onClick={runOcr}
-                disabled={Boolean(
-                  busy
-                  || !workflowContextConfirmed
-                  || contextFacilityResolution.status !== "ready"
-                  || !facilityTemplateReadyForOcr
-                  || ocrPrerequisiteBlockers.length > 0
-                )}
-              >
-                FAXを読み取る
-              </Button>
+              </details>
               <details><summary>読取結果の復旧</summary><Button type="button" className="btn ghost workflow-ordinary-control"
                 disabled={Boolean(busy) || !workflow?.revision || workflow?.state === "ocr_running"}
                 onClick={resetOcrSelection}>OCR選択を解除</Button></details>
@@ -270,6 +280,8 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
               <p className="workflow-warning">{canonicalFacilityResolutionMessage(contextFacilityResolution)}</p>
             ) : null}
             {contextForm.facility_id && !facilityTemplateMissing ? (
+              <details className="work-details" open={facilityTemplateDirty || facilityTemplateColumnsUnresolved}>
+                <summary>施設の列設定</summary>
               <div className="facility-template-editor">
                 <div className="facility-template-editor-header">
                   <div>
@@ -343,14 +355,11 @@ export function ContextPanel({ controller }: WorkflowPanelProps<"contextPanel">)
                   </div>
                 ) : null}
               </div>
-            ) : null}
-            {!workflow?.facility_id || !workflow?.week_start || !workflow?.week_end ? (
-              <div className="warning-banner">
-                {!workflow?.facility_id ? <p>この注文は施設が未設定です。OCR実行前に施設設定が必要です。</p> : null}
-                {!workflow?.week_start || !workflow?.week_end ? <p>この注文は週が未設定です。OCR実行前に週設定が必要です。</p> : null}
-              </div>
+              </details>
             ) : null}
           </div>
+          {(!ready || reviewing || reading || existing) && readButton}
+          </details>
           <OriginalPdfPanel
             pdfError={controller.pdfError}
             pdfUrl={controller.pdfUrl}

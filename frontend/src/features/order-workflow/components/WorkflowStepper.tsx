@@ -9,6 +9,7 @@ export function WorkflowStepper({ visibleStep, setVisibleStep, stepLabels }: Pic
         {stepLabels.map((item, index) => (
           <Button
             key={item.step}
+            aria-current={(visibleStep < 2 ? 0 : visibleStep < 4 ? 1 : 2) === index ? "step" : undefined}
             className={(`step-nav-btn ${(visibleStep < 2 ? 0 : visibleStep < 4 ? 1 : 2) === index ? "active" : ""}`) + " workflow-ordinary-control"}
             type="button"
             onClick={() => setVisibleStep(item.step)}

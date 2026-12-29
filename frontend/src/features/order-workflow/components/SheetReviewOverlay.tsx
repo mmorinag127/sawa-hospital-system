@@ -10,15 +10,8 @@ export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode
                 <div className="preview-header">
                   <div>
                     <span className="field-label">
-                      {ocrPreviewMode === "sheet" ? "シート確認" : ocrPreviewMode === "overlay" ? "OCR Overlay" : "原本PDF"}
+                      {ocrPreviewMode === "sheet" ? "シート確認" : ocrPreviewMode === "overlay" ? "読み取り結果" : "原本PDF"}
                     </span>
-                    <p className="subtle">
-                      {ocrPreviewMode === "sheet"
-                        ? "現在のシート値を対象セル右上に重ねて確認します。"
-                        : ocrPreviewMode === "overlay"
-                          ? "現在セルに対応する行・列をoverlay上に表示します。"
-                          : "原本FAX PDFを確認します。カーソル表示はoverlay/シート確認時だけ有効です。"}
-                    </p>
                   </div>
                   <div className="preview-header-actions">
                     <div className="preview-mode-toggle" aria-label="注文確認の原本表示">

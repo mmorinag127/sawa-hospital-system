@@ -39,7 +39,7 @@ export function OrderWorkflowStyles() {
           justify-content: space-between;
           align-items: flex-start;
           gap: 24px;
-          padding: 32px 36px 18px;
+          padding: 16px 24px 10px;
         }
         .order-workflow-v2-root .eyebrow {
           color: #6f6a5a;
@@ -82,7 +82,7 @@ export function OrderWorkflowStyles() {
           align-items: start;
           display: grid;
           gap: 12px;
-          grid-template-columns: minmax(220px, 0.9fr) minmax(420px, 2.8fr) auto;
+          grid-template-columns: minmax(0, 1fr) auto;
           padding: 16px 22px;
         }
         .order-workflow-v2-root .state-panel-main h2 {
@@ -1704,6 +1704,57 @@ export function OrderWorkflowStyles() {
             margin-left: 16px;
             margin-right: 16px;
           }
+        }
+        .order-workflow-v2-root .order-identity,
+        .order-workflow-v2-root .next-actions {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 10px 18px;
+        }
+        .order-workflow-v2-root .order-identity { color: #50665f; font-size: 14px; }
+        .order-workflow-v2-root .order-identity strong { font-size: 17px; color: #183f35; }
+        .order-workflow-v2-root .state-panel-main { min-width: 0; }
+        .order-workflow-v2-root .state-panel-main h2 { margin: 16px 0 8px; }
+        .order-workflow-v2-root .state-panel .notice { margin: 8px 0 0; overflow-x: auto; }
+        .order-workflow-v2-root .state-panel .notice ul { padding-left: 20px; font-size: 17px; }
+        .order-workflow-v2-root .task-prompt { display: block; font-size: 19px; line-height: 1.5; }
+        .order-workflow-v2-root .task-caption {
+          display: block;
+          margin-bottom: 5px;
+          color: #206353;
+          font-size: 13px;
+          font-weight: 700;
+        }
+        .order-workflow-v2-root .task-action,
+        .order-workflow-v2-root .task-primary .MuiButton-root {
+          cursor: pointer;
+          border: 0;
+          border-radius: 9px;
+          background: #145948;
+          color: white;
+          padding: 11px 18px;
+          font: inherit;
+          font-weight: 700;
+        }
+        .order-workflow-v2-root .task-action:disabled,
+        .order-workflow-v2-root .task-primary .MuiButton-root:disabled { opacity: .55; cursor: default; }
+        .order-workflow-v2-root .work-details > summary,
+        .order-workflow-v2-root .notice > details > summary {
+          padding: 8px 0;
+          cursor: pointer;
+          font-size: 14px;
+          font-weight: 600;
+          color: #365f56;
+        }
+        .order-workflow-v2-root .work-details[open] { min-width: 0; max-width: 100%; }
+        .order-workflow-v2-root .order-info[open] { grid-column: 1 / -1; }
+        .order-workflow-v2-root .order-info .state-actions { flex-direction: row; flex-wrap: wrap; }
+        .order-workflow-v2-root .step3-top-actions-left:has(details[open]) { flex-wrap: wrap; }
+        .order-workflow-v2-root .step3-top-actions-left details[open] { flex-basis: 100%; }
+        @media (max-width: 820px) {
+          .order-workflow-v2-root .state-panel { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+          .order-workflow-v2-root .next-task { flex-wrap: wrap; }
         }
       `}</style>;
 }
