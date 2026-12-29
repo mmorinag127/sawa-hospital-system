@@ -61,7 +61,9 @@ for (const mode of ["unresolved", "resolved", "post-error"]) {
       await route.fulfill({ status: 200, json });
     });
     await page.goto(`/hospital/orders/${orderId}/workflow-v2`);
+    await page.locator("details.order-info > summary").click();
     await expect(page.getByText("Owned recovery loaded")).toBeVisible();
+    await page.getByText("その他の出力操作", {exact: true}).click();
     const bagging = page.getByRole("button", { name: "出力確認を作成", exact: true });
     const confirm = page.getByRole("button", { name: "確定して一覧にもどる", exact: true });
     if (latestResolved) {

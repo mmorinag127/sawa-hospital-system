@@ -20,7 +20,7 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
   const {faxReviewPending, workflowInputReady, sheetDirty, sheetConflict, effectiveSelectedDocumentId} = controller;
   return (<section className="panel state-panel">
         <div className="state-panel-main">
-          {faxReviewPending && <h2>{currentStateLabel}</h2>}
+          {(faxReviewPending || workflow?.ocr_job?.status === "failed") && <h2>{currentStateLabel}</h2>}
           {faxReviewPending && workflow ? (
             <FaxTemplateReview key={JSON.stringify([orderId,workflow.revision,workflow.ocr_job?.fax_template_proposal?.digest])}
               workflow={workflow} refresh={() => refreshAll()}
@@ -93,7 +93,7 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
           {quantityContentEditable && !workflow?.saved_sheet_id ? <Button className="btn ghost workflow-ordinary-control" disabled={Boolean(busy)} onClick={() => setVisibleStep(workflow?.selected_ocr_result_id ? 3 : 2)}>注文確認を開く</Button> : null}
         </div>
         <details className="work-details order-info">
-          <summary>注文の詳細・履歴</summary>
+          <summary>{workflowInputReady ? "注文の詳細・履歴" : "注文情報を読み込んでいます"}</summary>
           <div className="order-identity">
             <strong>{workflowFacilityLabel}</strong>
             <span>{formatWeekLabel(weekValueFromRange(workflow?.week_start, workflow?.week_end)) || "週未設定"}</span>

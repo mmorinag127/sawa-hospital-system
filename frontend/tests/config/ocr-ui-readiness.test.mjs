@@ -37,7 +37,7 @@ async function setup() {
 test('production DOM reproduces early STEP2 click being reset by delayed workflow effect', async () => {
   const f = await setup();
   try {
-    assert.equal(f.h.document.querySelector('.state-panel-main > p.subtle').textContent, 'workflow-v2 を読み込み中です。');
+    assert.equal(f.h.document.querySelector('.order-info > summary').textContent, '注文情報を読み込んでいます');
     assert.equal(f.button().disabled, false);
     await f.h.click(f.button());
     assert.ok(f.h.document.querySelector('.step-nav button.active').textContent.includes('注文確認'));

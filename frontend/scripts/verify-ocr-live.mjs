@@ -68,10 +68,20 @@ export async function waitForWorkflowReadiness({page, expect, inspection, order,
   assert.equal(inspection.workflow.order_id, identity.orderId);
   assert.ok(Number.isInteger(revision));
   assert.equal(inspection.workflow.revision, revision);
-  const headline = page.locator('.state-panel-main > p.subtle');
+  const headline = page.locator('.order-info > summary');
   await expect(headline).toBeVisible();
   await expect(headline).toHaveText(/\S/);
-  await expect(headline).not.toHaveText('workflow-v2 を読み込み中です。');
+  await expect(headline).not.toHaveText('注文情報を読み込んでいます');
+}
+
+async function openOcrHistory(page) {
+  const closed = page.locator('.workflow-navigation:not([open]) > summary');
+  if (await closed.count()) await closed.click();
+  await page.locator('.step-nav button').filter({hasText: '注文確認'}).click();
+  const recovery = page.locator('.step3-panel details:not([open]) > summary').filter({hasText: 'シートの復旧'});
+  if (await recovery.count()) await recovery.click();
+  const history = page.locator('.step3-panel button').filter({hasText: '読取履歴を開く'});
+  if (await history.count()) await history.click();
 }
 
 export async function readLiveCandidate({ inspection, workflow, identity, page, readDetail, readCandidates, requireUnselected = false }) {
@@ -82,7 +92,7 @@ export async function readLiveCandidate({ inspection, workflow, identity, page, 
   if (requireUnselected) assert.equal(workflow.selected_ocr_result_id, null);
   const pendingCandidates = inspection.display_scope === 'ocr' && inspection.loaded_sections?.includes('ocr')
     ? Promise.resolve(inspection) : readCandidates?.();
-  await page.locator('.step-nav button').filter({ hasText: 'OCR選択' }).click();
+  await openOcrHistory(page);
   if (pendingCandidates) {
     const displayed = await pendingCandidates;
     assert.equal(displayed.order_id, identity.orderId);
@@ -555,7 +565,7 @@ export async function verifyOcrBrowser({ origin, token, identity, source, output
         }
       }
       diagnostics.begin('open-step2');
-      await page.locator('.step-nav button').filter({hasText: 'OCR選択'}).click();
+      await openOcrHistory(page);
       diagnostics.begin('verify-review-controls');
       const card = page.locator('.ocr-card').filter({hasText: identity.evidenceId});
       await expect(card.getByRole('alert')).toContainText(`${accepted ? '確認済み' : '要確認'}: ${identity.review.count}セル`);

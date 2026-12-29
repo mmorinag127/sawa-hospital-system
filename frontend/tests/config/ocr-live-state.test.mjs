@@ -70,13 +70,14 @@ function fixture(selected, mutate = () => {}, failure = null,
       filter: () => locator(name), locator: child => locator(name === 'details.json-details' ? `raw-${child}` : 'image-parent'),
       getByRole: (role, options = {}) => locator(options.name || role),
       getByLabel: label => locator(label), getByText: label => locator(label),
-      count: async () => name === 'input[type="password"]' ? 0 : 1,
+      count: async () => name.startsWith('.step3-panel') || name === 'input[type="password"]' ? 0 : 1,
       innerText: async () => name === 'raw-pre' ? JSON.stringify(inspection()) : text(),
       getAttribute: async () => evidence.overlay_url,
       evaluate: async fn => fn({complete: true, naturalWidth: 100, naturalHeight: 80}),
       screenshot: async options => {screenshots.push(options.path);}, scrollIntoViewIfNeeded: async () => {},
       async click() {
         clicks.push(name);
+        if (name === '.workflow-navigation:not([open]) > summary') return;
         if (name === 'raw-summary') {
           rawOpen = !rawOpen;
           if (rawOpen) respond(base + '/workflow-v2/inspection?history_details=true', inspection());
@@ -132,11 +133,11 @@ function fixture(selected, mutate = () => {}, failure = null,
         const message = String(job.error_user_message || job.error_detail || job.error_message || job.error || '').trim();
         assert.equal(`OCR失敗: ${message}`, value);
       } else {
-        assert.equal(loc.name, '.state-panel-main > p.subtle');
+        assert.equal(loc.name, '.order-info > summary');
         assert.match('synthetic loaded workflow', value);
       }
     },
-    not: {toHaveText: async value => {assert.equal(loc.name, '.state-panel-main > p.subtle'); assert.notEqual('synthetic loaded workflow', value);}},
+    not: {toHaveText: async value => {assert.equal(loc.name, '.order-info > summary'); assert.notEqual('synthetic loaded workflow', value);}},
     toContainText: async value => {
       const actual = loc.name === 'deploy version' ? 'c'.repeat(40) : loc.name === 'image-parent'
         ? '読み取り原文: 「1」 認識画像は白紙ですが、文字が読み取られています' : text();
