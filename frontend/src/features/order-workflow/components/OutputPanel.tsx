@@ -40,7 +40,7 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
           {displayLoading ? <p role="status">保存出力を取得中...</p> : null}
           {inspection?.bagging_result ? (
             <div className="result-summary">
-              <details className="work-details"><summary>袋分け結果（{bagRows.length}袋）</summary>
+              <h3>袋分け結果</h3>
               <div className="summary-grid summary-grid--compact">
                 <div className="summary-primary-card">
                   <span className="field-label">対象行</span>
@@ -79,7 +79,6 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
               ) : (
                 <p className="subtle">数量行がありません。</p>
               )}
-              </details>
             </div>
           ) : null}
           {inspection?.output_bundle ? (
