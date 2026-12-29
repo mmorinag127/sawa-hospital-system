@@ -476,7 +476,13 @@ export function useOrderWorkflowController() {
 
   const geometryReviewPending = workflow?.state === "ocr_failed" && Boolean(geometryReviewStep);
 
-  const visibleWorkflowBlockers = geometryReviewPending
+  const faxReviewPending = Boolean(workflow?.order_id === orderId && workflow?.state === "ocr_failed"
+    && !ocrBindingError && (workflow.ocr_job?.fax_template_proposal
+      || workflow.ocr_job?.error === "fax_template_review_required"
+      || workflowBlockers.includes("fax_template_review_required")));
+  const visibleWorkflowBlockers = faxReviewPending
+    ? workflowBlockers.filter(item => item !== "fax_template_review_required")
+    : geometryReviewPending
     ? workflowBlockers.filter((item) => item !== workflow?.ocr_job?.error
       && item !== workflow?.ocr_job?.error_detail)
     : workflowBlockers;
@@ -485,7 +491,7 @@ export function useOrderWorkflowController() {
     && workflow?.ocr_job?.result_state === "review_required"
     && ocrJobRecoveryAction === "review_recognition_cells";
 
-  const currentStateLabel = quantityContentEditable && workflow?.state === "ocr_failed"
+  const currentStateLabel = faxReviewPending ? "FAXの見出し変更の確認待ち" : quantityContentEditable && workflow?.state === "ocr_failed"
     ? "Step2: シートを作成できます"
     : geometryReviewPending ? "原本の位置確認待ち" : recognitionReviewPending ? "Step2: 読み取り結果の確認待ち" : stateLabel(workflow?.state);
 
@@ -879,6 +885,7 @@ export function useOrderWorkflowController() {
       selectOcr, deleteOcr,
     },
     workflowStatusPanel: {
+      faxReviewPending, workflowInputReady, sheetDirty, sheetConflict, effectiveSelectedDocumentId,
       orderId, workflow, ocrResults, inspection, setVisibleStep, busy, setError, selectedOcr, navigation,
       workflowBlockers, commonJobStatus, quantityContentEditable, ocrJobErrorMessage, ocrJobRecoveryAction,
       geometryReviewStep, geometryReviewPending, recognitionReviewPending, currentStateLabel, canReviewQuad,

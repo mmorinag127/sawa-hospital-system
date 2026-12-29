@@ -827,3 +827,35 @@ test('completed Gemini fax advances to editable review once, without saving', as
     assert.equal(probe.current.visibleStep,3);
   } finally { await h.close(); }
 });
+
+for (const mode of ['saved', 'missing', 'old', 'other-document']) {
+  test('FAX header review replaces the generic failure in the status panel: ' + mode, async () => {
+    const f = fixture(), probe = probeFor();
+    f.state.saved = null;
+    const proposal = {facility_id:'facility-A', facility_matches:true, registered_facility:'確認用施設',
+      printed_facility:'確認用施設', digest:'proposal', roles:['quantity','quantity'],
+      registered:[['常食'],['禁食','ゴマアレルギー']], observed:[['常食'],['禁食','その他']],
+      source:mode === 'old' ? undefined : 'bound'};
+    Object.assign(f.state.workflow, {state:'ocr_failed',navigation:{step:1,scope:'summary'},
+      blockers:['fax_template_review_required'],headline:'OCR停止: fax_template_review_required',
+      selected_ocr_result_id:null,saved_sheet_id:null,output_bundle_id:null,
+      ocr_job:{status:'failed',ocr_job_id:'job',workflow_attempt_id:'attempt',
+        selected_document_id:mode === 'other-document' ? 'pdf-B' : PDF,
+        error:'fax_template_review_required',fax_template_proposal:mode === 'missing' ? null : proposal}});
+    const h = await mount('src/pages/orders/[id]/workflow-v2.tsx', {
+      api:f.t.api,probe,route:`/orders/${ORDER}/workflow-v2`});
+    try {
+      await h.waitFor(() => probe.current?.workflow?.revision === 7 && probe.current.effectiveSelectedDocumentId === PDF);
+      const panel = h.document.querySelector('.state-panel');
+      assert.match(panel.textContent,/FAXの見出し変更の確認待ち/);
+      assert.doesNotMatch(h.document.body.textContent,/OCR失敗:|fax_template_review_required/);
+      if (mode === 'missing') assert.match(panel.textContent,/変更案を再取得|取得中/);
+      else {
+        assert.match(panel.textContent,/ゴマアレルギー.*→.*その他/);
+        if (mode === 'old') assert.match(panel.textContent,/数量が保存されていません/);
+        else assert.equal(h.button('見出しの変更を承認して続行').disabled,mode === 'other-document');
+      }
+      assert.equal(f.t.calls.filter(c => c.method === 'post').length,0);
+    } finally {await h.close();}
+  });
+}

@@ -1,17 +1,34 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../../services/apiClient";
 import type { WorkflowV2 } from "../../orders/workflowTypes";
 
-export function FaxTemplateReview({workflow, disabled}: {workflow: WorkflowV2; disabled: boolean}) {
+export function FaxTemplateReview({workflow, disabled, refresh}: {workflow: WorkflowV2; disabled: boolean; refresh: () => Promise<unknown>}) {
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [sameFacility, setSameFacility] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const job = workflow.ocr_job;
   const proposal = job?.fax_template_proposal;
-  if (!proposal || !job?.ocr_job_id || proposal.facility_id !== workflow.facility_id) {
-    return job?.fax_cost_notice ? <p role="alert">FAXのAI利用料に異常があります。管理者は処理履歴を確認してください。</p> : null;
-  }
+  const missing = !proposal || !job?.ocr_job_id || proposal.facility_id !== workflow.facility_id;
+  const requested = useRef(false);
+  const reload = async () => {
+    setError("");
+    setPending(true);
+    try { await refresh(); }
+    catch { setError("変更案を取得できませんでした。通信状態を確認して再取得してください。"); }
+    finally { setPending(false); }
+  };
+  useEffect(() => {
+    if (missing && !requested.current) {
+      requested.current = true;
+      void reload();
+    }
+  }, [missing, refresh]);
+  if (missing) return <section role="status">
+    <p>FAXの変更案を表示できません。保存済みの結果を再取得してください。OCRの再実行は不要です。</p>
+    <button type="button" disabled={pending} onClick={reload}>{pending ? "取得中…" : "変更案を再取得"}</button>
+    {error && <p role="alert">{error}</p>}
+  </section>;
   if (!proposal.source) return <section className="notice warning">
     <strong>旧版で読み取ったため、数量が保存されていません。</strong>
     {proposal.observed.map((path, i) => path.join(" ＞ ") !== proposal.registered[i]?.join(" ＞ ") &&
@@ -44,7 +61,8 @@ export function FaxTemplateReview({workflow, disabled}: {workflow: WorkflowV2; d
     }
   };
   return <section className="notice warning" aria-label="FAXの列定義の確認">
-    <strong>FAXの施設名・見出しを確認してください</strong>
+    <strong>原本と次の変更内容を照合してください</strong>
+    {disabled && <p>編集内容を保存し、読み取り時と同じFAXを選択してから承認してください。</p>}
     {job.fax_cost_notice && <p role="alert">FAXのAI利用料に異常があります。管理者は処理履歴を確認してください。</p>}
     <p>登録施設は「{proposal.registered_facility}」、原本の読取結果は「{proposal.printed_facility}」です。</p>
     {!proposal.facility_matches && <label><input type="checkbox" checked={sameFacility}

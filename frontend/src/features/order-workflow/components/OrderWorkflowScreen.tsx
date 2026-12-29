@@ -1,4 +1,3 @@
-import { FaxTemplateReview } from "./FaxTemplateReview";
 import { ThemeProvider } from "@mui/material/styles";
 import { JobStatus, sawaTheme } from "@sawa/ui";
 import TopNav from "../../../components/TopNav";
@@ -52,11 +51,6 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
       ) : null}
 
       <WorkflowStatusPanel controller={controller.workflowStatusPanel} />
-      {workflow?.order_id === orderId && workflow && !ocrBindingError && (
-        <FaxTemplateReview key={workflow.ocr_job?.ocr_job_id} workflow={workflow}
-          disabled={sheetDirty || !workflowInputReady || workflow.ocr_job?.selected_document_id !== effectiveSelectedDocumentId} />
-      )}
-
       {message ? <div className="notice success">{message}</div> : null}
       {error && !(visibleWorkflowBlockers.includes("menu_amount_unresolved")
         && error === describeWorkflowBlocker("menu_amount_unresolved")) ? <div className="notice error">{error}</div> : null}
@@ -67,7 +61,7 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
           <a href={router.asPath} target="_blank" rel="noopener noreferrer">最新の注文を別タブで開く</a>
         </section>
       ) : null}
-      {ocrJobErrorMessage && (workflow?.ocr_job?.status === "failed" || ocrBindingError) ? (
+      {!controller.workflowStatusPanel.faxReviewPending && ocrJobErrorMessage && (workflow?.ocr_job?.status === "failed" || ocrBindingError) ? (
         <div className={recognitionReviewPending || geometryReviewPending ? "notice warning" : "notice error"}>
           {geometryReviewPending ? <><strong>原本の位置確認待ち</strong> {ocrJobErrorMessage}</> : recognitionReviewPending ? <><strong>読み取り結果の確認待ち</strong><details><summary>認識実行時のエラー詳細</summary>{ocrJobErrorMessage}</details></> : <><strong>{ocrBindingError ? "OCR参照エラー:" : "OCR失敗:"}</strong> {ocrJobErrorMessage}</>}
           {ocrJobRecoveryAction === "review_or_edit_quad" ? (
