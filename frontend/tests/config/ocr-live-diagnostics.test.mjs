@@ -52,6 +52,8 @@ test('original verification asserts, wait and readonly/external gates remain in 
   for (const line of original.split('\n').filter(line => /assert\.|await expect\(|waitForLoadState\('networkidle'\)|allowedExternalUrls\.has|allowedMethods\.has|route\.abort|\.click\(\)/.test(line))) {
     const expected = ['workflowReceipt', 'ocrResultsReceipt', 'orderReceipt'].some(name => line.includes(`assert.equal(${name}.ok, true)`))
       ? '    assert.equal(inspectionReceipt.ok, true);'
+      : line.trim() === "await page.locator('.step-nav button').filter({hasText: 'OCR選択'}).click();"
+      ? "await openOcrHistory(page);"
       : line.includes("item.pathname.endsWith('/workflow-v2')")
       ? line.replace("item.pathname.endsWith('/workflow-v2')", "item.pathname.endsWith('/display')")
       : line.includes('item.pathname === `/api/orders/${identity.orderId}`')
@@ -78,6 +80,9 @@ test('original verification asserts, wait and readonly/external gates remain in 
   assert.ok(firstRequest.includes('url.origin !== expected.origin || url.pathname !== expected.pathname'));
   assert.ok(current.includes('assert.equal(inspection.ocr_candidates.order_id, identity.orderId)'));
   assert.ok(current.includes('assert.ok(Array.isArray(inspection.ocr_candidates.results))'));
+  assert.ok(current.includes("await page.locator('.step-nav button').filter({hasText: '注文確認'}).click();"));
+  assert.ok(current.includes("filter({hasText: '読取履歴を開く'})"));
+  assert.ok(current.includes("if (await history.count()) await history.click();"));
   let offset = 0;
   for (const check of checks) {
     const found = current.indexOf(`diagnostics.begin('${check}')`, offset);
