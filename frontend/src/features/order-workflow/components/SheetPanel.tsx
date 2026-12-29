@@ -18,7 +18,8 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
   useEffect(() => { checkLatest.current = runAnomalyReview; });
   const generation = controller.sheetEditGenerationRef.current;
   const inputKey = JSON.stringify([workflow?.order_id, workflow?.selected_ocr_result_id, generation]);
-  const canCheck = Boolean(!controller.pendingQuantityKeys.size && sheetPayload && workflow?.selected_ocr_result_id && !busy && !displayLoading
+  const canCheck = Boolean(controller.sheetAutoEditResult?.status !== "running"
+    && !controller.pendingQuantityKeys.size && sheetPayload && workflow?.selected_ocr_result_id && !busy && !displayLoading
     && !controller.sheetConflict && !controller.error && !effectiveAnomalyReviewConfirmed);
   useEffect(() => {
     if (!canCheck || checkedInput.current === inputKey) return;

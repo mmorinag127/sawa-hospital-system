@@ -279,6 +279,9 @@ test("workflow-v2 keeps edits made during its own AI job and saves on the return
   await page.getByText("その他の確認・補正", {exact:true}).click();
   await page.getByRole("button", {name: "AI自動補正を提案"}).click();
   await expect(page.getByText("AI自動編集を開始しました", {exact: true})).toBeVisible();
+  await expect.poll(() => Object.keys(mounted.requestCounts).some(key =>
+    key.startsWith("GET ") && key.endsWith(`/orders/${mounted.orderId}/workflow-v2/sheet/auto-edit/AUTO-E2E-001`))).toBe(true);
+  expect(mounted.getWorkflowMutationHeaders()).toHaveLength(1);
   await firstQuantity.fill("123");
   await page.getByRole("button", {name: "異常チェック"}).click();
   await expect(page.getByText(/AI自動編集を実行中です。入力は保持しています/)).toBeVisible();
