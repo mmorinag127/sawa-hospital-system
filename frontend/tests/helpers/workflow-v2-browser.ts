@@ -95,6 +95,7 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
   let nextWorkflowRevision = workflowPayload.revision;
   let autoEditBase: number | null = null;
   const requestCounts: Record<string, number> = {};
+
   const workflowMutationHeaders: Array<{ path: string; ifMatch: string | undefined }> = [];
   let progressRead = false;
   const currentResults = () => progressRead && options.polledOcrResults ? options.polledOcrResults : ocrResults;
@@ -117,6 +118,13 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       return;
     }
 
+    if (path.endsWith("/workflow-v2/bagging") && method === "POST") {
+      expect(route.request().headers()["if-match"]).toBe('"' + workflowPayload.revision + '"');
+      Object.assign(workflowPayload, {revision: ++nextWorkflowRevision, state: "output_review",
+        bagging_result_id: "BAG-E2E-001", output_bundle_id: "BUNDLE-E2E-001"});
+      await route.fulfill({status:200, json: {workflow:workflowPayload}});
+      return;
+    }
     if (path.endsWith("/outputs/history") && method === "GET") {
       const current = currentWorkflow();
       expect(url.searchParams.get("order_id")).toBe(orderId);
@@ -224,8 +232,8 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
             edited_at: "2026-05-22T00:00:00Z",
           } : null,
           pre_save_status: {
-            anomaly_review_confirmed: true,
-            sheet_review_confirmed: true,
+            anomaly_review_confirmed: workflowPayload.pre_save_checks.anomaly_review.confirmed,
+            sheet_review_confirmed: workflowPayload.pre_save_checks.sheet_review.confirmed,
           },
         },
       });
@@ -280,6 +288,7 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
       nextWorkflowRevision += 1;
       workflowPayload.revision = nextWorkflowRevision;
       autoEditBase = nextWorkflowRevision;
+      workflowPayload.pre_save_checks = {anomaly_review:{confirmed:false},sheet_review:{confirmed:false}};
       await route.fulfill({ status: 200, json: { workflow: workflowPayload, job: {
         job_id: "AUTO-E2E-001", order_id: orderId, status: "running", workflow_completion_revision: autoEditBase,
       } } });
@@ -411,7 +420,14 @@ export async function mountWorkflowV2SheetPage(page: Page, options: WorkflowMoun
 }
 
 export async function openFaxSettings(page: Page) {
+  if (!await page.locator("dialog.fax-dialog[open]").count())
+    await page.getByRole("button", { name: "施設・対象週・FAXを変更" }).click();
   const settings = page.locator("details.fax-settings");
   await expect(settings).toBeVisible();
   if (!(await settings.evaluate(el => el.hasAttribute("open")))) await settings.locator(":scope > summary").click();
+}
+
+export async function openWorkflowNavigation(page: Page) {
+  const panel = page.locator("details.workflow-navigation");
+  if (!await panel.evaluate(el => el.hasAttribute("open"))) await panel.locator("summary").click();
 }

@@ -843,6 +843,53 @@ export function useOrderWorkflowController() {
     ? `FAX v${selectedDocumentVersion.version_no}${selectedDocumentVersion.is_current ? " (現行)" : ""}`
     : "現行FAX";
 
+  // Continue only the operation that this operator started on this input.
+  // Opening a saved order alone must never regenerate its outputs.
+  const [continuation, setContinuation] = useState<{
+    action: "save" | "output"; order: string; document: string; revision: number;
+    edit: number; operation: number;
+  } | null>(null);
+  const continuing = useRef(false);
+  const continueAfter = async (action: "save" | "output", command: () => Promise<unknown>) => {
+    if (continuing.current || busy) return;
+    continuing.current = true;
+    const edit = sheetEditGenerationRef.current;
+    const operation = pageOperationGenerationRef.current + 1;
+    try {
+      const completed = await command();
+      const revision = workflowRevisionRef.current?.revision;
+      if (completed === true && revision && pageOperationGenerationRef.current === operation
+        && (action === "output" || edit === sheetEditGenerationRef.current)) {
+        setContinuation({ action, order: orderId, document: effectiveSelectedDocumentId || "",
+          revision, edit: sheetEditGenerationRef.current, operation });
+      }
+    } finally { continuing.current = false; }
+  };
+  const confirmAndSave = () => sheetChecksReady
+    ? continueAfter("output", saveSheet)
+    : continueAfter("save", showSheetReview);
+  const consumed = useRef<typeof continuation>(null);
+  useEffect(() => {
+    if (!continuation || consumed.current === continuation || busy || displayLoading) return;
+    // A revision change clears the ready ref before React publishes displayLoading.
+    if (!error && !sheetConflict && continuation.operation === pageOperationGenerationRef.current
+      && (continuation.action === "save" ? visibleStep === 3 : visibleStep === 4)
+      && displayReadyRef.current !== (continuation.action === "save" ? "sheet" : "output")) return;
+    consumed.current = continuation;
+    setContinuation(null);
+    if (continuation.order !== orderId || continuation.document !== (effectiveSelectedDocumentId || "")
+      || continuation.operation !== pageOperationGenerationRef.current
+      || continuation.edit !== sheetEditGenerationRef.current
+      || continuation.revision !== workflowRevisionRef.current?.revision
+      || error || sheetConflict) return;
+    if (continuation.action === "save") {
+      if (visibleStep === 3 && canSaveSheet) void continueAfter("output", saveSheet);
+      return;
+    }
+    if (visibleStep === 4 && displayReadyRef.current === "output" && workflow?.saved_sheet_id
+        && !workflow.output_bundle_id && workflow.state !== "confirmed" && !menuAmountUnresolved
+        && !pendingQuantityKeys.size && !quantityOutputBlocked) void runBagging();
+  });
   const workflowInputReady = Boolean(workflow && workflow.order_id === orderId && workflowRevisionTokenFromRead(workflow));
 
   return {
@@ -922,7 +969,7 @@ export function useOrderWorkflowController() {
       workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale,
       setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy,
       step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty,
-      step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet,
+      confirmAndSave, sheetEditGenerationRef, sheetConflict, step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet,
       canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode,
       generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank,
       proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, saveSheet, runAnomalyReview,

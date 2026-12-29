@@ -46,7 +46,7 @@ async function setup(reviewStatus = status) {
     'workflow', 'workflowRevisionRef', 'sheetPayload', 'sheetPayloadRef', 'sheetJson', 'sheetDirty', 'sheetDirtyRef',
     'pendingSheetCellEditsRef', 'sheetEditGenerationRef', 'workflowEditorVersionsRef', 'effectiveSelectedDocumentId',
     'contextFacilityResolution', 'visibleStep', 'busy', 'error', 'navigation', 'generateSheetFromSelectedOcr',
-    'refreshAll', 'updateSheetCell', 'getSheetPayloadForAction', 'flushPendingSheetCellEdits', 'saveSheet',
+    'refreshAll', 'updateSheetCell', 'getSheetPayloadForAction', 'flushPendingSheetCellEdits', 'saveSheet', 'runAnomalyReview',
     'runOcr', 'selectOcr', 'deleteOcr', 'confirmContext', 'saveFacilityTemplateColumns', 'finalConfirm', 'setVisibleStep',
     'beginWorkflowEditorEdit', 'hasUnsavedWorkflowInput', 'applyWeekValue', 'contextForm',
     'fillQuantityColumn', 'setColumnFillTarget', 'setColumnFillValue', 'swapQuantityColumns', 'setSwapLeftColumn', 'setSwapRightColumn',
@@ -269,11 +269,19 @@ test('normal own save clears live guard only after successful revision adoption 
   const f = await setup();
   try {
     await pendingCell(f, '0'); confirmation(f, false);
+    f.t.on('post', `${ROOT}/sheet/anomaly-review`, call => {
+      assert.equal(call.config.headers['If-Match'], '"7"');
+      assert.equal(call.body.sheet.rows[0][4], '0');
+      f.state.workflow.revision++;
+      return {data:{workflow:clone(f.state.workflow),pre_save_checks:checks,pre_save_status:status}};
+    });
+    await f.h.settle(() => f.probe.current.runAnomalyReview());
+    assert.equal(f.probe.current.sheetDirtyRef.current, true);
     await f.h.settle(() => f.probe.current.saveSheet());
     const requests = calls(f, 'put', `${ROOT}/sheet`);
-    assert.equal(requests.length, 1); assert.equal(requests[0].config.headers['If-Match'], '"7"');
+    assert.equal(requests.length, 1); assert.equal(requests[0].config.headers['If-Match'], '"8"');
     assert.equal(requests[0].body.sheet.rows[0][4], '0');
-    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 8);
+    assert.equal(f.probe.current.workflowRevisionRef.current.revision, 9);
     assert.equal(f.probe.current.sheetDirtyRef.current, false);
     assert.equal(f.probe.current.navigation.allow('/orders'), true);
     const event = new window.Event('beforeunload', { cancelable: true }); window.dispatchEvent(event);

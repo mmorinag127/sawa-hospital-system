@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mountWorkflowV2SheetPage, openFaxSettings } from "../helpers/workflow-v2-browser";
+import { mountWorkflowV2SheetPage, openFaxSettings, openWorkflowNavigation } from "../helpers/workflow-v2-browser";
 import { secondOrderPreviewPdf } from "../helpers/second-order-preview-pdf";
 
 for (const status of [200, 409] as const) test(`current OCR selection uses the explicit candidate and CAS: ${status}`, async ({ page }) => {
@@ -82,6 +82,7 @@ test("saved OCR history refusal shows its actual reason and retains the selected
   await expect(page.getByText("このOCR結果に紐づく保存済みシート・修正候補・出力の履歴があるため、削除できません。現在選択中のOCRと保存内容は保持しています。", { exact: true })).toBeVisible();
   expect(deletes).toBe(1);
   expect(mounted.workflow.selected_ocr_result_id).toBe("OCR-E2E-001");
+  await openWorkflowNavigation(page);
   await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="3"]')).toHaveValue("1");
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="4"]')).toHaveValue("2");
@@ -90,8 +91,10 @@ test("saved OCR history refusal shows its actual reason and retains the selected
 for (const status of [409, 500] as const) test(`final confirm pending prevents duplicates and rejection retains the order: ${status}`, async ({ page }) => {
   const mounted = await mountWorkflowV2SheetPage(page, { workflowState: "output_review",
     workflow: { saved_sheet_id: "SHEET-E2E-001", bagging_result_id: "BAG-E2E-001", output_bundle_id: "BUNDLE-E2E-001" } });
+  await openWorkflowNavigation(page);
   await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await page.locator('[data-sheet-row="0"][data-sheet-col="3"]').fill("123");
+  await openWorkflowNavigation(page);
   await page.getByRole("button", { name: /Step3.*確定・出力/ }).click();
   await expect(page.getByRole("heading", { name: "確定・出力", exact: true })).toBeVisible();
   let release!: () => void;
@@ -120,6 +123,7 @@ for (const status of [409, 500] as const) test(`final confirm pending prevents d
   await expect(page).toHaveURL(new RegExp(`/orders/${mounted.orderId}/workflow-v2$`));
   await expect(confirm).toBeEnabled();
   expect(calls).toBe(1);
+  await openWorkflowNavigation(page);
   await page.getByRole("button", { name: /Step2.*注文確認/ }).click();
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="3"]')).toHaveValue("123");
   await expect(page.locator('[data-sheet-row="0"][data-sheet-col="4"]')).toHaveValue("2");
@@ -216,6 +220,7 @@ test("an explicitly saved exception period survives stale week options and docum
   await expect.poll(() => writes.length).toBe(1);
   await expect(page.getByLabel("週 (Step1 必須)")).toHaveValue(explicit);
   await page.reload();
+  await openFaxSettings(page);
   await expect(page.getByLabel("週 (Step1 必須)")).toHaveValue(explicit);
   await expect(page.getByLabel("施設 (Step1 必須)")).toHaveValue("FAC-E2E-001");
   expect(writes).toHaveLength(1);

@@ -20,11 +20,6 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
   const {faxReviewPending, workflowInputReady, sheetDirty, sheetConflict, effectiveSelectedDocumentId} = controller;
   return (<section className="panel state-panel">
         <div className="state-panel-main">
-          <div className="order-identity">
-            <strong>{workflowFacilityLabel}</strong>
-            <span>{formatWeekLabel(weekValueFromRange(workflow?.week_start, workflow?.week_end)) || "週未設定"}</span>
-            <span>{orderId}</span>
-          </div>
           {faxReviewPending && <h2>{currentStateLabel}</h2>}
           {faxReviewPending && workflow ? (
             <FaxTemplateReview key={JSON.stringify([orderId,workflow.revision,workflow.ocr_job?.fax_template_proposal?.digest])}
@@ -96,12 +91,14 @@ export function WorkflowStatusPanel({ controller }: WorkflowPanelProps<"workflow
           closeRecognitionReview={controller.closeRecognitionReview} />
           {selectedOcr?.selectable === true && selectedOcr.recognition_acceptance ? <p>読み取り結果は利用者確認済みです。以下は認識実行時のジョブ履歴です。</p> : null}
           {quantityContentEditable && !workflow?.saved_sheet_id ? <Button className="btn ghost workflow-ordinary-control" disabled={Boolean(busy)} onClick={() => setVisibleStep(workflow?.selected_ocr_result_id ? 3 : 2)}>注文確認を開く</Button> : null}
-          {workflow?.state === "ocr_running" ? (
-            <p className="ocr-progress-inline">OCR進捗: {formatOcrProgress(workflow)}</p>
-          ) : null}
         </div>
         <details className="work-details order-info">
           <summary>注文の詳細・履歴</summary>
+          <div className="order-identity">
+            <strong>{workflowFacilityLabel}</strong>
+            <span>{formatWeekLabel(weekValueFromRange(workflow?.week_start, workflow?.week_end)) || "週未設定"}</span>
+            <span>{orderId}</span>
+          </div>
           <p>{currentStateLabel}</p>
           {!faxReviewPending && <p>{workflow?.headline}</p>}
           {commonJobStatus ? faxReviewPending || recognitionReviewPending || quantityContentEditable || geometryReviewPending ? <details><summary>認識ジョブの履歴</summary><JobStatus job={commonJobStatus} showDetails /></details> : <JobStatus job={commonJobStatus} showDetails /> : <span>ジョブ記録未取得</span>}

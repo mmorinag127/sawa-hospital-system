@@ -252,6 +252,7 @@ const { orderId } = runtime;
     unsavedSessionRef.current = quadAuth();
     ++workingInputGenerationRef.current;
     markSheetDirty();
+    runtime.invalidateSheetPreSaveChecks();
     setLocalAnomalyReview((current) => {
       const sourceReview = current || anomalyReview;
       if (!sourceReview) return current;

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { FaxNotes } from "./FaxNotes";
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 
@@ -6,6 +7,18 @@ import type { OrderWorkflowController } from "../types";
 type Props = Pick<OrderWorkflowController, "pdfError" | "ocrPreviewMode" | "setOcrPreviewMode" | "focusedSheetCell" | "setOverlayImageSize" | "overlayImageRef" | "selectedOcr" | "step3PreviewImageUrl" | "step3PreviewPdfUrl" | "canRenderSheetReviewValues" | "sheetReviewItems" | "focusedTargetBox" | "focusedRowBox" | "focusedColumnBox">;
 
 export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode, focusedSheetCell, setOverlayImageSize, overlayImageRef, selectedOcr, step3PreviewImageUrl, step3PreviewPdfUrl, canRenderSheetReviewValues, sheetReviewItems, focusedTargetBox, focusedRowBox, focusedColumnBox }: Props) {
+  useEffect(() => {
+    const image = overlayImageRef.current;
+    if (!image || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (image.naturalWidth) setOverlayImageSize({
+        naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
+        width: image.clientWidth, height: image.clientHeight,
+      });
+    });
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [overlayImageRef, setOverlayImageSize, step3PreviewImageUrl, step3PreviewPdfUrl, ocrPreviewMode]);
   return (<div className="step3-overlay-pane">
                 <div className="preview-header">
                   <div>
@@ -37,7 +50,7 @@ export function SheetReviewOverlay({ pdfError, ocrPreviewMode, setOcrPreviewMode
                         aria-pressed={ocrPreviewMode === "sheet"}
                         onClick={() => setOcrPreviewMode("sheet")}
                       >
-                        シート確認
+                        シート表示
                       </Button>
                     </div>
                     {ocrPreviewMode !== "original" && step3PreviewImageUrl ? (

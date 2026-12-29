@@ -1,3 +1,5 @@
+import { useReviewFit } from "./useReviewFit";
+import { useEffect, useRef, useState } from "react";
 import { editableQuantities, isNumericQuantity, isQuantityField, pendingQuantities, quantityReview } from "../../../features/orders/sheetQuantities";
 import { Button, Checkbox, Dialog, DialogActions, DialogContent, DialogTitle, Input, NativeSelect, TextField } from "@mui/material";
 import type { WorkflowV2, OrderVersion, OrderDetail, PreSaveChecks, PreSaveStatus, QuadReviewPayload, HeaderAxisReviewPayload, RecognitionReviewPayload, RowAxisReviewPayload, FacilitySuggestionCandidate, ContextSuggestion, OcrResult, InspectionPayload, SheetPayload, OcrNumericCellItem, SheetAutoEditPatch, SheetAutoEditResult, SheetAnomalyWarning, TargetCellMapItem, OverlayBox, ConfidenceDisplayMode, Step3LayoutMode, OcrPreviewMode, OcrRunMode, OutputPreviewType, OutputPreview, LlmPromptPreset, FacilityOption, FacilityTemplateStatus, ExpandedCellCopyMode, FacilityTemplateColumn, WeekOption, WorkflowRevisionToken } from "../../../features/orders/workflowTypes";
@@ -8,15 +10,32 @@ import { SheetReviewTools } from "./SheetReviewTools";
 import { SheetGrid } from "./SheetGrid";
 
 export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
-  const { workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale, setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy, step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty, step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet, canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode, generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank, proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, saveSheet, runAnomalyReview, showSheetReview } = controller;
-  const next = !sheetPayload ? "prepare" : !effectiveAnomalyReviewConfirmed ? "check"
-    : !effectiveSheetReviewConfirmed ? "compare" : "save";
-  const prompts = {
-    prepare: "読み取り結果から注文シートを開きます",
-    check: "数量を確認し、異常チェックを実行してください",
-    compare: "原本とシートを見比べてください",
-    save: canSaveSheet ? "確認した数量を保存してください" : "保存前の確認事項を確認してください",
-  };
+  const { workflow, expandedCellCopyMode, expandedCellCopySaving, sheetJson, setSheetJson, sheetJsonStale, setSheetJsonStale, sheetPayload, setVisibleStep, displayLoading, displayReadyRef, busy, step3LayoutMode, setStep3LayoutMode, setSheetPayload, pendingSheetCellEditsRef, markSheetDirty, step3PreviewImageUrl, effectiveAnomalyReviewConfirmed, effectiveSheetReviewConfirmed, canSaveSheet, canReviewQuad, anomalyWarnings, autoEditPatches, updateExpandedCellCopyMode, generateSheetFromSelectedOcr, refreshSheetJsonForDetails, focusSheetInput, confirmQuantityBlank, proposeSheetAutoEdit, applySheetAutoEditPatches, applyAnomalyCorrections, runAnomalyReview } = controller;
+  const [compact, setCompact] = useState(true);
+  const reviewPane = useReviewFit(compact, step3LayoutMode === "side-by-side", Boolean(sheetPayload));
+  const checkedInput = useRef("");
+  const checkLatest = useRef(runAnomalyReview);
+  useEffect(() => { checkLatest.current = runAnomalyReview; });
+  const generation = controller.sheetEditGenerationRef.current;
+  const inputKey = JSON.stringify([workflow?.order_id, workflow?.selected_ocr_result_id, generation]);
+  const canCheck = Boolean(!controller.pendingQuantityKeys.size && sheetPayload && workflow?.selected_ocr_result_id && !busy && !displayLoading
+    && !controller.sheetConflict && !controller.error && !effectiveAnomalyReviewConfirmed);
+  useEffect(() => {
+    if (!canCheck || checkedInput.current === inputKey) return;
+    const timeout = window.setTimeout(() => {
+      if (generation !== controller.sheetEditGenerationRef.current || displayReadyRef.current !== "sheet") return;
+      checkedInput.current = inputKey;
+      void checkLatest.current();
+    }, 1200);
+    return () => window.clearTimeout(timeout);
+  }, [inputKey, canCheck, generation, displayReadyRef, controller.sheetEditGenerationRef]);
+  const prompt = !sheetPayload ? "読み取り結果から注文シートを開きます"
+    : busy === "Step3 anomaly review" ? "数量の異常をチェックしています"
+    : busy === "Step3 sheet review confirm" || busy === "Step3 sheet save" ? "確認したシートを保存しています"
+    : controller.pendingQuantityKeys.size ? "要確認の欄を原本と見比べてください"
+    : !effectiveAnomalyReviewConfirmed ? "原本と数量を見比べてください"
+    : anomalyWarnings.length ? `異常候補${anomalyWarnings.length}件を原本と見比べてください`
+    : "数量と備考が正しければ、確認して保存してください";
   const actions = {
     suggest: (<Button className="btn ghost workflow-ordinary-control" type="button" onClick={proposeSheetAutoEdit} disabled={Boolean(busy || !sheetPayload)}>
                 AI自動補正を提案
@@ -30,24 +49,20 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
     correct: (<Button className="btn ghost workflow-ordinary-control" type="button" onClick={applyAnomalyCorrections} disabled={!anomalyWarnings.some((warning) => String(warning.suggested_value || "").trim()) || Boolean(busy)}>
                 異常を補正
               </Button>),
-    compare: (<Button className="btn ghost workflow-ordinary-control" type="button" onClick={showSheetReview} disabled={Boolean(!sheetPayload || !step3PreviewImageUrl)}>
-                {effectiveSheetReviewConfirmed ? "シート確認済み" : "シート確認"}
-              </Button>),
-    save: (<Button
-                className="btn primary workflow-ordinary-control"
-                type="button"
-                onClick={saveSheet}
-                disabled={Boolean(busy || !canSaveSheet)}
-                title={!effectiveAnomalyReviewConfirmed || !effectiveSheetReviewConfirmed ? "保存前に異常チェックとシート確認を完了してください。" : undefined}
-              >
-                {busy === "Step3 sheet save" ? "保存中..." : "シートを保存"}
-              </Button>),
   };
   return (<section className="panel step3-panel">
           {displayLoading ? <p role="status">編集シートを取得中...</p> : null}
           <fieldset disabled={displayLoading || displayReadyRef.current !== "sheet"} style={{border: 0, margin: 0, padding: 0, minWidth: 0}}>
           <h2 className="task-caption">注文確認</h2>
-          <strong className="task-prompt">{prompts[next]}</strong>
+          <div className="next-actions sheet-guide" aria-live="polite">
+            <strong className="task-prompt">{prompt}</strong>
+            {sheetPayload && <div className="task-primary">
+              {!effectiveAnomalyReviewConfirmed && (controller.error || checkedInput.current === inputKey) && !busy
+                ? actions.check : <Button type="button" className="btn primary workflow-ordinary-control"
+                  disabled={Boolean(busy || !effectiveAnomalyReviewConfirmed || (!canSaveSheet && (!step3PreviewImageUrl || effectiveSheetReviewConfirmed)))}
+                  onClick={controller.confirmAndSave}>確認して保存</Button>}
+            </div>}
+          </div>
           {controller.pendingQuantityKeys.size > 0 && <Button type="button" onClick={() => {
             const first = pendingQuantities(sheetPayload)[0];
             if (first) focusSheetInput(first.row_index, first.col_index);
@@ -78,7 +93,7 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
           ) : null}
           <div className="row-actions step3-top-actions">
             <div className="step3-top-actions-left">
-              {next !== "prepare" && <div className="next-actions task-primary">{actions[next]}</div>}
+              <Button type="button" onClick={() => setCompact(value => !value)}>{compact ? "標準サイズ" : "コンパクト表示"}</Button>
               <details className="work-details"><summary>シートの復旧</summary>
               <Button disabled={Boolean(busy)} onClick={() => setVisibleStep(2)}>読取履歴を開く</Button>
               <Button disabled={Boolean(busy || !canReviewQuad)} onClick={() => setVisibleStep(1.5)}>4点確認・補正</Button>
@@ -92,9 +107,7 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
               </Button></details>
               <details className="work-details"><summary>その他の確認・補正</summary>
                 <div className="next-actions">
-                  {next !== "check" && actions.check}
-                  {next !== "compare" && actions.compare}
-                  {next !== "save" && actions.save}
+                  {(effectiveAnomalyReviewConfirmed || (!controller.error && checkedInput.current !== inputKey)) && actions.check}
                   {actions.suggest}{actions.apply}{actions.correct}
                 </div>
               <span className={["pre-save-checks", effectiveAnomalyReviewConfirmed && effectiveSheetReviewConfirmed ? "ready" : ""].filter(Boolean).join(" ")}>
@@ -130,7 +143,7 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
             </details>
           </div>
           {sheetPayload ? (
-            <div className={`step3-workspace ${step3LayoutMode}`}>
+            <div ref={reviewPane} className={`step3-workspace ${step3LayoutMode}`}>
               <SheetReviewOverlay
                 pdfError={controller.pdfError}
                 ocrPreviewMode={controller.ocrPreviewMode}
@@ -179,7 +192,7 @@ export function SheetPanel({ controller }: WorkflowPanelProps<"sheetPanel">) {
           dismissSingleSheetAutoEditPatch={controller.dismissSingleSheetAutoEditPatch}
           applySingleAnomalyCorrection={controller.applySingleAnomalyCorrection}
           dismissSingleAnomalyWarning={controller.dismissSingleAnomalyWarning} />
-                <div className="sheet-table-wrap">
+                <div className={compact ? "sheet-table-wrap sheet-compact" : "sheet-table-wrap"}>
                   <SheetGrid
                     sheetPayload={controller.sheetPayload}
                     busy={controller.busy}

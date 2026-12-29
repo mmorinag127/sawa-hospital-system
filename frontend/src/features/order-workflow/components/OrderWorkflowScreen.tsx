@@ -109,7 +109,10 @@ export function OrderWorkflowScreen({ controller }: WorkflowScreenProps) {
         </div>
       ) : null}
 
-      <WorkflowStepper {...controller.workflowStepper} />
+      <details className="work-details workflow-navigation" key={visibleStep}>
+        <summary>他の工程を確認</summary>
+        <WorkflowStepper {...controller.workflowStepper} />
+      </details>
 
       {workflowInputReady ? <section className="step-page">
         {visibleStep === 1 ? (

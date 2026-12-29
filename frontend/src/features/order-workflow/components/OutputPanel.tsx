@@ -10,10 +10,10 @@ export function OutputPanel({ controller }: WorkflowPanelProps<"outputPanel">) {
   const confirmed = workflow?.state === "confirmed";
   const hasOutput = Boolean(workflow?.output_bundle_id);
   const blocked = !confirmed && (!workflow?.saved_sheet_id || needsQuantity || menuAmountUnresolved);
-  const prompt = confirmed ? "注文を確定しました" : needsQuantity ? "未確定の数量を確認してください"
+  const prompt = busy === "Step4 bagging" ? "袋分けと帳票を作成しています" : confirmed ? "注文を確定しました" : needsQuantity ? "未確定の数量を確認してください"
     : !workflow?.saved_sheet_id ? "先に注文シートを保存してください"
     : menuAmountUnresolved ? "不足している献立の分量を登録してください"
-    : hasOutput ? "帳票を確認し、注文を確定してください" : "保存した注文から帳票を作成してください";
+    : hasOutput ? "袋分け結果と帳票を確認し、注文を確定してください" : "保存した注文から帳票を作成してください";
   const create = (<Button className="btn primary workflow-ordinary-control" type="button" onClick={runBagging} disabled={Boolean(busy || displayLoading || displayReadyRef.current !== "output" || menuAmountUnresolved || pendingQuantityKeys.size || !workflow?.saved_sheet_id)}>
                 出力確認を作成
               </Button>);

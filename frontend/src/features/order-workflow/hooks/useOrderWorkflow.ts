@@ -369,6 +369,7 @@ const { orderId } = runtime;
         setVisibleStep(options.nextStep);
       }
       setMessage(options.successMessage || `${label} が完了しました`);
+      return true;
     } catch (err: any) {
       if (!current()) return;
       const detail = err?.response?.data?.detail;

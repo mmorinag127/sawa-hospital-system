@@ -193,7 +193,7 @@ test('missing revision cannot poison editor bases before a later valid read', as
 test('canonical save preserves If-Match and timeout without an extra workflow read', async () => {
   const f = await setup();
   try {
-    await f.h.click(f.h.button('シートを保存'));
+    await f.h.click(f.h.button('確認して保存'));
     await f.h.waitFor(() => calls(f, 'put', `${BASE}/sheet`).length === 1 && !f.probe.current.busy);
     const saved = calls(f, 'put', `${BASE}/sheet`)[0];
     assert.equal(saved.config.timeout, 180000);
@@ -389,19 +389,22 @@ test(`sheet-source ${identity} visible refusal keeps authored sheet`, async () =
   } finally { await f.h.close(); }
 });
 
-test('normal sheet save flushes raw inputs, retains pre-save checks, sends exact CAS and completes own refresh', async () => {
+test('normal sheet save flushes raw inputs, rechecks edited quantities, sends exact CAS and completes own refresh', async () => {
   const f = await setup();
   try {
     const originalChecks = f.probe.current.preSaveChecks;
     for (const [index, value] of RAW.entries()) {
       await f.h.change(f.h.document.querySelector(`[data-sheet-row="0"][data-sheet-col="${index + 4}"]`), value);
     }
-    assert.equal(f.probe.current.preSaveChecks, originalChecks, 'b8c8d743 edit-surviving checks');
+    assert.notEqual(f.probe.current.preSaveChecks, originalChecks);
+    assert.equal(f.probe.current.preSaveStatus.anomaly_review_confirmed, undefined);
+    await f.h.settle(() => f.probe.current.runAnomalyReview());
+    assert.equal(calls(f, 'post', `${BASE}/sheet/anomaly-review`)[0].config.headers['If-Match'], '"7"');
     await f.h.settle(() => f.probe.current.saveSheet());
     const [put] = calls(f, 'put', `${BASE}/sheet`); assert.ok(put);
     assert.deepEqual(clone(put.body.sheet.rows[0].slice(4)), CLEAN);
-    assert.equal(put.body.edited_by, 'operator'); assert.equal(put.config.headers['If-Match'], '"7"');
-    assert.equal(f.probe.current.workflow.revision, 8); assert.equal(f.probe.current.sheetDirty, false);
+    assert.equal(put.body.edited_by, 'operator'); assert.equal(put.config.headers['If-Match'], '"8"');
+    assert.equal(f.probe.current.workflow.revision, 9); assert.equal(f.probe.current.sheetDirty, false);
     assert.equal(f.probe.current.visibleStep, 4); assert.equal(f.probe.current.busy, '');
     assert.match(f.h.document.body.textContent, /シートを保存しました/);
   } finally { await f.h.close(); }
@@ -871,7 +874,7 @@ test('work guidance keeps technical history and bulk controls closed while expos
     assert.ok(closed(f.h.button('AI自動補正を提案')));
     const main = doc.querySelector('.task-primary button');
     assert.ok(main && !closed(main));
-    assert.match(main.textContent,/異常チェック|シート確認|シートを保存/);
+    assert.match(main.textContent,/異常チェック|確認して保存/);
     assert.equal(doc.querySelectorAll('.step-nav [aria-current=step]').length,1);
     assert.ok(!closed(doc.querySelector('.sheet-table')));
     await f.h.settle(() => f.probe.current.setVisibleStep(1));

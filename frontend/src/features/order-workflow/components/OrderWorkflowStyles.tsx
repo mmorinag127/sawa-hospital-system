@@ -1705,6 +1705,23 @@ export function OrderWorkflowStyles() {
             margin-right: 16px;
           }
         }
+        .order-workflow-v2-root .fax-dialog { width: min(900px, 94vw); max-height: 88vh; border: 0; border-radius: 14px; padding: 22px; color: inherit; }
+        .order-workflow-v2-root .fax-dialog::backdrop { background: #10272166; }
+        .order-workflow-v2-root .sheet-guide { justify-content: space-between; padding: 10px 16px; background: #e6f4ef; border-radius: 12px; }
+        @media (min-width: 1200px) {
+          .order-workflow-v2-root .step3-workspace.side-by-side { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); }
+        }
+        .order-workflow-v2-root .sheet-compact .sheet-table { width: 100%; }
+        .order-workflow-v2-root .sheet-compact .sheet-table td .sheet-input-wrap { min-height: 0; }
+        .order-workflow-v2-root .workflow-bag-groups .bag-calc-result-cell { white-space: normal; }
+        .order-workflow-v2-root .workflow-navigation { margin: 0; }
+        .order-workflow-v2-root .hero h1 { white-space: nowrap; }
+        .order-workflow-v2-root .sheet-compact .sheet-table td { padding-block: 1px; }
+        .order-workflow-v2-root .sheet-compact .sheet-table td input { height: 19px; min-height: 0; padding-block: 0; }
+        .order-workflow-v2-root .workflow-bag-groups { display: block; }
+        .order-workflow-v2-root .workflow-bag-groups .date-group { max-width: none; width: 100%; margin-bottom: 12px; }
+        .order-workflow-v2-root .workflow-bag-groups .table-wrap { max-height: none; }
+        .order-workflow-v2-root .workflow-bag-groups .bag-calc-breakdown { white-space: normal; }
         .order-workflow-v2-root .order-identity,
         .order-workflow-v2-root .next-actions {
           display: flex;
@@ -1755,6 +1772,31 @@ export function OrderWorkflowStyles() {
         @media (max-width: 820px) {
           .order-workflow-v2-root .state-panel { grid-template-columns: minmax(0, 1fr); gap: 4px; }
           .order-workflow-v2-root .next-task { flex-wrap: wrap; }
+        }
+        .order-workflow-v2-root .next-task { background:#e6f4ef; align-items:center; padding:14px; border-radius:12px; flex-wrap:wrap; }
+        .order-workflow-v2-root .confirm-selection { display:flex; gap:18px; font-size:20px; color:#114e42; flex-wrap:wrap; }
+        .order-workflow-v2-root .state-panel:not(:has(.state-panel-main > *)):not(:has(.order-info[open])) { display:flex; justify-content:flex-end; padding:0 14px; background:transparent; box-shadow:none; border:0; }
+        .order-workflow-v2-root .step3-overlay-canvas { margin:auto; max-height:none; }
+        .order-workflow-v2-root .step3-overlay-canvas > div,
+        .order-workflow-v2-root .step3-overlay-canvas .step3-overlay-image { min-width:0 !important; width:100%; }
+        .order-workflow-v2-root .step3-overlay-canvas .step3-overlay-pdf { min-width:0; min-height:0; height:var(--fax-height,70vh); }
+        @media (min-width:960px) {
+          main.order-workflow-v2-root.page { display:flex; flex-direction:column; gap:6px; padding-top:6px; }
+          .order-workflow-v2-root .hero { min-height:0; height:40px; margin:0; padding-block:0; }
+          .order-workflow-v2-root .hero h1 { font-size:20px; }
+          .order-workflow-v2-root .panel { margin-block:0; }
+          .order-workflow-v2-root .step3-panel { padding:10px; }
+          .order-workflow-v2-root .state-panel:not(:has(.state-panel-main > *)):not(:has(.order-info[open])) { position:absolute; top:6px; right:24px; }
+          main.order-workflow-v2-root.page { position:relative; }
+          .order-workflow-v2-root .workflow-navigation { margin:0 36px; }
+          .order-workflow-v2-root .notice.success { margin:0 36px; padding:4px 12px; }
+          .order-workflow-v2-root .anomaly-review-panel.ok { margin:0; padding:4px 12px; }
+          .order-workflow-v2-root .anomaly-review-panel.ok .subtle { display:none; }
+          .order-workflow-v2-root .anomaly-review-panel:not(.ok) { max-height:18vh; overflow:auto; }
+          .order-workflow-v2-root .step3-panel .sheet-table-wrap { margin-top:4px; }
+          .order-workflow-v2-root .step3-workspace.side-by-side { grid-template-columns:minmax(0,48fr) minmax(0,52fr); margin-top:8px; gap:12px; }
+          .order-workflow-v2-root .side-by-side .sheet-compact { max-height:none; }
+          .order-workflow-v2-root .side-by-side .sheet-compact .sheet-table :is(td,th,input,.sheet-input-wrap) { min-height:0; height:15px; line-height:14px; padding-block:0; font-size:13px; }
         }
       `}</style>;
 }
