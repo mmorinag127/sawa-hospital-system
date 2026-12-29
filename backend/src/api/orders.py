@@ -1598,6 +1598,7 @@ def get_order_workflow_v2(order_id: str, references_only: bool = False, projecti
 
 class FaxTemplateDecision(BaseModel):
     targets: list[int]
+    adopt_headers: bool = False
     confirmed_facility: str
     job_id: str
     proposal_digest: str
@@ -1607,7 +1608,10 @@ class FaxTemplateDecision(BaseModel):
 @router.post("/{order_id}/workflow-v2/fax-template-approval", dependencies=[Depends(require_role("operator"))])
 def approve_fax_template(order_id: str, body: FaxTemplateDecision, expected_revision: int = Depends(_require_workflow_if_match)):
     from src.services.workflow_v2.fax_template import approve
-    return _workflow_v2_or_404(approve(order_id, body.job_id, body.proposal_digest, body.targets, body.confirmed_facility, expected_revision=expected_revision))
+    decision = _workflow_v2_or_404(approve(order_id, body.job_id, body.proposal_digest, body.targets, body.confirmed_facility, adopt_headers=body.adopt_headers, expected_revision=expected_revision))
+    return run_order_workflow_v2_ocr(order_id, WorkflowV2OcrRunBody(
+        document_id=decision["document_id"], rotation_degrees=decision["rotation_degrees"]),
+        expected_revision=decision["revision"])
 
 
 @router.post("/{order_id}/workflow-v2/context", dependencies=[Depends(require_role("operator"))])

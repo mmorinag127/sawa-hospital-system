@@ -220,9 +220,23 @@ def project(reading, entries, columns, regions, sheet, facility_names):
 
 
 class TemplateReviewRequired(ValueError):
-    def __init__(self, proposal):
+    def __init__(self, proposal, reading):
         super().__init__("fax_template_review_required")
         self.proposal = proposal
+        self.reading = reading
+
+
+def resume_reference(meta):
+    # Ordinary jobs capture the workflow before reservation. Imported jobs
+    # capture it again after reservation. Never reuse a previous run's pointer.
+    pending = meta.get("fax_resume_pending")
+    if pending and pending["job_id"] == meta.get("ocr_job_id"):
+        return pending
+    from src.services.workflow_attempt_guard_service import current_workflow_execution
+    owner = current_workflow_execution()
+    if owner and owner["job_id"] == meta.get("ocr_job_id"):
+        return meta.get("fax_resume")
+    return None
 
 
 def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
@@ -242,7 +256,16 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
     with fitz.open(stream=bytes(pdf), filetype="pdf") as document:
         if len(document) != 1:
             raise ValueError("fax_single_page_required")
-    result = read_verified_fax(pdf, captured)
+    from src.services import fax_mapping
+    from src.services.storage_service import verify_selected_pdf_bytes
+    reference = captured.get("fax_resume")
+    headers = {}
+    if reference:
+        verify_selected_pdf_bytes(pdf, captured["selected_pdf_receipt"])
+        require_verification_source(captured["selected_pdf_receipt"])
+        result = fax_mapping.resume_reading(captured["fax_order_id"], reference, captured, sha256(pdf).hexdigest())
+    else:
+        result = read_verified_fax(pdf, captured)
     reading = result["reading"]
     names = [facility["facility_name"], *(facility.get("aliases") or [])]
     projection = project(reading, captured["physical_menu_entries"], columns, plan, sheet,
@@ -254,19 +277,25 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
         if not any(master.selected_version_matches(item, version)
                    for item in master.facility_versions(snapshot.master, facility["facility_id"])):
             raise ValueError("fax_template_version_changed")
-        from src.services import fax_mapping
         key = fax_mapping.key_for(columns[3:], projection)
         entry = fax_mapping.entry_for(snapshot.master, facility["facility_id"])
         saved = entry.get("approved_fax_layouts", {}).get(key)
         if saved is None:
             raise TemplateReviewRequired({**projection, "facility_id": facility["facility_id"],
                 "roles": [c["role"] for c in columns[3:]],
+                "source": fax_mapping.resume_source(captured, result["pdf_sha256"]),
+                "reading_digest": master.digest(reading),
                 "master_revision": snapshot.revision, "version_id": version["version_id"],
-                "week_id": sheet["week_id"], "pdf_sha256": result["pdf_sha256"], "usage": result["usage"]})
+                "week_id": sheet["week_id"], "pdf_sha256": result["pdf_sha256"], "usage": result["usage"]}, reading)
         targets = saved["targets"]
         fax_mapping.validate_mapping(columns[3:], projection, targets)
         result["approved_mapping"] = {"key": key, "targets": targets, "revision": snapshot.revision}
-        reading = fax_mapping.align(reading, targets, projection["registered"], names[0])
+        headers = fax_mapping.approved_headers(columns[3:], saved)
+        if headers:
+            columns = deepcopy(columns)
+            for col, path in zip(columns[3:], saved["headers"]):
+                col["approved_fax_path"] = path
+        reading = fax_mapping.align(reading, targets, saved["headers"] if headers else projection["registered"], names[0])
         projection = project(reading, captured["physical_menu_entries"], columns, plan, sheet, names)
     else:
         targets = list(range(len(columns)-3))
@@ -323,7 +352,7 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
     path = output_dir / "source.pdf"
     path.write_bytes(pdf)
     outputs["pdf"] = str(path)
-    return SimpleNamespace(fax_notes=notes, expected_sheet_cells=expected, outputs=outputs, ocr_engine=MODEL,
+    return SimpleNamespace(fax_headers=headers, fax_notes=notes, expected_sheet_cells=expected, outputs=outputs, ocr_engine=MODEL,
                            metrics={"expected_sheet_cells": expected, "gemini_usage": result["usage"],
                                     "fax_adjustments": adjustments, "fax_issues": reading["issues"], "fax_exceptions": reading["exceptions"]})
 

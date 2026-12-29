@@ -70,7 +70,7 @@ export type WorkflowV2 = {
     error_detail?: string | null;
     error_user_message?: string | null;
     fax_template_proposal?: {
-      roles: string[]; registered_facility: string; printed_facility: string; facility_matches: boolean;
+      source?: string; roles: string[]; registered_facility: string; printed_facility: string; facility_matches: boolean;
       registered: string[][]; observed: string[][]; digest: string; facility_id: string;
     } | null;
     fax_cost_notice?: string | null;

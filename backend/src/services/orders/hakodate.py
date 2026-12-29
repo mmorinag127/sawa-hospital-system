@@ -1065,7 +1065,7 @@ def _hakodate_canonical_payload_from_manifest_item(
         if direct:
             result = gemini_fax.build_result(
                 pdf=runtime_item["_verified_pdf_bytes"],
-                captured={**captured, "selected_pdf_receipt": runtime_item["selected_pdf_receipt"]},
+                captured={**captured, "fax_order_id": order_id, "fax_resume": gemini_fax.resume_reference(meta), "selected_pdf_receipt": runtime_item["selected_pdf_receipt"]},
                 plan=original_source["expected_target_semantics"], sheet=draft_sheet, layout=runtime_item,
                 output_dir=output_dir, page=original_source["page"])
         else:
@@ -1279,7 +1279,7 @@ def _hakodate_canonical_payload_from_manifest_item(
             "hakodate_ocr_evidence": {"records": deepcopy(evidence_records)},
             "hakodate_overlay": {
                 "uri": overlay_uri,
-                **({"fax_notes": result.fax_notes} if direct else {}),
+                **({"fax_notes": result.fax_notes, "fax_headers": result.fax_headers} if direct else {}),
                 "sheet_review_base_uri": sheet_review_base_uri,
                 "fingerprint": overlay_fingerprint,
                 "producer": "hakodate_best_method_pipeline",
@@ -1690,6 +1690,7 @@ def _build_hakodate_evidence_assignment_from_payload(
         "evidence_records": evidence_records,
         "assignments": list(assignment_result.get("assignments") or []),
         "unassigned_evidence": list(assignment_result.get("unassigned_evidence") or []),
+        "fax_headers": ((payload or {}).get("hakodate_overlay") or {}).get("fax_headers", {}),
         "sheet_output": sheet_output,
         "metrics": {
             **dict(assignment_result.get("summary") or {}),
@@ -1955,6 +1956,9 @@ def _apply_hakodate_sheet_output_to_sheet_payload(
     project_editable_quantities: bool = True,
 ) -> dict[str, Any]:
     projected = deepcopy(base_sheet)
+    if assignment.get("fax_headers"):
+        projected["header"] = [assignment["fax_headers"].get(field, label)
+                               for field, label in zip(projected["fields"], projected["header"], strict=True)]
     fields = [str(field or "").strip() for field in (projected.get("fields") or [])]
     rows = [list(row) for row in (projected.get("rows") or []) if isinstance(row, list)]
     column_count = max(len(fields), max((len(row) for row in rows), default=0), 1)

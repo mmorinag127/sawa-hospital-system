@@ -157,3 +157,113 @@ def test_fax_overlay_preserves_original_and_keeps_long_note_in_cell():
     assert result.crop((0, 0, 250, 60)).tobytes() == source.crop((0, 0, 250, 60)).tobytes()
     assert any(b > r for r, g, b in result.getdata())
     assert all(r == g == b for r, g, b in result.crop((450, 0, 460, 60)).getdata())
+
+
+@pytest.mark.parametrize("old,new", [("ゴマアレルギー","その他"), ("揚げ物禁","その他")])
+def test_adopt_printed_header_keeps_history_and_quantities(old,new):
+    from src.services import fax_mapping as mapping
+    reading, entries, columns, regions, sheet, names = sample()
+    columns[-1]["header"] = old
+    reading["headers"][1][-1] = new
+    proposal = fax.project(reading, entries, columns, regions, sheet, names)
+    proposal.update(facility_id="F", pdf_sha256="pdf", week_id="week")
+    master = {"facilities":[{"facility_id":"F", "versions":[deepcopy(columns)]}]}
+    history = deepcopy(master["facilities"][0]["versions"])
+    mapping.register(master, columns[3:], proposal, [0,1], "O", adopt_headers=True)
+    saved = master["facilities"][0]["approved_fax_layouts"][mapping.key_for(columns[3:], proposal)]
+    assert mapping.approved_headers(columns[3:],saved)["qty.fish_x"] == "禁食 ＞ その他"
+    assert master["facilities"][0]["versions"] == history
+    assert reading["rows"][0]["cells"] == ["","2"]
+    with pytest.raises(ValueError, match="column_mapping"):
+        mapping.register(master, columns[3:], proposal, [1,0], "O", adopt_headers=True)
+    proposal["facility_matches"] = False
+    with pytest.raises(ValueError, match="column_mapping"):
+        mapping.register(master, columns[3:], proposal, [0,1], "O", adopt_headers=True)
+
+
+def test_resume_is_bound_to_document_menu_and_approved_reading(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from src import db
+    from src.services import fax_mapping as mapping
+    reading, entries, *_ = sample()
+    captured = {"order":{"week_code":"W"}, "selected_pdf_receipt":{"document_id":"D"},
+                "configured_input":{"selected_authored_version":{"version_id":"V"}},
+                "physical_menu_entries":entries}
+    proposal = {"source":mapping.resume_source(captured,"pdf"),"usage":{"call_id":"original"},
+                "reading_digest":mapping.digest(reading)}
+    job = SimpleNamespace(status="failed",order_id="O",metrics={"fax_template_proposal":proposal,
+                                                              "fax_pending_reading":reading})
+    monkeypatch.setattr(db,"session_scope",lambda: nullcontext(SimpleNamespace(get=lambda *_:job)))
+    ref = {"job_id":"J","digest":mapping.digest(proposal)}
+    assert fax.resume_reference({"ocr_job_id":"J","fax_resume_pending":ref}) == ref
+    assert fax.resume_reference({"ocr_job_id":"next","fax_resume_pending":ref}) is None
+    result = mapping.resume_reading("O",ref,captured,"pdf")
+    assert result["reading"] == reading and result["usage"]["call_id"] == "original"
+    for key in ("order", "selected_pdf_receipt", "configured_input", "physical_menu_entries"):
+        changed = deepcopy(captured)
+        if key == "physical_menu_entries":
+            changed[key].reverse()
+        else:
+            changed[key][next(iter(changed[key]))] = "changed"
+        with pytest.raises(ValueError, match="order_changed"):
+            mapping.resume_reading("O",ref,changed,"pdf")
+    reading["rows"][0]["cells"][0] = "99"
+    with pytest.raises(ValueError, match="order_changed"):
+        mapping.resume_reading("O",ref,captured,"pdf")
+
+
+def test_approval_continues_without_second_inference(monkeypatch, tmp_path):
+    import fitz
+    import hashlib
+    import json
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from PIL import Image
+    from src import db
+    from src.services import canonical_facility_store as store, fax_mapping, gemini_fax_layout
+    reading, entries, columns, plan, sheet, names = sample()
+    columns[2]["role"] = "menu"
+    columns[-1]["header"] = "ゴマアレルギー"
+    reading["headers"][-1] = ["禁食","その他"]
+    for i,region in enumerate(plan):
+        region["sheet_cell"] = ("E" if i%2 == 0 else "F") + str(11+i//2)
+    sheet.update(facility_id="F",week_id="W")
+    facility = dict(facility_id="F", facility_name=names[0], fax_template={"columns":columns})
+    version = dict(version_id="V",facility=facility,valid_to=None)
+    master = dict(facilities=[dict(facility_id="F",versions=[version])])
+    monkeypatch.setattr(store,"read_snapshot",lambda: SimpleNamespace(master=master,revision="r"))
+    monkeypatch.setattr(store,"facility_versions",lambda data,identity:data["facilities"][0]["versions"])
+    with fitz.open() as doc:
+        doc.new_page()
+        pdf = doc.tobytes()
+    sha = hashlib.sha256(pdf).hexdigest()
+    from src.services import storage_service
+    monkeypatch.setattr(storage_service,"verify_selected_pdf_source",lambda receipt: receipt["sha256"] == sha)
+    monkeypatch.setenv("K_SERVICE","worker-stg")
+    monkeypatch.setenv("RAW_BUCKET","sawahospitalsystem-stg-raw")
+    captured = dict(order={"week_code":"W","facility_code":"F"},fax_order_id="O",
+        selected_pdf_receipt=dict(document_id="D",sha256=sha,storage_uri="gs://sawahospitalsystem-stg-raw/manual-verification/test.pdf"),
+        physical_menu_entries=entries,configured_input=dict(facility=facility,selected_authored_version=version))
+    calls = []
+    def read(*args):
+        calls.append(True)
+        return dict(reading=reading,usage={"call_id":"C"},pdf_sha256=sha)
+    monkeypatch.setattr(fax,"read_verified_fax",read)
+    args = dict(pdf=pdf,captured=captured,plan=plan,sheet=sheet,layout={},output_dir=tmp_path,page=1)
+    with pytest.raises(fax.TemplateReviewRequired) as err:
+        fax.build_result(**args)
+    proposal = err.value.proposal
+    fax_mapping.register(master,columns[3:],proposal,[0,1],"O",adopt_headers=True)
+    job = SimpleNamespace(status="failed",order_id="O",metrics={"fax_template_proposal":proposal,
+                                                              "fax_pending_reading":err.value.reading})
+    monkeypatch.setattr(db,"session_scope",lambda: nullcontext(SimpleNamespace(get=lambda *_:job)))
+    captured["fax_resume"] = dict(job_id="J",digest=store.digest(proposal))
+    boxes = {(j,k):(k*100,j*100,k*100+90,j*100+90) for j in range(2) for k in range(2)}
+    monkeypatch.setattr(gemini_fax_layout,"measure",lambda *_:(Image.new("RGB",(200,200)),boxes,dict.fromkeys(boxes,150)))
+    result = fax.build_result(**args)
+    assert calls == [True] and result.fax_headers["qty.fish_x"] == "禁食 ＞ その他"
+    assert json.loads((tmp_path/"sheet_values.json").read_text())["rows"][0][-1] == "2"
+    del captured["fax_resume"]
+    assert fax.build_result(**args).fax_headers == result.fax_headers
+    assert len(calls) == 2

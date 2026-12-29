@@ -272,6 +272,10 @@ def _job_summary(session, order, state, meta, *, _rows=None):
         return None, "ocr_recorded_job_attempt_mismatch", None
     values = dict(row)
     values["metrics"] = {key: values.pop(key) for key in keys}
+    if values["metrics"].get("error") == "fax_template_review_required":
+        proposal = session.scalar(select(OcrJob.evidence_metrics["fax_template_proposal"]).where(
+            OcrJob.id == identity, OcrJob.order_id == order.id))
+        values["metrics"].update(fax_template_proposal=proposal, selected_document_id=pdf["document_id"])
     if values.pop("native_mode") == "hakodate":
         if (values["native_job_id"] != identity or values["native_order_id"] != order.id
                 or not isinstance(values["native_execution_id"], str) or not values["native_execution_id"]

@@ -876,7 +876,7 @@ def _rerun_ocr_evidence_only_with_input(
         from src.services.gemini_fax import TemplateReviewRequired
         if isinstance(exc, TemplateReviewRequired):
             return {"error": "fax_template_review_required", "processing_stage": "template_review",
-                    "fax_template_proposal": exc.proposal, "gemini_usage": exc.proposal["usage"], "recovery_action": "review_facility_template",
+                    "fax_pending_reading": exc.reading, "fax_template_proposal": exc.proposal, "gemini_usage": exc.proposal["usage"], "recovery_action": "review_facility_template",
                     "error_user_message": "FAXと施設マスタの列が異なります。注文画面で列の変更案を確認してください。"}
         raw_message = str(exc).strip()
         if raw_message.startswith("fax_"):

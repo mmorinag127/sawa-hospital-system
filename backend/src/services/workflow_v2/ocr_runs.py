@@ -349,6 +349,10 @@ def mark_ocr_run_queued(
         workflow.template_version_id = template_version.id
         session.flush()
         state._publish_completed_step(workflow, "ocr_running")
+        pending = meta.pop("fax_resume_pending", None)
+        meta.pop("fax_resume", None)
+        if pending and pending["job_id"] == meta.get("ocr_job_id"):
+            meta["fax_resume"] = pending
         meta["ocr_job_id"] = normalized_job_id
         if workflow_attempt_id is not None:
             meta["ocr_job_attempt_id"] = workflow_attempt_id

@@ -8,7 +8,7 @@ from src.services import canonical_facility_store as master
 
 
 @state.workflow_command
-def approve(order_id, job_id, proposal_digest, targets, confirmed_facility):
+def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adopt_headers=False):
     if not os.environ.get("FACILITY_MASTER_URI", "").startswith("gs://sawahospitalsystem-stg-templates/"):
         return None, "fax_master_outside_staging"
     with state.session_scope() as session:
@@ -39,13 +39,24 @@ def approve(order_id, job_id, proposal_digest, targets, confirmed_facility):
             return None, "fax_template_order_changed"
         if confirmed_facility != order.facility_code:
             return None, "fax_facility_review_required"
+        if (not proposal.get("source") or not metrics.get("fax_pending_reading")
+                or master.digest(metrics["fax_pending_reading"]) != proposal.get("reading_digest")):
+            return None, "fax_saved_reading_required"
+        if proposal["source"] != fax_mapping.resume_source(
+                {**captured, "selected_pdf_receipt": receipt["selected_pdf_receipt"]}, proposal["pdf_sha256"]):
+            return None, "fax_template_order_changed"
         from src.services.gemini_fax import physical_columns
         columns = physical_columns(authored["facility"]["fax_template"]["columns"])[3:]
         try:
             facility_master_service.mutate_master(proposal["master_revision"],
-                lambda data: fax_mapping.register(data, columns, proposal, targets, order_id))
+                lambda data: fax_mapping.register(data, columns, proposal, targets, order_id, adopt_headers=adopt_headers))
         except master.CanonicalStoreError as exc:
             return None, exc.detail["error"]
         except ValueError as exc:
             return None, str(exc)
-        return state._serialize_workflow(workflow), None
+        meta = state._workflow_meta(workflow)
+        meta["fax_resume_pending"] = {"job_id": job_id, "digest": proposal_digest}
+        state._write_workflow_meta(workflow, meta)
+        session.flush()
+        return {"revision": workflow.revision, "document_id": receipt["selected_pdf_receipt"]["document_id"],
+                "rotation_degrees": metrics.get("fax_rotation_degrees")}, None
