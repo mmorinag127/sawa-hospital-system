@@ -39,9 +39,10 @@ def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adop
             return None, "fax_template_order_changed"
         if confirmed_facility != order.facility_code:
             return None, "fax_facility_review_required"
-        if (not proposal.get("source") or not metrics.get("fax_pending_reading")
-                or master.digest(metrics["fax_pending_reading"]) != proposal.get("reading_digest")):
-            return None, "fax_saved_reading_required"
+        try:
+            pending = fax_mapping.approved_reading(order_id, job_id, proposal_digest, metrics)
+        except ValueError as exc:
+            return None, str(exc)
         if proposal["source"] != fax_mapping.resume_source(
                 {**captured, "selected_pdf_receipt": receipt["selected_pdf_receipt"]}, proposal["pdf_sha256"]):
             return None, "fax_template_order_changed"
@@ -55,7 +56,7 @@ def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adop
         except ValueError as exc:
             return None, str(exc)
         meta = state._workflow_meta(workflow)
-        meta["fax_resume_pending"] = {"job_id": job_id, "digest": proposal_digest}
+        meta["fax_resume_pending"] = pending
         state._write_workflow_meta(workflow, meta)
         session.flush()
         return {"revision": workflow.revision, "document_id": receipt["selected_pdf_receipt"]["document_id"],

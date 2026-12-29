@@ -66,22 +66,26 @@ def resume_source(captured, pdf_hash):
                    captured["physical_menu_entries"]])
 
 
+def approved_reading(order_id, job_id, proposal_digest, metrics):
+    # Reservation replaces the metrics on the same OCR job. Freeze the approved
+    # reading with the workflow input before that row is reused.
+    proposal = metrics.get("fax_template_proposal")
+    reading = metrics.get("fax_pending_reading")
+    if (not proposal or digest(proposal) != proposal_digest or not proposal.get("source")
+            or not reading or digest(reading) != proposal.get("reading_digest")):
+        raise ValueError("fax_saved_reading_required")
+    return {"order_id": order_id, "job_id": job_id, "digest": proposal_digest,
+            "proposal": deepcopy(proposal), "reading": deepcopy(reading)}
+
+
 def resume_reading(order_id, reference, captured, pdf_hash):
-    from src.db import session_scope
-    from src.models.ocr_job import OcrJob
-    with session_scope() as session:
-        job = session.get(OcrJob, reference["job_id"])
-        if not job or job.order_id != order_id or job.status != "failed":
-            raise ValueError("fax_template_job_changed")
-        metrics = job.metrics or {}
-        proposal = metrics.get("fax_template_proposal")
-        if (not proposal or digest(proposal) != reference["digest"]
-                or proposal.get("source") != resume_source(captured, pdf_hash)
-                or not metrics.get("fax_pending_reading")
-                or digest(metrics["fax_pending_reading"]) != proposal["reading_digest"]):
-            raise ValueError("fax_template_order_changed")
-        return {"reading": deepcopy(metrics["fax_pending_reading"]), "pdf_sha256": pdf_hash,
-                "usage": deepcopy(proposal["usage"]), "reused": True}
+    proposal = reference["proposal"]
+    if (reference["order_id"] != order_id or digest(proposal) != reference["digest"]
+            or proposal["source"] != resume_source(captured, pdf_hash)
+            or digest(reference["reading"]) != proposal["reading_digest"]):
+        raise ValueError("fax_template_order_changed")
+    return {"reading": deepcopy(reference["reading"]), "pdf_sha256": pdf_hash,
+            "usage": deepcopy(proposal["usage"]), "reused": True}
 
 
 def approved_headers(columns, saved):

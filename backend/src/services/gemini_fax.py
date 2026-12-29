@@ -234,8 +234,10 @@ def resume_reference(meta):
         return pending
     from src.services.workflow_attempt_guard_service import current_workflow_execution
     owner = current_workflow_execution()
-    if owner and owner["job_id"] == meta.get("ocr_job_id"):
-        return meta.get("fax_resume")
+    resumed = meta.get("fax_resume")
+    if (resumed and owner and owner["job_id"] == meta.get("ocr_job_id")
+            and resumed["attempt"] == owner["attempt"]):
+        return resumed
     return None
 
 

@@ -351,8 +351,8 @@ def mark_ocr_run_queued(
         state._publish_completed_step(workflow, "ocr_running")
         pending = meta.pop("fax_resume_pending", None)
         meta.pop("fax_resume", None)
-        if pending and pending["job_id"] == meta.get("ocr_job_id"):
-            meta["fax_resume"] = pending
+        if pending and input_reference is not None and reservation_metrics["reparse_read_input"].get("initial_saved_import") is not None:
+            meta["fax_resume"] = {**pending, "attempt": workflow_attempt_id}
         meta["ocr_job_id"] = normalized_job_id
         if workflow_attempt_id is not None:
             meta["ocr_job_attempt_id"] = workflow_attempt_id

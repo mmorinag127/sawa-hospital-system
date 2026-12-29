@@ -182,9 +182,7 @@ def test_adopt_printed_header_keeps_history_and_quantities(old,new):
 
 
 def test_resume_is_bound_to_document_menu_and_approved_reading(monkeypatch):
-    from contextlib import nullcontext
     from types import SimpleNamespace
-    from src import db
     from src.services import fax_mapping as mapping
     reading, entries, *_ = sample()
     captured = {"order":{"week_code":"W"}, "selected_pdf_receipt":{"document_id":"D"},
@@ -194,8 +192,10 @@ def test_resume_is_bound_to_document_menu_and_approved_reading(monkeypatch):
                 "reading_digest":mapping.digest(reading)}
     job = SimpleNamespace(status="failed",order_id="O",metrics={"fax_template_proposal":proposal,
                                                               "fax_pending_reading":reading})
-    monkeypatch.setattr(db,"session_scope",lambda: nullcontext(SimpleNamespace(get=lambda *_:job)))
-    ref = {"job_id":"J","digest":mapping.digest(proposal)}
+    ref = mapping.approved_reading("O","J",mapping.digest(proposal),job.metrics)
+    job.metrics.clear()
+    with pytest.raises(ValueError, match="saved_reading_required"):
+        mapping.approved_reading("O","J",mapping.digest(proposal),job.metrics)
     assert fax.resume_reference({"ocr_job_id":"J","fax_resume_pending":ref}) == ref
     assert fax.resume_reference({"ocr_job_id":"next","fax_resume_pending":ref}) is None
     result = mapping.resume_reading("O",ref,captured,"pdf")
@@ -208,7 +208,7 @@ def test_resume_is_bound_to_document_menu_and_approved_reading(monkeypatch):
             changed[key][next(iter(changed[key]))] = "changed"
         with pytest.raises(ValueError, match="order_changed"):
             mapping.resume_reading("O",ref,changed,"pdf")
-    reading["rows"][0]["cells"][0] = "99"
+    ref["reading"]["rows"][0]["cells"][0] = "99"
     with pytest.raises(ValueError, match="order_changed"):
         mapping.resume_reading("O",ref,captured,"pdf")
 
@@ -217,10 +217,8 @@ def test_approval_continues_without_second_inference(monkeypatch, tmp_path):
     import fitz
     import hashlib
     import json
-    from contextlib import nullcontext
     from types import SimpleNamespace
     from PIL import Image
-    from src import db
     from src.services import canonical_facility_store as store, fax_mapping, gemini_fax_layout
     reading, entries, columns, plan, sheet, names = sample()
     columns[2]["role"] = "menu"
@@ -257,8 +255,9 @@ def test_approval_continues_without_second_inference(monkeypatch, tmp_path):
     fax_mapping.register(master,columns[3:],proposal,[0,1],"O",adopt_headers=True)
     job = SimpleNamespace(status="failed",order_id="O",metrics={"fax_template_proposal":proposal,
                                                               "fax_pending_reading":err.value.reading})
-    monkeypatch.setattr(db,"session_scope",lambda: nullcontext(SimpleNamespace(get=lambda *_:job)))
-    captured["fax_resume"] = dict(job_id="J",digest=store.digest(proposal))
+    pending = fax_mapping.approved_reading("O","J",store.digest(proposal),job.metrics)
+    job.status, job.metrics = "running", {}
+    captured["fax_resume"] = fax.resume_reference({"ocr_job_id":"J","fax_resume_pending":pending})
     boxes = {(j,k):(k*100,j*100,k*100+90,j*100+90) for j in range(2) for k in range(2)}
     monkeypatch.setattr(gemini_fax_layout,"measure",lambda *_:(Image.new("RGB",(200,200)),boxes,dict.fromkeys(boxes,150)))
     result = fax.build_result(**args)
