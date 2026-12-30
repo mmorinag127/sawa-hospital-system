@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from contextlib import ExitStack
 from datetime import date
 from typing import Any, Iterable
 
@@ -74,11 +75,13 @@ def _iter_confirmed_orders(date_from: date | None = None, date_to: date | None =
 
 
 def iter_output_orders(query) -> Iterable[Order]:
-    with consistent_read_scope(), session_scope() as session, consistent_artifact_reads(session):
+    with session_scope() as session, consistent_artifact_reads(session), ExitStack() as scope:
         query = query.options(selectinload(Order.lines))
         orders = session.execute(query.execution_options(yield_per=25)).scalars()
         try:
-            for batch in orders.partitions(25):
+            for index, batch in enumerate(orders.partitions(25)):
+                if index == 0:
+                    scope.enter_context(consistent_read_scope())
                 ids = [order.id for order in batch]
                 workflows = session.execute(select(OrderWorkflowState).where(OrderWorkflowState.order_id.in_(ids))).scalars().all()
                 # Keep these ORM values alive for this batch only; receipt checks still run per order.
