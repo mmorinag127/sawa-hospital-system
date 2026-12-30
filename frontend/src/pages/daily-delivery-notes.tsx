@@ -456,6 +456,7 @@ function DailyDeliveryNotesScreen() {
   const [auditMessage, setAuditMessage] = useState("");
   const [facilityNameMap, setFacilityNameMap] = useState<FacilityNameMap>({});
   const [facilityHints, setFacilityHints] = useState<Record<string, FacilityHint>>({});
+  const [expandedMenus, setExpandedMenus] = useState(() => new Set<string>());
   const [dailyBagSummary, setDailyBagSummary] = useState<DailyBagSummaryResponse>({});
   const [dailyBagAudit, setDailyBagAudit] = useState<DailyBagAuditResponse>({});
   const [auditAiLoading, setAuditAiLoading] = useState(false);
@@ -641,6 +642,7 @@ function DailyDeliveryNotesScreen() {
             appliedConditions.current = { ...conditions };
             releaseRetiredPending();
             if (appliedChanged) {
+              setExpandedMenus(new Set());
               auditOperation = operations.current.audit = (operations.current.audit ?? 0) + 1;
               retireOutput();
               outputOperation = operations.current.output;
@@ -1458,8 +1460,22 @@ function DailyDeliveryNotesScreen() {
                   <span className="badge">{daypartGroup.rows.length} メニュー</span>
                 </header>
                 <div className="menu-bag-grid">
-                  {daypartGroup.rows.map((menuGroup) => (
-                    <details key={`${daypartGroup.daypart}-${menuGroup.menu_name}`} className="menu-bag-card">
+                  {daypartGroup.rows.map((menuGroup) => {
+                    const menuKey = JSON.stringify([daypartGroup.daypart, menuGroup.menu_name]);
+                    return (
+                    <details key={menuKey} className="menu-bag-card"
+                      open={expandedMenus.has(menuKey)}
+                      onToggle={(event) => {
+                        const open = event.currentTarget.open;
+                        setExpandedMenus((current) => {
+                          if (current.has(menuKey) === open) return current;
+                          const next = new Set(current);
+                          if (open) next.add(menuKey);
+                          else next.delete(menuKey);
+                          return next;
+                        });
+                      }}
+                    >
                       <summary className="menu-bag-summary">
                         <div>
                           <p className="menu-bag-name">{menuGroup.menu_name || "-"}</p>
@@ -1554,7 +1570,8 @@ function DailyDeliveryNotesScreen() {
                         </table>
                       </div>
                     </details>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             ))}

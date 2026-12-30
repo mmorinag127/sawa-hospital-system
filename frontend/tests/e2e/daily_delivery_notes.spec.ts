@@ -337,6 +337,8 @@ for (const mutation of ["save", "remove"] as const) {
     "FAC-002__regular": { qty: 100, unit: "g", note: "", overrideId: "" },
   };
 
+  let releaseNewBags!: () => void;
+  const newBagsPending = new Promise<void>((resolve) => { releaseNewBags = resolve; });
   let releaseOldTotals!: () => void;
   let releaseNewTotals!: () => void;
   const oldTotalsPending = new Promise<void>((resolve) => { releaseOldTotals = resolve; });
@@ -387,6 +389,7 @@ for (const mutation of ["save", "remove"] as const) {
 
     if (path.endsWith("/orders/daily-output-context") && url.searchParams.get("section") === "bags" && method === "GET") {
       requestCounts.bags += 1;
+      if (requestCounts.bags === 2) await newBagsPending;
       const totalQuantity = 220 + 18;
       const totalAmount = `${overrideState["FAC-001__regular"].qty * 220}${overrideState["FAC-001__regular"].unit === "切" ? "切" : "g"}`;
       await fulfillDailyContext(route, {
@@ -612,6 +615,8 @@ for (const mutation of ["save", "remove"] as const) {
       await facilityEditor.getByRole("button", { name: "解除", exact: true }).click();
     }
     await expect.poll(() => requestCounts).toEqual({ primary: 2, bags: 2, totals: 2 });
+    await expect(page.locator(".menu-bag-card")).toHaveCount(0);
+    releaseNewBags();
     const basis = mutation === "save" ? "2切/人" : "100g/人";
     await expect(page.locator(".menu-bag-table").getByRole("cell", { name: basis, exact: true })).toBeVisible();
     const oldResponse = page.waitForResponse((response) =>
@@ -626,6 +631,7 @@ for (const mutation of ["save", "remove"] as const) {
     await expect(page.getByText(mutation === "save" ? "施設別単位設定を保存しました。" : "施設別単位設定を解除しました。")).toBeVisible();
     expect(requestCounts).toEqual({ primary: 2, bags: 2, totals: 2 });
   } finally {
+    releaseNewBags();
     releaseOldTotals();
     releaseNewTotals();
   }
