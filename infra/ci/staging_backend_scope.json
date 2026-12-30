@@ -243,6 +243,7 @@
     "backend/src/services/orders/primitives.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/orders/current_sheet.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/orders/hakodate_assignment.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
+    "backend/src/services/orders/repository.py": ["*"],
     "backend/src/services/orders/order_config.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/orders/runtime.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/orders/reparse.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
