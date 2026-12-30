@@ -1,4 +1,6 @@
 """Select staging deploy groups from a verified successful workflow ancestor."""
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,6 +32,9 @@ OCR_BUILD = {"ocr_pipeline/scripts/" + name for name in OCR_BUILD_FILES} | {"ocr
 
 def affected_units(path):
     """Report build inputs only. Deployment still requires verified compatible revisions."""
+    if path == "scripts/detect_stg_surfaces.py":
+        # Revalidate the Web delivery path without selecting unrelated runtimes.
+        return ("web",)
     if path in WORKER_BUILD:
         return ("worker", "agent")
     if path in OCR_BUILD:
@@ -99,6 +104,36 @@ def github(path):
         return json.load(response)
 
 
+# The approved staging-only workflows have no recovery or rehearsal jobs.
+# Match the complete reviewed YAML from the run commit, substituting only
+# the single source pin that must match the successful run title.
+_WEB_JOBS = frozenset({"source-gate", "deploy-portal-auth", "build-frontend", "deploy-frontend"})
+_FULL_JOBS = _WEB_JOBS | {"automation-bootstrap", "menu-master-migration", "build-backend", "deploy-backend"}
+_REVIEWED_NORMAL_WORKFLOWS = {
+    # Platform 4615ca1, bdc192e and f51bde5.
+    "1479a4b9e5834fa480b4e25adf14f5a40dcbcf56fef7ba2a2b18fc377b539d76": _WEB_JOBS,
+    # Platform 9067f45.
+    "3baa1993d38f820ec908e0d2323dcd7b4784ec5ca225329bac246af4d1d316db": _FULL_JOBS,
+    # Web-only dispatch with explicit surface verification.
+    "3cbb7153b5380368116d5e18376f1339cca51f2177d8d4ae1df5de65cbec74ee": _WEB_JOBS,
+}
+
+
+def verified_normal_jobs(run, jobs, source):
+    if set(jobs) not in (_WEB_JOBS, _FULL_JOBS) or any(v != "success" for v in jobs.values()):
+        raise ValueError("Incomplete staging deployment history")
+    file = github(f"/contents/{run['path']}?ref={run['head_sha']}")
+    if file.get("encoding") != "base64" or file.get("type") != "file":
+        raise ValueError("Missing historical staging workflow")
+    raw = base64.b64decode("".join(file["content"].split()), validate=True)
+    pin = source.encode("ascii")
+    if raw.count(pin) != 1 or b"inputs.expected_source_sha == '" + pin + b"'" not in raw:
+        raise ValueError("Staging workflow source pin mismatch")
+    digest = hashlib.sha256(raw.replace(pin, b"SOURCE")).hexdigest()
+    if _REVIEWED_NORMAL_WORKFLOWS.get(digest) != set(jobs):
+        raise ValueError("Unverified staging workflow or job set")
+
+
 def previous_source(runs, jobs, component=None):
     if component not in (None, "backend", "frontend"):
         raise ValueError("Unknown staging component")
@@ -113,6 +148,11 @@ def previous_source(runs, jobs, component=None):
             or run.get("head_repository", {}).get("full_name") != REPOSITORY
             or jobs.get("source-gate") != "success"):
         raise ValueError("Verified normal staging deployment source is required")
+    if "recover-web" not in jobs:
+        verified_normal_jobs(run, jobs, title[1])
+        if component != "frontend" and "deploy-backend" not in jobs:
+            return None
+        return title[1]
     if jobs.get("recover-web") == "success":
         return None
     if jobs.get("recover-web") != "skipped":
@@ -137,7 +177,10 @@ def main():
     runs = result["workflow_runs"]
     sources = {"backend": None, "frontend": None}
     for run in runs:
-        records = github(f"/actions/runs/{int(run['id'])}/jobs?per_page=100")["jobs"]
+        response = github(f"/actions/runs/{int(run['id'])}/jobs?per_page=100")
+        records = response["jobs"]
+        if response.get("total_count", len(records)) != len(records):
+            raise ValueError("Incomplete staging job list")
         jobs = {job["name"].removeprefix("deliver / "): job["conclusion"] for job in records}
         if len(jobs) != len(records):
             raise ValueError("Ambiguous staging job results")

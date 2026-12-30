@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 import hashlib
 import json
@@ -134,6 +135,36 @@ class ReceiptContractTest(unittest.TestCase):
         for key, value in (('source-gate', 'skipped'), ('recover-web', 'failure')):
             with self.subTest(job=key), self.assertRaises(ValueError):
                 DEPLOY_SURFACES.previous_source([run], {**jobs, key: value})
+
+    def test_normal_only_history_requires_reviewed_source_and_exact_job_results(self):
+        source = 'a' * 40
+        run = dict(event='workflow_dispatch', head_branch='main', status='completed',
+                   conclusion='success', path='.github/workflows/deploy-order-stg.yml',
+                   head_sha='b' * 40, display_title='Hospital stg ' + source,
+                   head_repository={'full_name': DEPLOY_SURFACES.REPOSITORY})
+        raw = f"inputs.mode == 'normal' && inputs.expected_source_sha == '{source}'".encode()
+        digest = hashlib.sha256(raw.replace(source.encode(), b'SOURCE')).hexdigest()
+        def contents(data):
+            return dict(encoding='base64', type='file', content=base64.b64encode(data).decode())
+        for expected in (DEPLOY_SURFACES._WEB_JOBS, DEPLOY_SURFACES._FULL_JOBS):
+            jobs = dict.fromkeys(expected, 'success')
+            with patch.dict(DEPLOY_SURFACES._REVIEWED_NORMAL_WORKFLOWS, {digest: expected}), \
+                    patch.object(DEPLOY_SURFACES, 'github', return_value=contents(raw)) as api:
+                select = DEPLOY_SURFACES.previous_source
+                self.assertEqual(select([run], jobs, 'frontend'), source)
+                api.assert_called_once_with(f"/contents/{run['path']}?ref={run['head_sha']}")
+                self.assertEqual(select([run], jobs, 'backend'), source if 'deploy-backend' in jobs else None)
+                for bad in (dict(jobs, **{'deploy-frontend': 'failure'}),
+                            dict(jobs, **{'rehearse-retained-worker': 'success'}),
+                            {k: v for k, v in jobs.items() if k != 'build-frontend'}):
+                    with self.assertRaises(ValueError):
+                        select([run], bad, 'frontend')
+                for invalid in (raw + b' recovery', raw.replace(source.encode(), b'c' * 40), raw + raw):
+                    api.return_value = contents(invalid)
+                    with self.assertRaises(ValueError):
+                        select([run], jobs, 'frontend')
+        self.assertEqual(DEPLOY_SURFACES.units(['scripts/detect_stg_surfaces.py']), {'web'})
+        self.assertIn('backend', DEPLOY_SURFACES.units(['scripts/detect_stg_surfaces.py', 'unknown']))
 
     def test_deploy_selection_checks_ancestor_before_writing_outputs(self):
         run = {'id': 123, 'event': 'workflow_dispatch', 'head_branch': 'main', 'status': 'completed',
