@@ -27,7 +27,7 @@ const dates = week => {
 function fixture(orders = []) {
   const t = transport();
   t.on('get', '/auth/me', () => ({ data: { role: 'operator' } }));
-  t.on('get', '/orders', () => ({ data: { orders } }));
+  t.on('get', '/orders/weekly-history', () => ({ data: { weeks: orders.map(o => ({ week: o.week_value, orderCount: 1, latestReceivedAt: '' })) } }));
   t.on('get', '/orders/by-line-date', () => ({ data: { orders: [{ id: 'synthetic', line_count: 0 }] } }));
   t.on('get', '/outputs/weekly-weight', () => ({ data: new Blob(['synthetic,0']), headers: {} }));
   return t;
@@ -87,9 +87,9 @@ for (const timezone of ['Asia/Tokyo', 'UTC', 'America/New_York']) {
       const t = fixture(), probe = probeFor();
       const h = await mount('src/pages/weekly-weight-output.tsx', { api: t.api, probe, routerState: { query, isReady: true } });
       try {
-        await h.waitFor(() => calls(t).length === 7 && !probe.current.loading);
+        await h.waitFor(() => calls(t).length === 1 && !probe.current.loading);
         assert.equal(probe.current.conditionForm.getValues().week, week);
-        assert.deepEqual(calls(t).map(call => call.config.params.date), dates(week));
+        assert.deepEqual(calls(t).flatMap(({config}) => [config.params.date, config.params.end]), [dates(week)[0], dates(week)[6]]);
         assert.equal(probe.current.weekLabel, `${dates(week)[0]} から ${dates(week)[6]}`);
         assert.equal(probe.current.orders[0].line_count, 0);
         await h.click(h.button('Excel出力'));
@@ -117,8 +117,9 @@ test('registered full and partial-month history keep distinct intervals', async 
       assert.equal(probe.current.conditionForm.getValues().week, '2026-W27');
       const before = calls(t).length;
       await h.click(h.button('表示・集計'));
-      const requested = calls(t).slice(before).map(call => call.config.params.date);
-      assert.equal(requested.length, length);
+      const requested = calls(t).slice(before).flatMap(({config}) => [config.params.date, config.params.end]);
+      assert.equal(requested.length, 2);
+      assert.equal((Date.parse(end) - Date.parse(start)) / 86400000 + 1, length);
       assert.equal(requested[0], start);
       assert.equal(requested.at(-1), end);
       await h.click(h.button('Excel出力'));
@@ -155,7 +156,7 @@ test('router readiness prevents an early today request; deferred old period cann
     t.on('get', '/orders/by-line-date', () => pending.promise);
     h.nav.router.isReady = true; h.nav.router.query = { date: '2026-07-01', status: '確定' };
     await h.render();
-    assert.deepEqual(calls(t).map(call => call.config.params.date), dates('2026-W27'));
+    assert.deepEqual(calls(t).flatMap(({config}) => [config.params.date, config.params.end]), [dates('2026-W27')[0], dates('2026-W27')[6]]);
     assert.ok(calls(t).every(call => call.config.params.status === '確定'));
     await h.change(h.document.querySelector('input[name="week"]'), '2026-W28');
     await h.settle(() => pending.resolve({ data: { orders: [{ id: 'obsolete' }] } }));
@@ -163,7 +164,7 @@ test('router readiness prevents an early today request; deferred old period cann
     assert.equal(probe.current.week, previouslyAppliedWeek);
     t.on('get', '/orders/by-line-date', () => ({ data: { orders: [] } }));
     await h.click(h.button('表示・集計'));
-    assert.deepEqual(calls(t).slice(-7).map(call => call.config.params.date), dates('2026-W28'));
+    assert.deepEqual(calls(t).slice(-1).flatMap(({config}) => [config.params.date, config.params.end]), [dates('2026-W28')[0], dates('2026-W28')[6]]);
     assert.equal(probe.current.week, '2026-W28');
   } finally { await h.close(); }
 });
@@ -188,7 +189,7 @@ for (const query of [{ date: '2026-07-01' }, { date: '2026-02-30' }, { date: '' 
       assert.equal(h.downloads.length, 0);
       h.nav.router.isReady = true; await h.render();
       const valid = query.date === '2026-07-01';
-      assert.equal(calls(t).length, valid ? 7 : 0);
+      assert.equal(calls(t).length, valid ? 1 : 0);
       if (!valid) {
         await h.click(h.button('表示・集計')); await h.click(h.button('Excel出力'));
         assert.equal(calls(t).length, 0);
@@ -198,7 +199,7 @@ for (const query of [{ date: '2026-07-01' }, { date: '2026-02-30' }, { date: '' 
       await h.change(h.document.querySelector('input[name="week"]'), '2026-W28');
       const previous = calls(t).length;
       await h.click(h.button('表示・集計'));
-      assert.deepEqual(calls(t).slice(previous).map(call => call.config.params.date), dates('2026-W28'));
+      assert.deepEqual(calls(t).slice(previous).flatMap(({config}) => [config.params.date, config.params.end]), [dates('2026-W28')[0], dates('2026-W28')[6]]);
       await h.click(h.button('Excel出力'));
       assert.equal(t.calls.find(call => call.url === '/outputs/weekly-weight').config.params.start, '2026-07-05');
       assert.equal(h.downloads.length, 1);
@@ -221,7 +222,7 @@ for (const nextQuery of [{ date: '2026-07-08' }, { date: '2026-02-30' }]) {
       },
     });
     try {
-      await h.waitFor(() => calls(t).length === 7);
+      await h.waitFor(() => calls(t).length === 1);
       const prior = calls(t).length;
       const stale = probe.current;
       // Mutate the same query object, keeping asPath identical, before any new effects.
@@ -244,7 +245,7 @@ for (const nextQuery of [{ date: '2026-07-08' }, { date: '2026-02-30' }]) {
       await h.render();
       assert.equal(checked, true);
       if (nextQuery.date === '2026-07-08') {
-        assert.deepEqual(calls(t).slice(prior).map(call => call.config.params.date), dates('2026-W28'));
+        assert.deepEqual(calls(t).slice(prior).flatMap(({config}) => [config.params.date, config.params.end]), [dates('2026-W28')[0], dates('2026-W28')[6]]);
         await h.click(h.button('Excel出力'));
         assert.equal(t.calls.find(call => call.url === '/outputs/weekly-weight').config.params.start, '2026-07-05');
         assert.equal(t.calls.find(call => call.url === '/outputs/weekly-weight').config.params.end, '2026-07-11');
@@ -272,7 +273,7 @@ for (const ready of [true, false]) for (const kind of ['list', 'output']) for (c
       },
     });
     try {
-      await h.waitFor(() => calls(t).length === 7 && probe.current.orders.length === 1);
+      await h.waitFor(() => calls(t).length === 1 && probe.current.orders.length === 1);
       const originalRouter = h.nav.router, originalQuery = originalRouter.query;
       const saved = probe.current;
       const endpoint = kind === 'list' ? '/orders/by-line-date' : '/outputs/weekly-weight';
@@ -327,7 +328,7 @@ for (const kind of ['list', 'output']) {
       const old = probe.current, originalRouter = h.nav.router;
       const replacement = { ...originalRouter, query: { date: '2026-07-08' } };
       h.nav.imports.get('next/router').useRouter = () => replacement;
-      t.on('get', '/orders/by-line-date', () => pending.promise);
+      if (kind === "list") t.on('get', '/orders/by-line-date', () => pending.promise);
       await h.render();
       let currentOutput;
       if (kind === 'output') {

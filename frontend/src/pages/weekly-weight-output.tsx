@@ -77,17 +77,6 @@ const formatTimestamp = (value?: string | null) => {
   });
 };
 
-const weekHistoryFromOrder = (order: OrderSummary) => {
-  const weekValue = String(order.week_value || order.week || "").trim();
-  const period = storedWeeklyWeightPeriod(weekValue);
-  if (!period) return null;
-  return {
-    week: weekValue,
-    label: `${period.start} - ${period.end}`,
-    receivedAt: order.received_at || "",
-  };
-};
-
 function WeeklyWeightOutputScreen() {
   const router = useRouter();
   const routeIdentity = (target = router) => JSON.stringify([target.asPath, target.query.date, target.query.week, target.query.status]);
@@ -218,25 +207,10 @@ function WeeklyWeightOutputScreen() {
   const weekHistoryQuery = useQuery({
     queryKey: ["weekly-weight-output", "history"],
     queryFn: async () => {
-      const response = await apiClient.get("/orders", { params: { include_ocr: false, include_runtime: false, response_view: "stored_facts", limit: 500 } });
-      const grouped = new Map<string, WeekHistoryItem>();
-      (response.data?.orders || []).forEach((order: OrderSummary) => {
-        const history = weekHistoryFromOrder(order);
-        if (!history?.week) return;
-        const current = grouped.get(history.week);
-        const latestReceivedAt = [current?.latestReceivedAt || "", history.receivedAt]
-          .filter(Boolean)
-          .sort()
-          .at(-1) || "";
-        grouped.set(history.week, {
-          week: history.week,
-          label: history.label,
-          orderCount: (current?.orderCount || 0) + 1,
-          latestReceivedAt,
-        });
-      });
-      return Array.from(grouped.values()).sort((left, right) => {
-          return right.week.localeCompare(left.week);
+      const response = await apiClient.get<{ weeks: Omit<WeekHistoryItem, "label">[] }>("/orders/weekly-history");
+      return response.data.weeks.flatMap((item) => {
+        const period = storedWeeklyWeightPeriod(item.week);
+        return period ? [{ ...item, label: `${period.start} - ${period.end}` }] : [];
       });
     },
   });
@@ -251,26 +225,16 @@ function WeeklyWeightOutputScreen() {
       if (owner.ownsMessage()) setMessage("対象期間を確認してください。");
       return;
     }
-    const targetDates = weeklyWeightDates(period);
     setLoading(true);
     try {
-      const responses = await Promise.all(
-        targetDates.map((dateValue) =>
-          apiClient.get("/orders/by-line-date", {
-            params: { date: dateValue, status: conditions.status || undefined },
-          }),
-        ),
-      );
-      const byId = new Map<string, OrderSummary>();
-      responses.forEach((response) => {
-        (response.data?.orders || []).forEach((order: OrderSummary) => {
-          if (order?.id) byId.set(order.id, order);
-        });
+      const response = await apiClient.get("/orders/by-line-date", {
+        params: { date: period.start, end: period.end, status: conditions.status || undefined },
       });
       if (!owner.current()) return;
+      if (!Array.isArray(response.data?.orders)) throw new Error("Invalid order list");
       setWeek(conditions.savedWeek || conditions.week);
       setStatus(conditions.status);
-      setOrders(Array.from(byId.values()));
+      setOrders(response.data.orders);
     } catch (error) {
       if (owner.ownsMessage()) {
         setMessage("対象週の注文一覧を取得できませんでした。");

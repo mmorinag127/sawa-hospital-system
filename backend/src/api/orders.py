@@ -813,6 +813,22 @@ def get_order_dashboard():
     return order_service.get_order_dashboard()
 
 
+@router.get("/weekly-history", dependencies=[Depends(require_role("operator"))])
+def weekly_history():
+    page = order_service.list_orders_page(limit=500, include_archived=True, include_job_bindings=False)
+    weeks = {}
+    for order in page["orders"]:
+        key = str(order.get("week_value") or order.get("week") or "").strip()
+        if not key:
+            continue
+        item = weeks.setdefault(key, {"week": key, "orderCount": 0, "latestReceivedAt": ""})
+        item["orderCount"] += 1
+        received = order.get("received_at")
+        if received:
+            item["latestReceivedAt"] = max(item["latestReceivedAt"], received.isoformat() if hasattr(received, "isoformat") else str(received))
+    return {"weeks": [weeks[key] for key in sorted(weeks, reverse=True)]}
+
+
 @router.get("/facility-candidates", dependencies=[Depends(require_role("operator"))])
 def get_facility_candidates(order_ids: list[str] = Query(min_length=1, max_length=50)):
     results = {}
@@ -856,8 +872,14 @@ def _parse_iso_date(value: str) -> dt_date:
 
 
 @router.get("/by-line-date", dependencies=[Depends(require_role("operator"))])
-def list_orders_by_line_date(date: str, facility: str | None = None, status: str | None = None, summary_only: bool = False):
+def list_orders_by_line_date(date: str, facility: str | None = None, status: str | None = None, summary_only: bool = False, end: str | None = None):
     target_date = _parse_iso_date(date)
+    if end is not None:
+        last = _parse_iso_date(end)
+        if summary_only or not 0 <= (last - target_date).days <= 6:
+            raise HTTPException(status_code=422, detail="invalid weekly output period")
+        orders = order_service.list_orders_by_line_date(target_date, facility_id=facility, status=status, end_date=last)
+        return {"date": target_date.isoformat(), "end": last.isoformat(), "orders": orders}
     if summary_only:
         from src.services.order_overview_read import list_daily_order_facts
         return {"date": target_date.isoformat(), "orders": list_daily_order_facts(target_date, facility=facility, status=status)}

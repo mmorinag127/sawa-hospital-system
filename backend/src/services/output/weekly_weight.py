@@ -365,53 +365,49 @@ def _weekly_weight_collect_rows(
 ) -> dict[tuple[dt_date, str, str], dict]:
     week_start, week_end = weekly_weight_period(target_date, start=start, end=end)
     rows: dict[tuple[dt_date, str, str], dict] = {}
-    for offset in range((week_end - week_start).days + 1):
-        current_date = week_start + timedelta(days=offset)
-        for order_summary in order_service.list_orders_by_line_date(current_date, status=status):
-            order_id = str(order_summary.get("id") or "").strip()
-            if not order_id:
+    for order_id, dates in order_service.output_order_dates(week_start, week_end, status=status).items():
+        ctx = _prepare_output_context_for_bundle(
+            order_id,
+            require_invoice=False,
+            include_bags=False,
+            include_ocr_menu_meta=False,
+            include_expanded_copy=True,
+        )
+        for line in ctx.get("order_lines") or []:
+            current_date = _ensure_date(line.get("date"))
+            if current_date not in dates:
                 continue
-            ctx = _prepare_output_context_for_bundle(
-                order_id,
-                require_invoice=False,
-                include_bags=False,
-                include_ocr_menu_meta=False,
-                include_expanded_copy=True,
+            quantity = _safe_qty(line, True)
+            try:
+                quantity_value = float(quantity)
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(quantity_value) or quantity_value <= 0:
+                continue
+            daypart = _normalize_output_daypart(line.get("daypart"))
+            slot = _weekly_weight_slot_for_line(line)
+            row = rows.setdefault(
+                (current_date, daypart, slot),
+                {
+                    "regular_menu": "",
+                    "regular_quantity": 0.0,
+                    "regular_amounts": {},
+                    "soft_mixer_menu": "",
+                    "soft_mixer_quantity": 0.0,
+                    "soft_mixer_amounts": {},
+                },
             )
-            for line in ctx.get("order_lines") or []:
-                if _ensure_date(line.get("date")) != current_date:
-                    continue
-                quantity = _safe_qty(line, True)
-                try:
-                    quantity_value = float(quantity)
-                except (TypeError, ValueError):
-                    continue
-                if not math.isfinite(quantity_value) or quantity_value <= 0:
-                    continue
-                daypart = _normalize_output_daypart(line.get("daypart"))
-                slot = _weekly_weight_slot_for_line(line)
-                row = rows.setdefault(
-                    (current_date, daypart, slot),
-                    {
-                        "regular_menu": "",
-                        "regular_quantity": 0.0,
-                        "regular_amounts": {},
-                        "soft_mixer_menu": "",
-                        "soft_mixer_quantity": 0.0,
-                        "soft_mixer_amounts": {},
-                    },
-                )
-                diet = _normalize_diet_key(line.get("diet_type")) or ""
-                menu_name = str(line.get("_separate_sauce_source") or line.get("menu_name") or "").strip()
-                servings = 0 if line.get("_derived_accessory_kind") == "separate_sauce" else quantity_value
-                if diet in _WEEKLY_WEIGHT_SOFT_MIXER_DIETS:
-                    row["soft_mixer_menu"] = row["soft_mixer_menu"] or menu_name
-                    row["soft_mixer_quantity"] = round(row["soft_mixer_quantity"] + servings, 4)
-                    _weekly_weight_add_amount(row["soft_mixer_amounts"], line, quantity_value)
-                elif diet in _WEEKLY_WEIGHT_REGULAR_DIETS or not diet:
-                    row["regular_menu"] = row["regular_menu"] or menu_name
-                    row["regular_quantity"] = round(row["regular_quantity"] + servings, 4)
-                    _weekly_weight_add_amount(row["regular_amounts"], line, quantity_value)
+            diet = _normalize_diet_key(line.get("diet_type")) or ""
+            menu_name = str(line.get("_separate_sauce_source") or line.get("menu_name") or "").strip()
+            servings = 0 if line.get("_derived_accessory_kind") == "separate_sauce" else quantity_value
+            if diet in _WEEKLY_WEIGHT_SOFT_MIXER_DIETS:
+                row["soft_mixer_menu"] = row["soft_mixer_menu"] or menu_name
+                row["soft_mixer_quantity"] = round(row["soft_mixer_quantity"] + servings, 4)
+                _weekly_weight_add_amount(row["soft_mixer_amounts"], line, quantity_value)
+            elif diet in _WEEKLY_WEIGHT_REGULAR_DIETS or not diet:
+                row["regular_menu"] = row["regular_menu"] or menu_name
+                row["regular_quantity"] = round(row["regular_quantity"] + servings, 4)
+                _weekly_weight_add_amount(row["regular_amounts"], line, quantity_value)
     return rows
 
 

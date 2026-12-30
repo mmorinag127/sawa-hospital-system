@@ -9,7 +9,7 @@ import { apiClient, hasActiveSessionAuthHeader } from "../services/apiClient";
 import { browserSessionKey, subscribeBrowserSession } from "../services/browserSession";
 import {
   fetchFacilityNameMap,
-  fetchOrderFacilityCandidates,
+  fetchOrderFacilityCandidateBatch,
   pickBestFacilityCandidate,
   type FacilityHint,
   type FacilityNameMap,
@@ -545,31 +545,21 @@ function DailyDeliveryNotesScreen() {
 
     if (unresolved.length === 0) return;
 
-    const queue = [...unresolved];
-    const results: Record<string, FacilityHint> = {};
-    const workers = Array.from({ length: 2 }, async () => {
-      while (queue.length > 0) {
-        if (cancelled || !own()) return;
-        const orderId = queue.shift();
-        if (!orderId) continue;
-        try {
-          const candidates = await fetchOrderFacilityCandidates(orderId);
-          if (cancelled || !own()) return;
-          const best = pickBestFacilityCandidate(candidates);
-          if (best) results[orderId] = { ...best, order_id: orderId };
-        } catch {
-          // ignore
-        }
-      }
-    });
-
-    Promise.all(workers).then(() => {
+    const controller = new AbortController();
+    fetchOrderFacilityCandidateBatch(unresolved, controller.signal).then((batch) => {
       if (cancelled || !own()) return;
-      if (Object.keys(results).length === 0) return;
-      setFacilityHints((prev) => ({ ...prev, ...results }));
+      const results: Record<string, FacilityHint> = {};
+      for (const orderId of unresolved) {
+        const best = pickBestFacilityCandidate(batch[orderId].candidates);
+        if (best) results[orderId] = { ...best, order_id: orderId };
+      }
+      if (Object.keys(results).length) setFacilityHints((prev) => ({ ...prev, ...results }));
+    }).catch(() => {
+      // Candidate hints are optional and never change the registered facility.
     });
 
     return () => {
+      controller.abort();
       cancelled = true;
     };
   }, [orders]);

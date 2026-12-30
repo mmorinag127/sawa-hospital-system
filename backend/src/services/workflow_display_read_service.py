@@ -53,11 +53,12 @@ def _reference_error(session, order, state, meta, *, canonical=None, reads=None,
         return error
     if (workflow._workflow_state_requires_selected_ocr(canonical) or workflow._workflow_state_requires_saved_sheet(canonical)) and not workflow._workflow_meta_has_confirmed_context(meta):
         return "context_not_confirmed"
+    source = OrderSource.selected(order.id, state)
     if workflow._workflow_state_requires_selected_ocr(canonical):
         columns = [OrderOcrEvidenceRun.template_version_id]
         if include_overlay:
             columns.append(OrderOcrEvidenceRun.display_overlay_json.label("overlay"))
-        evidence = _saved_reference(session, OrderOcrEvidenceRun, state.evidence_run_id, order.id, *columns)
+        evidence = _saved_reference(session, OrderOcrEvidenceRun, source.evidence_id, order.id, *columns)
         if reads is not None:
             reads["selected_evidence"] = evidence
         if evidence is None:
@@ -65,7 +66,7 @@ def _reference_error(session, order, state, meta, *, canonical=None, reads=None,
         if evidence.template_version_id != version:
             return "template_version_mismatch"
     if phase(canonical).confirmed or phase(canonical).sheet:
-        saved = _saved_reference(session, OrderSheetDraft, state.draft_id, order.id,
+        saved = _saved_reference(session, OrderSheetDraft, source.draft_id, order.id,
                                 OrderSheetDraft.template_version_id, OrderSheetDraft.base_evidence_run_id,
                                 OrderSheetDraft.edited_at, OrderSheetDraft.created_at)
         if reads is not None:
@@ -74,7 +75,7 @@ def _reference_error(session, order, state, meta, *, canonical=None, reads=None,
             return "saved_sheet_missing"
         if saved.template_version_id != version:
             return "saved_sheet_template_mismatch"
-        if saved.base_evidence_run_id != state.evidence_run_id:
+        if saved.base_evidence_run_id != source.evidence_id:
             return "saved_sheet_evidence_lineage_mismatch"
     for model, key, required, prefix in (
         (workflow.OrderBaggingResult, "bagging_result_id", phase(canonical).confirmed or phase(canonical).bagging, "bagging_result"),
@@ -88,18 +89,18 @@ def _reference_error(session, order, state, meta, *, canonical=None, reads=None,
             return prefix + "_artifact_missing"
         if artifact.template_version_id != version:
             return prefix + "_template_mismatch"
-        if artifact.source_saved_sheet_id != state.draft_id:
+        if artifact.source_saved_sheet_id != source.draft_id:
             return prefix + "_source_mismatch"
     if canonical == "confirmed":
         snapshot = _saved_reference(session, OrderConfirmedSnapshot,
-            state.confirmed_snapshot_id or workflow._confirmed_snapshot_id_from_meta(meta), order.id,
+            source.display_snapshot_id(meta), order.id,
             OrderConfirmedSnapshot.template_version_id, OrderConfirmedSnapshot.draft_id,
             OrderConfirmedSnapshot.bagging_result_id, OrderConfirmedSnapshot.output_bundle_id)
         if snapshot is None:
             return "confirmed_snapshot_required"
         if snapshot.template_version_id != version:
             return "confirmed_snapshot_template_mismatch"
-        if (snapshot.draft_id != state.draft_id or snapshot.bagging_result_id != meta.get("bagging_result_id")
+        if (snapshot.draft_id != source.draft_id or snapshot.bagging_result_id != meta.get("bagging_result_id")
                 or snapshot.output_bundle_id != meta.get("output_bundle_id")):
             return "confirmed_snapshot_lineage_mismatch"
     return None

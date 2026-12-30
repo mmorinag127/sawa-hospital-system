@@ -532,8 +532,9 @@ def _accepted_output_candidate(order: dict, *, write_session=None) -> dict:
 
 def _validate_accepted_read_receipt(session, order_id, workflow, draft, candidate):
     from src.services.workflow_attempt_guard_service import snapshots_equal
+    source = OrderSource.selected(order_id, workflow)
     order = session.get(Order, order_id)
-    evidence = session.get(OrderOcrEvidenceRun, workflow.evidence_run_id) if workflow.evidence_run_id else None
+    evidence = session.get(OrderOcrEvidenceRun, source.evidence_id) if source.evidence_id else None
     if (
         order is None or evidence is None or evidence.order_id != order_id
         or draft.base_evidence_run_id != evidence.id
@@ -554,9 +555,9 @@ def _validate_accepted_read_receipt(session, order_id, workflow, draft, candidat
         raise ValueError("output original saved sheet identity mismatch")
     output_record = session.get(OrderOutputBundle, meta["output_bundle_id"]) if meta.get("output_bundle_id") else None
     output = output_record.payload_json if output_record is not None else None
-    if (workflow.confirmed_snapshot_id or workflow.state == "confirmed" or order.status == "確定"
+    if (source.snapshot_id or workflow.state == "confirmed" or order.status == "確定"
             or meta.get("confirmed_snapshot_id") or (isinstance(output, dict) and output.get("confirmed_snapshot_id"))):
-        snapshot = session.get(OrderConfirmedSnapshot, workflow.confirmed_snapshot_id) if workflow.confirmed_snapshot_id else None
+        snapshot = session.get(OrderConfirmedSnapshot, source.snapshot_id) if source.snapshot_id else None
         return _validate_accepted_confirmed_receipt(session, order_id, meta, snapshot, current_input, candidate)
     _, start = _accepted_bagging_start_input(meta, workflow.revision, candidate)
     if (start.get("order_id") != order_id or start.get("draft_id") != draft.id

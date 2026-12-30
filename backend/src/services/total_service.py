@@ -49,8 +49,12 @@ def _filter_date(value: date | None, date_from: date | None, date_to: date | Non
     return True
 
 
-def _confirmed_orders_query(date_from: date | None = None, date_to: date | None = None):
-    query = select(Order).where(Order.status == "確定")
+def output_orders_query(date_from, date_to, *, status=None, facility_id=None):
+    query = select(Order)
+    if status:
+        query = query.where(Order.status == status)
+    if facility_id:
+        query = query.where(Order.facility_code == facility_id)
     if date_from or date_to:
         line_query = select(OrderLine.id).where(OrderLine.order_id == Order.id)
         if date_from:
@@ -61,9 +65,17 @@ def _confirmed_orders_query(date_from: date | None = None, date_to: date | None 
     return query
 
 
+def _confirmed_orders_query(date_from: date | None = None, date_to: date | None = None):
+    return output_orders_query(date_from, date_to, status="確定")
+
+
 def _iter_confirmed_orders(date_from: date | None = None, date_to: date | None = None) -> Iterable[Order]:
+    return iter_output_orders(_confirmed_orders_query(date_from, date_to))
+
+
+def iter_output_orders(query) -> Iterable[Order]:
     with consistent_read_scope(), session_scope() as session, consistent_artifact_reads(session):
-        query = _confirmed_orders_query(date_from, date_to).options(selectinload(Order.lines))
+        query = query.options(selectinload(Order.lines))
         orders = session.execute(query.execution_options(yield_per=25)).scalars()
         try:
             for batch in orders.partitions(25):

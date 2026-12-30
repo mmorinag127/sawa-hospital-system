@@ -174,23 +174,6 @@ export const fetchFacilityNameMap = async (): Promise<FacilityNameMap> => {
   return map;
 };
 
-export const fetchOrderFacilityCandidates = async (
-  orderId: string
-): Promise<FacilityCandidate[]> => {
-  const res = await apiClient.get(`/orders/${orderId}/ocr-output`);
-  const raw = res.data?.facility_candidates;
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item: any) => ({
-      facility_id: String(item?.facility_id || ""),
-      facility_name: item?.facility_name ?? null,
-      score: item?.score ?? null,
-      reason: item?.reason ?? null,
-      auto: item?.auto ?? null,
-    }))
-    .filter((item: FacilityCandidate) => Boolean(item.facility_id));
-};
-
 export type FacilityCandidateResult = { candidates: FacilityCandidate[]; error?: string };
 
 export const fetchOrderFacilityCandidateBatch = async (

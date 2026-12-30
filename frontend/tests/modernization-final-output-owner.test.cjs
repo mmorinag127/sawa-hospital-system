@@ -49,7 +49,7 @@ test('same-turn registered weekly edit fences pending output before a render', a
   t.on('get', '/auth/me', () => ({ data: { role: 'operator' } }));
   t.on('get', '/facilities', () => ({ data: { source: 'canonical_json', revision: 'synthetic',
     facilities: [{ id: 'synthetic-facility', name: 'Synthetic fixture' }] } }));
-  t.on('get', '/orders', () => ({ data: { orders: [] } }));
+  t.on('get', '/orders/weekly-history', () => ({ data: { weeks: [] } }));
   t.on('get', '/orders/by-line-date', () => ({ data: { orders: [] } }));
   t.on('get', '/outputs/weekly-weight', () => pending.promise);
   const probe = { component: 'WeeklyWeightOutputScreen', bindings: ['conditionForm', 'downloadWeeklyWeight', 'downloading'] };

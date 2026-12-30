@@ -108,9 +108,11 @@ def test_saved_bare_lines_and_serialized_category_rows_keep_unknown_weight(saved
     def scope():
         yield saved
     monkeypatch.setattr(output, "session_scope", scope)
-    monkeypatch.setattr(orders, "list_orders_by_line_date", lambda *a, **k: [{"id": "O"}])
+    from src.models.order import Order
+    from src.services import total_service
+    monkeypatch.setattr(total_service, "iter_output_orders", lambda query: [saved.get(Order, "O")])
     monkeypatch.setattr(orders, "get_order_for_output_read",
-        lambda identity: {"id": identity, "facility": "F", "template_version_id": "T"})
+        lambda identity, **kwargs: {"id": identity, "facility": "F", "template_version_id": "T"})
     before = deepcopy((all_rows(saved), snapshot, prepared, payload))
     result = orders.get_daily_bag_summary(DAY)
     assert len(result["groups"]) == 1

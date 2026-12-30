@@ -66,7 +66,7 @@ def test_outputs(monkeypatch, fid, name, main, n, sauce):
     meta = {"entries": [dict(date=DAY, daypart="昼", name=name, category="主菜")], "entry_defaults": {}}
     invoice = delivery._build_delivery_rows(order, template, {}, menu_meta=meta)
     assert [(r["menu_name"], r["食数"]) for r in invoice] == [(name, 3)]
-    monkeypatch.setattr(weekly.order_service, "list_orders_by_line_date", lambda *a, **kw: [{"id": "test"}])
+    monkeypatch.setattr(weekly.order_service, "output_order_dates", lambda *a, **kw: {"test": {DAY}})
     monkeypatch.setattr(weekly, "_prepare_output_context_for_bundle", lambda *a, **kw: {"order_lines": lines})
     row, = weekly._weekly_weight_collect_rows(DAY, start=DAY, end=DAY).values()
     assert row["regular_quantity"] == 3

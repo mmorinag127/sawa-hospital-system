@@ -1058,19 +1058,25 @@ def get_daily_bag_summary(
     *,
     include_expanded_copy: bool = True,
 ) -> dict[str, Any]:
-    orders = list_orders_by_line_date(target_date, facility_id=facility_id, status=status)
+    from sqlalchemy.orm import object_session
+    from src.models.order import Order
+    from src.services.total_service import iter_output_orders, output_orders_query
+
+    query = output_orders_query(target_date, target_date, facility_id=facility_id, status=status)
+    orders = iter_output_orders(query.order_by(Order.received_at.desc(), Order.id.desc()))
+    order_count = 0
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     from src.services.output_builder import build_bag_payload_for_outputs, build_order_lines_for_outputs
 
-    for order_summary in orders:
-        order_id = str(order_summary.get("id") or "").strip()
-        if not order_id:
-            continue
-        order_payload = get_order_for_output_read(order_id)
+    for order in orders:
+        order_count += 1
+        order_id = order.id
+        read_session = object_session(order)
+        order_payload = get_order_for_output_read(order_id, read_session=read_session, include_navigation=False)
         if not isinstance(order_payload, dict):
             continue
         from src.services.output_builder import _accepted_output_candidate
-        accepted_candidate = _accepted_output_candidate(order_payload)
+        accepted_candidate = _accepted_output_candidate(order_payload, write_session=read_session)
         order_lines = build_order_lines_for_outputs(
             order_payload,
             include_expanded_copy=include_expanded_copy,
@@ -1245,7 +1251,7 @@ def get_daily_bag_summary(
         "date": target_date.isoformat(),
         "status": status,
         "facility_id": facility_id,
-        "order_count": len(orders),
+        "order_count": order_count,
         "groups": normalized_groups,
     }
 

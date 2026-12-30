@@ -63,9 +63,9 @@ function setup() {
   const t = transport();
   const orders = Array.from({ length: 5 }, (_, index) => ({ id: `synthetic-${index}`, week_value: saved, line_count: index }));
   t.on('get', '/auth/me', () => ({ data: { role: 'operator' } }));
-  t.on('get', '/orders', () => ({ data: { orders: [...orders,
-    { id: 'split-a', week_value: '2026-09@2026-09-27~2026-09-30' },
-    { id: 'split-b', week_value: '2026-10@2026-10-01~2026-10-03' }] } }));
+  t.on('get', '/orders/weekly-history', () => ({ data: { weeks: [
+    { week: saved, orderCount: 5 }, { week: '2026-09@2026-09-27~2026-09-30', orderCount: 1 },
+    { week: '2026-10@2026-10-01~2026-10-03', orderCount: 1 }] } }));
   t.on('get', '/orders/by-line-date', call => ({ data: { orders: call.config.params.date >= '2026-09-13'
     && call.config.params.date <= '2026-09-19' ? orders : [] } }));
   t.on('get', '/outputs/weekly-weight', () => ({ data: new Blob(['synthetic-excel']), headers: {} }));
@@ -89,8 +89,8 @@ test('real history click lists all five orders and Excel receives the identical 
     await h.click(h.button('表示・集計'));
     assert.equal(probe.current.orders.length, 5);
     assert.equal(probe.current.weekLabel, '2026-09-13 から 2026-09-19');
-    assert.deepEqual(t.calls.filter(call => call.url === '/orders/by-line-date').map(call => call.config.params.date),
-      plain(period.weeklyWeightDates(period.storedWeeklyWeightPeriod(saved))));
+    assert.deepEqual(t.calls.filter(call => call.url === '/orders/by-line-date').map(call => [call.config.params.date, call.config.params.end]),
+      [["2026-09-13", "2026-09-19"]]);
     await h.click(h.button('Excel出力'));
     assert.deepEqual(t.calls.at(-1).config.params, { start: '2026-09-13', end: '2026-09-19', status: undefined });
     assert.equal(h.downloads.length, 1);
@@ -107,7 +107,8 @@ test('same ISO-week split selections preserve their own list/Excel intervals; ma
       t.calls.length = 0;
       await h.click(h.button('表示・集計'));
       assert.equal(probe.current.weekLabel, `${start} から ${end}`);
-      assert.equal(t.calls.filter(call => call.url === '/orders/by-line-date').length, days);
+      assert.deepEqual(t.calls.filter(call => call.url === '/orders/by-line-date').map(c => [c.config.params.date,c.config.params.end]), [[start,end]]);
+      assert.equal((Date.parse(end)-Date.parse(start))/86400000+1, days);
       await h.click(h.button('Excel出力'));
       assert.deepEqual(t.calls.at(-1).config.params, { start, end, status: undefined });
     }

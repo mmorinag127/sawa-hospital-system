@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .legacy_read import _WORKFLOW_V2_LEGACY_STATES, recovered_state
+from src.services.order_flow import confirmed_snapshot_id_from_meta as _confirmed_snapshot_id_from_meta
 from src.services.order_flow import OrderSource, phase, present, transition as _set_step, _WORKFLOW_STATE_UI
 from src.staging_data import order_runtime_setting as _runtime_setting
 
@@ -1017,14 +1018,6 @@ def _workflow_v2_meta_exists(row: OrderWorkflowState) -> bool:
 
 
 
-def _confirmed_snapshot_id_from_meta(meta: dict[str, Any]) -> str | None:
-    output_bundle = meta.get("output_bundle") if isinstance(meta.get("output_bundle"), dict) else None
-    return _normalize_id(meta.get("confirmed_snapshot_id")) or (
-        _normalize_id(output_bundle.get("confirmed_snapshot_id")) if output_bundle else None
-    )
-
-
-
 def _has_confirmed_output_lineage(meta: dict[str, Any]) -> bool:
     return bool(_normalize_id(meta.get("bagging_result_id")) and _normalize_id(meta.get("output_bundle_id")))
 
@@ -1267,7 +1260,7 @@ def _workflow_lineage_error(
             return "output_bundle_source_mismatch"
 
     if state == "confirmed":
-        confirmed_snapshot_id = workflow.confirmed_snapshot_id or _confirmed_snapshot_id_from_meta(meta)
+        confirmed_snapshot_id = OrderSource.selected(order.id, workflow).display_snapshot_id(meta)
         if not confirmed_snapshot_id:
             return "confirmed_snapshot_required"
         snapshot = session.get(OrderConfirmedSnapshot, confirmed_snapshot_id)

@@ -93,10 +93,10 @@ def synthetic_rows(monkeypatch):
              for day, quantity in zip(dates, [99, 6, 0, 9, 99])]
     original = deepcopy(lines)
     calls = []
-    def orders(day, status=None):
-        calls.append((day, status))
-        return [{"id": "synthetic-only"}]
-    monkeypatch.setattr(builder.order_service, "list_orders_by_line_date", orders)
+    def orders(start, end, status=None):
+        calls.append((start, end, status))
+        return {"synthetic-only": {day for day in dates if start <= day <= end}}
+    monkeypatch.setattr(builder.order_service, "output_order_dates", orders)
     monkeypatch.setattr(builder, "_prepare_output_context_for_bundle", lambda *args, **kwargs: {"order_lines": lines})
     return lines, original, calls
 
@@ -104,7 +104,7 @@ def synthetic_rows(monkeypatch):
 def test_real_collector_limits_dates_without_quantity_mutation(monkeypatch):
     lines, original, calls = synthetic_rows(monkeypatch)
     rows = builder._weekly_weight_collect_rows(None, start=date(2026, 10, 1), end=date(2026, 10, 3), status="確定")
-    assert calls == [(date(2026, 10, day), "確定") for day in (1, 2, 3)]
+    assert calls == [(date(2026, 10, 1), date(2026, 10, 3), "確定")]
     assert rows[(date(2026, 10, 1), "昼", "主Ａ")]["regular_quantity"] == 6
     assert rows[(date(2026, 10, 3), "昼", "主Ａ")]["regular_quantity"] == 9
     assert {key[0] for key in rows} == {date(2026, 10, 1), date(2026, 10, 3)}
@@ -136,7 +136,7 @@ def test_excel_exact_period_title_dates_and_quantities(client, monkeypatch, tmp_
     assert sheet.cell(29, 5).value == 9
     assert sum(value for row in sheet.iter_rows(min_row=11, max_row=66, min_col=5, max_col=5)
                for cell in row if isinstance(value := cell.value, (int, float))) == 15
-    assert calls == [(date(2026, 10, day), "確定") for day in (1, 2, 3)]
+    assert calls == [(date(2026, 10, 1), date(2026, 10, 3), "確定")]
     assert lines == original
 
 
@@ -146,3 +146,27 @@ def test_builder_pair_guard_runs_before_any_collection(monkeypatch):
     with pytest.raises(ValueError, match="period_pair_required"):
         builder.build_weekly_weight_summary_workbook(start=date(2026, 9, 13))
     collect.assert_not_called()
+
+
+def test_history_groups_by_saved_week_without_runtime_or_binding_reads(monkeypatch):
+    from src.api import orders as api
+    week = "2026-09@2026-09-27~2026-09-30"
+    page = Mock(return_value={"orders": [
+        {"week_value": week, "received_at": datetime(2026, 9, 24)},
+        {"week_value": week, "received_at": datetime(2026, 9, 25)},
+        {"week_value": None},
+    ]})
+    monkeypatch.setattr(api.order_service, "list_orders_page", page)
+    assert api.weekly_history() == {"weeks": [
+        {"week": week, "orderCount": 2, "latestReceivedAt": "2026-09-25T00:00:00"},
+    ]}
+    page.assert_called_once_with(limit=500, include_archived=True, include_job_bindings=False)
+
+
+@pytest.mark.parametrize("end", ["2026-09-12", "2026-09-20"])
+def test_order_range_rejects_reversed_or_overlong_period(end):
+    from fastapi import HTTPException
+    from src.api import orders as api
+    with pytest.raises(HTTPException) as exc:
+        api.list_orders_by_line_date("2026-09-13", end=end)
+    assert exc.value.status_code == 422

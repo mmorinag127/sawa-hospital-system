@@ -2782,3 +2782,39 @@ def test_sakura_csv_separates_staff_before_counting_identical_labels():
     assert [(r["メニュー"], r["発行枚数"]) for r in other] == [("主菜", "3")]
     excel_rows, _, _ = _build_label_rows(bags, {}, "湘南さくら病院")
     assert [(r["メニュー"], r["発行枚数"]) for r in excel_rows] == [("主菜", 3)]
+
+def test_cross_month_range_preserves_daily_merge_and_uses_one_query(monkeypatch):
+    from datetime import datetime, timedelta
+    from contextlib import nullcontext
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session
+    from src.models.order import Order, OrderLine
+    from src.services.orders import repository
+
+    engine = create_engine("sqlite://")
+    Order.__table__.create(engine)
+    OrderLine.__table__.create(engine)
+    first = datetime(2026, 6, 28)
+    with Session(engine) as session:
+        for i, days in enumerate(([0, 3, 3], [0, 6], [6], [7])):
+            key = f"period-{i}"
+            session.add(Order(id=key, message_id=key, document_uri=key, received_at=first + timedelta(hours=i),
+                              status="確定", facility_code=str(i)))
+            for j, day in enumerate(days):
+                session.add(OrderLine(id=f"{key}-{j}", order_id=key, date=first.date() + timedelta(days=day)))
+        session.commit()
+        monkeypatch.setattr(repository, "session_scope", lambda: nullcontext(session))
+        monkeypatch.setattr(repository, "serialize_order_summary", lambda row: {"id": row.id})
+        sql = []
+        event.listen(engine, "before_cursor_execute", lambda *args: sql.append(args[2]))
+        rows = repository.list_orders_by_line_date(first.date(), end_date=first.date() + timedelta(days=6), status="確定")
+        assert len(sql) == 1
+        assert repository.output_order_dates(first.date(), first.date() + timedelta(days=6)) == {
+            "period-0": {first.date(), first.date() + timedelta(days=3)},
+            "period-1": {first.date(), first.date() + timedelta(days=6)},
+            "period-2": {first.date() + timedelta(days=6)},
+        }
+        assert len(sql) == 2
+        assert [(row["id"], row["line_count"]) for row in rows] == [("period-1", 1), ("period-0", 2), ("period-2", 1)]
+        assert repository.list_orders_by_line_date(first.date(), facility_id="0") == [{"id": "period-0", "line_count": 1}]
+        assert repository.list_orders_by_line_date(first.date(), status="未確定") == []

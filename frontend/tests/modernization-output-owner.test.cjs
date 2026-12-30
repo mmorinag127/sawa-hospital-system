@@ -24,7 +24,7 @@ const weeklyProbe = () => ({ component: 'WeeklyWeightOutputScreen', bindings: [
   'conditionForm', 'week', 'status', 'orders', 'loading', 'downloading', 'message', 'loadWeeklyOrders', 'downloadWeeklyWeight'] });
 function weeklyTransport() {
   const t = common();
-  t.on('get', '/orders', () => ({ data: { orders: [] } }));
+  t.on('get', '/orders/weekly-history', () => ({ data: { weeks: [] } }));
   t.on('get', '/orders/by-line-date', () => ({ data: { orders: [0, 6, 9].map(value => ({
     id: `synthetic-${value}`, facility: 'synthetic-facility', line_count: value, status: '確定' })) } }));
   return t;

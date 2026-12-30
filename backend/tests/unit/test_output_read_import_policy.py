@@ -102,7 +102,7 @@ def test_runtime_sibling_dispatch(imported, monkeypatch, entry):
     def scope():
         yield session
     monkeypatch.setattr(order_service, "session_scope", scope)
-    monkeypatch.setattr(order_service, "list_orders_by_line_date", lambda *a, **k: [{"id": "O"}])
+    monkeypatch.setattr(total_service, "iter_output_orders", lambda query: [session.get(Order, "O")])
     monkeypatch.setattr(total_service, "_iter_confirmed_orders", lambda *a: [session.get(Order, "O")])
     monkeypatch.setattr(order_service, "_capture_synchronous_cache_write_input", lambda *a, **k: {"owned": True})
     calls = {
@@ -118,5 +118,5 @@ def test_runtime_sibling_dispatch(imported, monkeypatch, entry):
     assert caught.value is stop
     loader.assert_called_once()
     assert loader.call_args.args == ("O",)
-    if entry in {"totals", "accepted", "adoption"}:
-        assert loader.call_args.kwargs == {"read_session": session, **({"include_navigation": False} if entry == "totals" else {})}
+    if entry in {"daily", "totals", "accepted", "adoption"}:
+        assert loader.call_args.kwargs == {"read_session": session, **({"include_navigation": False} if entry in {"daily", "totals"} else {})}

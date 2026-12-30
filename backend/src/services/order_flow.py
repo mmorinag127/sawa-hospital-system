@@ -4,6 +4,13 @@ from dataclasses import dataclass
 from src.models.order_sheet_draft import OrderSheetDraft
 
 
+def confirmed_snapshot_id_from_meta(meta):
+    bundle = meta.get("output_bundle")
+    return str(meta.get("confirmed_snapshot_id") or "").strip() or (
+        str(bundle.get("confirmed_snapshot_id") or "").strip() if isinstance(bundle, dict) and bundle else None
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class OrderSource:
     order_id: str
@@ -18,6 +25,10 @@ class OrderSource:
         if workflow.order_id != order_id:
             raise ValueError("workflow_order_mismatch")
         return cls(order_id, workflow.evidence_run_id, workflow.draft_id, workflow.confirmed_snapshot_id)
+
+    def display_snapshot_id(self, meta):
+        # Historical screens may reference the bundle. Output still requires a sealed snapshot.
+        return self.snapshot_id or confirmed_snapshot_id_from_meta(meta)
 
     def draft(self, session):
         if not self.draft_id:

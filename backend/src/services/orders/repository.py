@@ -925,30 +925,47 @@ def unarchive_orders_for_week(
     )
 
 
+def _line_period_query(start, end, facility_id, status):
+    query = (
+        select(Order, OrderLine.date, func.count(OrderLine.id).label("line_count"))
+        .join(OrderLine, Order.id == OrderLine.order_id)
+        .where(OrderLine.date.between(start, end))
+        .group_by(Order.id, OrderLine.date)
+        .order_by(Order.received_at.desc(), Order.id.desc(), OrderLine.date)
+    )
+    if facility_id:
+        query = query.where(Order.facility_code == facility_id)
+    if status:
+        query = query.where(Order.status == status)
+    return query
+
+
+def output_order_dates(start, end, *, status=None):
+    query = _line_period_query(start, end, None, status).with_only_columns(Order.id, OrderLine.date)
+    dates = {}
+    with session_scope() as session:
+        for order_id, day in session.execute(query):
+            dates.setdefault(order_id, set()).add(day)
+    return dates
+
+
 def list_orders_by_line_date(
     target_date: date,
     facility_id: Optional[str] = None,
     status: Optional[str] = None,
+    *, end_date: date | None = None,
 ) -> list[dict]:
     with session_scope() as session:
-        query = (
-            select(Order, func.count(OrderLine.id).label("line_count"))
-            .join(OrderLine, Order.id == OrderLine.order_id)
-            .where(OrderLine.date == target_date)
-            .group_by(Order.id)
-        )
-        if facility_id:
-            query = query.where(Order.facility_code == facility_id)
-        if status:
-            query = query.where(Order.status == status)
+        query = _line_period_query(target_date, end_date or target_date, facility_id, status)
         rows = session.execute(query).all()
-        result: list[dict] = []
-        for order, line_count in rows:
-            payload = serialize_order_summary(order)
-            payload["line_count"] = int(line_count or 0)
-            result.append(payload)
-        result.sort(key=lambda item: (item.get("received_at") or "", item.get("id") or ""), reverse=True)
-        return result
+        # Preserve first appearance and the last matching day's displayed count.
+        rows.sort(key=lambda row: row[1])
+        result = {}
+        for order, _, line_count in rows:
+            if order.id not in result:
+                result[order.id] = serialize_order_summary(order)
+            result[order.id]["line_count"] = int(line_count or 0)
+        return list(result.values())
 
 
 def update_lines(
