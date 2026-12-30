@@ -441,10 +441,13 @@ const sectionErrorMessage = (section: any, fallback: string) => {
 };
 
 function DailyDeliveryNotesScreen() {
-  const [date, setDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const todayInJapan = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
+  const [date, setDate] = useState<string>(() => todayInJapan());
   const [status, setStatus] = useState<string>("");
   const conditionForm = useForm<DailyConditions>({ defaultValues: { date, status } });
   const [orders, setOrders] = useState<OrderSummary[]>([]);
+  const [partialFailure, setPartialFailure] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const loadGeneration = useRef(0);
   const [message, setMessage] = useState("");
@@ -533,11 +536,11 @@ function DailyDeliveryNotesScreen() {
   useEffect(() => {
     let cancelled = false;
     const own = capture("facility-hints");
-    const unresolved = orders
+    const unresolved = [...new Set(orders
       .filter((order) => !order.facility && order.id)
       .slice(0, 50)
       .map((order) => String(order.id || ""))
-      .filter((orderId) => orderId && !facilityHints[orderId]);
+      .filter((orderId) => orderId && !facilityHints[orderId]))];
 
     if (unresolved.length === 0) return;
 
@@ -568,7 +571,7 @@ function DailyDeliveryNotesScreen() {
     return () => {
       cancelled = true;
     };
-  }, [orders, facilityHints]);
+  }, [orders]);
 
   const facilityLabel = (order: OrderSummary) => {
     const facilityId = order.facility || "";
@@ -646,6 +649,8 @@ function DailyDeliveryNotesScreen() {
             setDate(conditions.date);
             setStatus(conditions.status);
             setOrders(items);
+            setLoaded(true);
+            setPartialFailure(false);
             setDailyBagSummary({});
             setDailyBagAudit({});
             setTotalsRows([]);
@@ -675,6 +680,7 @@ function DailyDeliveryNotesScreen() {
               }
             } else {
               setDailyBagSummary({});
+              setPartialFailure(true);
               setBagMessage(sectionErrorMessage(sections.daily_bags, "袋分け結果の取得に失敗しました。"));
             }
 
@@ -687,6 +693,7 @@ function DailyDeliveryNotesScreen() {
               }
             } else if (ownsAudit()) {
               setDailyBagAudit({});
+              setPartialFailure(true);
               setAuditMessage(sectionErrorMessage(sections.daily_bags_audit, "数量監査の取得に失敗しました。"));
             }
           }
@@ -701,6 +708,7 @@ function DailyDeliveryNotesScreen() {
               }
             } else {
               setTotalsRows([]);
+              setPartialFailure(true);
               setTotalsMessage(sectionErrorMessage(sections.totals, "総量の取得に失敗しました。"));
             }
           }
@@ -714,12 +722,14 @@ function DailyDeliveryNotesScreen() {
               }
             } else {
               setMealCountSummary({});
+              setPartialFailure(true);
               setMealCountMessage(sectionErrorMessage(sections.meal_counts, "食数集計の取得に失敗しました。"));
             }
           }
         } catch (err: any) {
           if (!own()) return;
           const detail = err?.response?.data?.detail;
+          setPartialFailure(true);
           const error = detail ? `取得に失敗しました: ${detail}` : "取得に失敗しました。";
           if (section === "primary") {
             if (ownsMessage()) setMessage(error);
@@ -1318,51 +1328,70 @@ function DailyDeliveryNotesScreen() {
     return map;
   }, [dailyBagAudit]);
 
+
+  const [pickedDate, pickedStatus] = conditionForm.watch(["date", "status"]);
+
+  const submit = conditionForm.handleSubmit(async values => {
+    conditionForm.clearErrors("root");
+    try { await loadOrders(values); } catch { /* loadOrders shows the error */ }
+  });
+  const autoTimer = useRef<number | undefined>(undefined);
+  const latestSubmit = useRef(submit);
+  useEffect(() => { latestSubmit.current = submit; });
+  useEffect(() => {
+    if (!pickedDate || !/^\d{4}-\d{2}-\d{2}$/.test(pickedDate)) return;
+    autoTimer.current = window.setTimeout(() => void latestSubmit.current(), 350);
+    return () => window.clearTimeout(autoTimer.current);
+  }, [pickedDate, pickedStatus]);
+  const changeDay = (delta: number) => {
+    const next = new Date((pickedDate || date) + "T00:00:00Z");
+    next.setUTCDate(next.getUTCDate() + delta);
+    conditionForm.setValue("date", delta ? next.toISOString().slice(0, 10) : todayInJapan());
+  };
+  const stale = !loaded || pickedDate !== date || pickedStatus !== status || !!conditionForm.formState.errors.root;
+  const unfinished = orders.filter(order => order.status !== "確定");
+  const findings = dailyBagAudit.rule_based?.finding_count ?? auditFindings.length;
+  const target = unfinished.length || unconfirmedMealCountOrders.length ? "daily-orders"
+    : inconsistentMealCounts.length ? "daily-meals" : findings ? "daily-audit" : "";
+  const guide = conditionForm.formState.errors.root ? "集計できませんでした。日付を確認して再集計してください"
+    : !pickedDate ? "日付を選択してください" : loading || stale ? "集計しています…"
+    : !orders.length ? "該当する注文はありません"
+    : target === "daily-orders" ? "未確定の注文を確認してください"
+    : target === "daily-meals" ? "同じ食数枠で数量が異なります"
+    : findings ? "数量の確認候補が" + findings + "件あります"
+    : partialFailure ? "一部の集計を取得できませんでした。「表示・集計」で再試行してください"
+    : bagMessage ? "注文の袋分け結果を確認してください"
+    : !mealCountGroups.length ? "確定済み注文の食数を確認してください"
+    : "納品書とラベルを出力できます";
+
+  const attention = unfinished[0];
+  const reveal = () => {
+    const panel = document.getElementById(target);
+    if (panel instanceof HTMLDetailsElement) panel.open = true;
+    panel?.scrollIntoView({ block: "nearest" });
+  };
   return (
     <main className="page">
       <header className="hero">
         <div>
-          <p className="eyebrow">Daily Outputs</p>
+
           <h1>日別出力</h1>
-          <p className="subtle">日付を軸に、注文・袋分け・ラベル・納品書・総量を全施設横断で確認します。</p>
         </div>
-        <TopNav />
+        <TopNav compact />
       </header>
 
-      <section className="panel">
-        <header className="panel-header">
-          <h2>この画面で見ること</h2>
-        </header>
-        <div className="guide-grid">
-          <article className="guide-card">
-            <p className="guide-title">発送前の最終確認</p>
-            <p className="guide-text">その日に出す注文、袋分け、納品書、ラベルをまとめて確認します。</p>
-          </article>
-          <article className="guide-card">
-            <p className="guide-title">袋分けを見る</p>
-            <p className="guide-text">「当日袋分け一覧」でメニューごとの袋数と計算結果を確認します。</p>
-          </article>
-          <article className="guide-card">
-            <p className="guide-title">迷ったとき</p>
-            <p className="guide-text">その注文の「詳細」を開いて、元のシートとOCR結果を確認します。</p>
-          </article>
+      <section className="panel controls">
+        <div className="date-tools">
+          <Button onClick={() => changeDay(-1)}>前日</Button>
+          <Button onClick={() => changeDay(0)}>今日</Button>
+          <Button onClick={() => changeDay(1)}>翌日</Button>
         </div>
-      </section>
-
-      <section className="panel">
-        <header className="panel-header">
-          <h2>フィルタ</h2>
-          <span className="badge">合計 {orders.length} 件</span>
-        </header>
         <FormProvider {...conditionForm}>
           <Stack
             component="form"
             direction={{ xs: "column", sm: "row" }}
             spacing={2}
-            onSubmit={conditionForm.handleSubmit(async (values) => {
-              conditionForm.clearErrors("root");
-              try { await loadOrders(values); } catch { /* The owned load sets the root error. */ }
-            })}
+            onSubmit={event => { window.clearTimeout(autoTimer.current); void submit(event); }}
           >
             <FormTextField<DailyConditions> name="date" label="日付" type="date" rules={{ required: "日付を指定してください。" }} sx={{ flex: { sm: "1 1 0" }, minWidth: 0 }} />
             <FormTextField<DailyConditions> name="status" label="ステータス" select sx={{ flex: { sm: "1 1 0" }, minWidth: 0 }}>
@@ -1380,152 +1409,38 @@ function DailyDeliveryNotesScreen() {
             <p className="message message-error">{conditionForm.formState.errors.root.message}</p>
           ) : null}
         </FormProvider>
+        <div className={target && !stale ? "daily-guide warning" : "daily-guide"}>
+          <div role="status"><strong>{guide}</strong>
+            {!stale && !loading && attention && <div>{facilityLabel(attention)}　{attention.status || "状態未登録"}</div>}
+            {!stale && !loading && target === "daily-audit" && auditFindings[0] && <div>{formatAuditTarget(auditFindings[0])}</div>}
+            {!stale && !loading && <div>{date}　{status || "全て"}　注文 {orders.length}件　確定 {orders.length - unfinished.length}件</div>}
+          </div>
+          {!loading && !stale && target && <Button onClick={reveal} variant="contained">{target === "daily-orders" ? "注文を確認" : "数量を確認"}</Button>}
         <div className="filters">
-          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={() => downloadDailyBundle("labels_csv")} disabled={loading}>
+          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={() => downloadDailyBundle("labels_csv")} disabled={loading || stale}>
             当日ラベルCSV
           </Button>
-          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={() => downloadDailyBundle("labels")} disabled={loading}>
+          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={() => downloadDailyBundle("labels")} disabled={loading || stale}>
             当日ラベルExcel
           </Button>
-          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={openDailyDeliveryHtml} disabled={loading}>
+          <Button className="btn ghost delivery-ordinary-control" type="button" onClick={openDailyDeliveryHtml} disabled={loading || stale}>
             当日納品書HTML
           </Button>
-          <Link className="btn ghost" href={`/weekly-weight-output?date=${encodeURIComponent(date)}${status ? `&status=${encodeURIComponent(status)}` : ""}`}>
+        </div></div>
+        <details><summary>出力条件・週別重量表</summary>
+          <Link className="btn ghost" href={`/weekly-weight-output?date=${encodeURIComponent(pickedDate || "")}${pickedStatus ? `&status=${encodeURIComponent(pickedStatus)}` : ""}`}>
             週別重量表
           </Link>
-        </div>
         <p className="subtle helper-text">
           ラベルと袋分けは選択したステータス、総量は確定注文ベースです。納品書HTMLは表示中の注文を編集してPDF保存できます。
         </p>
+        </details>
       </section>
 
       {message ? <p className="message">{message}</p> : null}
 
-      <section className="panel">
-        <header className="panel-header">
-          <h2>当日注文一覧</h2>
-        </header>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>施設</th>
-                <th>週</th>
-                <th>ステータス</th>
-                <th>受信日時</th>
-                <th>行数</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.length === 0 ? (
-                <tr>
-                  <td colSpan={6}>該当データなし</td>
-                </tr>
-              ) : (
-                orders.map((order) => (
-                  <tr key={order.id}>
-                    <td>{facilityLabel(order)}</td>
-                    <td>{order.week || "未確定"}</td>
-                    <td>{order.status || "-"}</td>
-                    <td>{formatTimestamp(order.received_at)}</td>
-                    <td>{order.line_count ?? "-"}</td>
-                    <td className="actions">
-                      <Button
-                        className="btn ghost delivery-ordinary-control"
-                        type="button"
-                        onClick={() => openOutput(`/outputs/labels?order_id=${order.id}&date=${date}`, "ラベルCSV")}
-                      >
-                        ラベルCSV
-                      </Button>
-                      <Button
-                        className="btn ghost delivery-ordinary-control"
-                        type="button"
-                        onClick={() => openOutput(`/outputs/labels.xlsx?order_id=${order.id}&date=${date}`, "ラベルExcel")}
-                      >
-                        ラベルExcel
-                      </Button>
-                      <Button
-                        className="btn ghost delivery-ordinary-control"
-                        type="button"
-                        onClick={() => openHtmlOutput(`/outputs/delivery-notes/html?order_id=${order.id}`, "納品書HTML")}
-                      >
-                        納品書
-                      </Button>
-                      <Button
-                        className="btn ghost delivery-ordinary-control"
-                        type="button"
-                        onClick={() => openOutput(`/outputs/manufacturing-aggregate?order_id=${order.id}`, "総量CSV")}
-                      >
-                        総量CSV
-                      </Button>
-                      <Link href={`/orders/${order.id}`} className="link">
-                        詳細
-                      </Link>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="panel">
-        <header className="panel-header">
-          <h2>当日食数集計</h2>
-          <span className="badge">全施設合計</span>
-        </header>
-        <p className="subtle">確定済み注文を、朝食・昼食・夕食ごとに食種別で集計しています。</p>
-        {unconfirmedMealCountOrders.length > 0 ? (
-          <div className="meal-count-warning" role="alert">
-            <strong>未確定の注文があるため、この集計には含まれていません。</strong>
-            <ul>
-              {unconfirmedMealCountOrders.map((order) => (
-                <li key={order.order_id || `${order.facility_id}-${order.status}`}>
-                  {order.facility_id ? facilityNameMap[order.facility_id] || order.facility_id : "施設未確定"}
-                  {order.order_id ? ` (${order.order_id})` : ""} / {order.status || "未確定"}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {inconsistentMealCounts.length > 0 ? (
-          <div className="meal-count-warning" role="alert">
-            <strong>同じ食数枠に異なる数量があるため、該当分は集計していません。</strong>
-            <ul>
-              {inconsistentMealCounts.map((count) => (
-                <li key={`${count.order_id}-${count.daypart}-${count.diet_type}-${count.area_id}`}>
-                  {count.facility_id ? facilityNameMap[count.facility_id] || count.facility_id : "施設未確定"}
-                  {count.order_id ? ` (${count.order_id})` : ""} / {count.daypart || "食区分不明"} /{" "}
-                  {formatDietType(count.diet_type)} / {count.area_id || "区画不明"}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        {mealCountMessage ? <p className="subtle">{mealCountMessage}</p> : null}
-        {mealCountGroups.length === 0 ? (
-          <p className="subtle">該当データなし</p>
-        ) : (
-          <div className="meal-count-grid">
-            {mealCountGroups.map((group) => (
-              <section key={group.daypart || "unknown"} className="meal-count-group">
-                <h3>{group.daypart || "食区分不明"}</h3>
-                <dl>
-                  {(group.counts || []).map((count) => (
-                    <div key={count.diet_type || "unknown"} className="meal-count-row">
-                      <dt>{formatDietType(count.diet_type)}</dt>
-                      <dd>{formatQuantity(count.quantity)}食</dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            ))}
-          </div>
-        )}
-      </section>
-
+      <div className="daily-columns" hidden={!loaded || stale}>
+        <div>
       <section className="panel">
         <header className="panel-header">
           <h2>当日袋分け一覧</h2>
@@ -1544,7 +1459,7 @@ function DailyDeliveryNotesScreen() {
                 </header>
                 <div className="menu-bag-grid">
                   {daypartGroup.rows.map((menuGroup) => (
-                    <details key={`${daypartGroup.daypart}-${menuGroup.menu_name}`} className="menu-bag-card" open>
+                    <details key={`${daypartGroup.daypart}-${menuGroup.menu_name}`} className="menu-bag-card">
                       <summary className="menu-bag-summary">
                         <div>
                           <p className="menu-bag-name">{menuGroup.menu_name || "-"}</p>
@@ -1646,8 +1561,129 @@ function DailyDeliveryNotesScreen() {
           </div>
         )}
       </section>
-
-      <section className="panel">
+        </div>
+        <div>
+      <section className="panel" id="daily-meals">
+        <header className="panel-header">
+          <h2>当日食数集計</h2>
+          <span className="badge">全施設合計</span>
+        </header>
+        <p className="subtle">確定済み注文を、朝食・昼食・夕食ごとに食種別で集計しています。</p>
+        {unconfirmedMealCountOrders.length > 0 ? (
+          <div className="meal-count-warning" role="alert">
+            <strong>未確定の注文があるため、この集計には含まれていません。</strong>
+            <ul>
+              {unconfirmedMealCountOrders.map((order) => (
+                <li key={order.order_id || `${order.facility_id}-${order.status}`}>
+                  {order.facility_id ? facilityNameMap[order.facility_id] || order.facility_id : "施設未確定"}
+                  {order.order_id ? ` (${order.order_id})` : ""} / {order.status || "未確定"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {inconsistentMealCounts.length > 0 ? (
+          <div className="meal-count-warning" role="alert">
+            <strong>同じ食数枠に異なる数量があるため、該当分は集計していません。</strong>
+            <ul>
+              {inconsistentMealCounts.map((count) => (
+                <li key={`${count.order_id}-${count.daypart}-${count.diet_type}-${count.area_id}`}>
+                  {count.facility_id ? facilityNameMap[count.facility_id] || count.facility_id : "施設未確定"}
+                  {count.order_id ? ` (${count.order_id})` : ""} / {count.daypart || "食区分不明"} /{" "}
+                  {formatDietType(count.diet_type)} / {count.area_id || "区画不明"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {mealCountMessage ? <p className="subtle">{mealCountMessage}</p> : null}
+        {mealCountGroups.length === 0 ? (
+          <p className="subtle">該当データなし</p>
+        ) : (
+          <div className="meal-count-grid">
+            {mealCountGroups.map((group) => (
+              <section key={group.daypart || "unknown"} className="meal-count-group">
+                <h3>{group.daypart || "食区分不明"}</h3>
+                <dl>
+                  {(group.counts || []).map((count) => (
+                    <div key={count.diet_type || "unknown"} className="meal-count-row">
+                      <dt>{formatDietType(count.diet_type)}</dt>
+                      <dd>{formatQuantity(count.quantity)}食</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        )}
+      </section>
+      <details className="panel" id="daily-orders"><summary>当日注文一覧　{orders.length}件</summary>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>施設</th>
+                <th>週</th>
+                <th>ステータス</th>
+                <th>受信日時</th>
+                <th>行数</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.length === 0 ? (
+                <tr>
+                  <td colSpan={6}>該当データなし</td>
+                </tr>
+              ) : (
+                orders.map((order) => (
+                  <tr key={order.id}>
+                    <td>{facilityLabel(order)}</td>
+                    <td>{order.week || "未確定"}</td>
+                    <td>{order.status || "-"}</td>
+                    <td>{formatTimestamp(order.received_at)}</td>
+                    <td>{order.line_count ?? "-"}</td>
+                    <td className="actions">
+                      <Button
+                        className="btn ghost delivery-ordinary-control"
+                        type="button"
+                        onClick={() => openOutput(`/outputs/labels?order_id=${order.id}&date=${date}`, "ラベルCSV")}
+                      >
+                        ラベルCSV
+                      </Button>
+                      <Button
+                        className="btn ghost delivery-ordinary-control"
+                        type="button"
+                        onClick={() => openOutput(`/outputs/labels.xlsx?order_id=${order.id}&date=${date}`, "ラベルExcel")}
+                      >
+                        ラベルExcel
+                      </Button>
+                      <Button
+                        className="btn ghost delivery-ordinary-control"
+                        type="button"
+                        onClick={() => openHtmlOutput(`/outputs/delivery-notes/html?order_id=${order.id}`, "納品書HTML")}
+                      >
+                        納品書
+                      </Button>
+                      <Button
+                        className="btn ghost delivery-ordinary-control"
+                        type="button"
+                        onClick={() => openOutput(`/outputs/manufacturing-aggregate?order_id=${order.id}`, "総量CSV")}
+                      >
+                        総量CSV
+                      </Button>
+                      <Link href={`/orders/${order.id}`} className="link">
+                        詳細
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <details className="panel" id="daily-audit"><summary>数量監査　{findings}件</summary>
         <header className="panel-header">
           <div>
             <h2>数量監査</h2>
@@ -1739,12 +1775,8 @@ function DailyDeliveryNotesScreen() {
             </table>
           </div>
         )}
-      </section>
-
-      <section className="panel">
-        <header className="panel-header">
-          <h2>当日総量</h2>
-        </header>
+      </details>
+      <details className="panel"><summary>当日総量</summary>
         {totalsMessage ? <p className="subtle">{totalsMessage}</p> : null}
         <div className="table-wrap">
           <table>
@@ -1785,7 +1817,9 @@ function DailyDeliveryNotesScreen() {
             </tbody>
           </table>
         </div>
-      </section>
+      </details>
+        </div>
+      </div>
 
       {overrideEditor ? (
         <div className="override-modal-backdrop" role="presentation" onClick={closeOverrideEditor}>
@@ -2052,7 +2086,7 @@ function DailyDeliveryNotesScreen() {
 
         .page {
           min-height: 100vh;
-          padding: 48px 6vw 80px;
+          padding: 18px 3vw 48px;
         }
 
         .hero {
@@ -2705,6 +2739,28 @@ function DailyDeliveryNotesScreen() {
             text-align: center;
           }
         }
+        .daily-columns:not([hidden]) { display:grid; grid-template-columns:minmax(0, 1.6fr) minmax(0, 1fr); gap:16px; }
+        .daily-columns > div { min-width:0; }
+        .daily-columns .panel { padding:14px; margin-bottom:12px; box-shadow:none; }
+        .daily-columns details.panel > summary, .controls summary { cursor:pointer; font-weight:650; }
+        .daily-columns .menu-bag-grid { grid-template-columns:minmax(0,1fr); gap:6px; }
+        .daily-columns .menu-bag-body { overflow:auto; }
+        .daily-columns .menu-bag-summary { padding:9px 12px; }
+        .date-tools { float:left; margin:8px 16px 0 0; }
+        .daily-guide { display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; background:#e3f3eb; border-radius:12px; padding:14px; margin:12px 0; }
+        .daily-guide.warning { background:#fff1d5; }
+        .daily-guide .filters { margin:0; display:flex; flex-wrap:wrap; gap:8px; }
+        .hero { margin-bottom:14px; flex-wrap:nowrap; min-height:0; gap:18px; }
+        .hero h1 { white-space:nowrap; margin:0; font-size:26px; }
+        .hero :global(.compact-navigation:not([open])) { width:auto; }
+        .controls { padding:14px; }
+        .daily-columns .meal-count-grid { grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); }
+        .daily-columns details.panel[open] > summary { margin-bottom:14px; }
+        .daily-columns details.panel .table-wrap { overflow:auto; }
+        .daily-columns .menu-bag-summary > div { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+        .daily-columns .menu-bag-summary p { margin:0; }
+        .daily-columns .menu-bag-card:not([open]) { padding-block:0; }
+        @media(max-width:1000px){.daily-columns:not([hidden]){grid-template-columns:minmax(0,1fr)}.date-tools{float:none}}
       `}</style>
       <style jsx global>{`
         @import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=Noto+Sans+JP:wght@400;600&display=swap");

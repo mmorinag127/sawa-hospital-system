@@ -1,8 +1,8 @@
 import Link from "next/link";
 import TopNav from "../components/TopNav";
 
-const version = "v2026.12.17-current-stg";
-const updatedAt = "2026-12-17";
+const version = "v2026.12.30";
+const updatedAt = "2026-12-30";
 const groups = [
   {
     "key": "order_processing",
@@ -12,12 +12,12 @@ const groups = [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/order_processing_detail_workflow_v2_current_stg_20260527_1610.pdf"
+        "href": "/manuals/current-stg-20260519/order_processing_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/order_processing_quick_workflow_v2_current_stg_20260519_0920.pdf"
+        "href": "/manuals/current-stg-20260519/order_processing_quick_20261230.pdf"
       }
     ]
   },
@@ -29,29 +29,29 @@ const groups = [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/order_form_creation_detail_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/order_form_creation_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/order_form_creation_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/order_form_creation_quick_20261230.pdf"
       }
     ]
   },
   {
     "key": "daily_output",
     "title": "日別出力処理",
-    "description": "発送日単位でラベル、納品書、一括Excelを出力します。",
+    "description": "対象日の袋分けと食数を確認し、ラベル・納品書を出力します。",
     "manuals": [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/daily_output_detail_current_stg_20260519_1045.pdf"
+        "href": "/manuals/current-stg-20260519/daily_output_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/daily_output_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/daily_output_quick_20261230.pdf"
       }
     ]
   },
@@ -63,12 +63,12 @@ const groups = [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/weekly_output_detail_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/weekly_output_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/weekly_output_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/weekly_output_quick_20261230.pdf"
       }
     ]
   },
@@ -80,12 +80,12 @@ const groups = [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/monthly_menu_detail_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/monthly_menu_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/monthly_menu_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/monthly_menu_quick_20261230.pdf"
       }
     ]
   },
@@ -96,18 +96,18 @@ const groups = [
     "manuals": [
       {
         "kind": "detail",
-        "label": "更新版",
-        "href": "/manuals/current-stg-20260519/facility_management_detail_current_stg_20260615.md"
+        "label": "設定資料",
+        "href": "/manuals/current-stg-20260519/facility_management_reference_20261230.md"
       },
       {
         "kind": "detail",
-        "label": "旧詳細版",
-        "href": "/manuals/current-stg-20260519/facility_management_detail_current_stg_20260519_0805.pdf"
+        "label": "詳細版",
+        "href": "/manuals/current-stg-20260519/facility_management_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/facility_management_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/facility_management_quick_20261230.pdf"
       }
     ]
   },
@@ -119,12 +119,12 @@ const groups = [
       {
         "kind": "detail",
         "label": "詳細版",
-        "href": "/manuals/current-stg-20260519/shipping_detail_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/shipping_detail_20261230.pdf"
       },
       {
         "kind": "quick",
         "label": "簡易版",
-        "href": "/manuals/current-stg-20260519/shipping_quick_current_stg_20260519_0805.pdf"
+        "href": "/manuals/current-stg-20260519/shipping_quick_20261230.pdf"
       }
     ]
   },

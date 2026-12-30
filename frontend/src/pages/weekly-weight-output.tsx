@@ -103,7 +103,6 @@ function WeeklyWeightOutputScreen() {
   const [downloading, setDownloading] = useState(false);
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [loading, setLoading] = useState(false);
-  const [weekHistory, setWeekHistory] = useState<WeekHistoryItem[]>([]);
   const loadGeneration = useRef(0);
   const downloadGeneration = useRef(0);
   const inputGeneration = useRef(0);
@@ -242,9 +241,7 @@ function WeeklyWeightOutputScreen() {
     },
   });
 
-  useEffect(() => {
-    if (weekHistoryQuery.data) setWeekHistory(weekHistoryQuery.data);
-  }, [weekHistoryQuery.data]);
+  const weekHistory = weekHistoryQuery.data ?? [];
 
   const loadWeeklyOrders = async (conditions: WeeklyWeightConditions) => {
     const owner = beginOperation("list", conditions);

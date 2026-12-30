@@ -68,8 +68,10 @@ for (const bagOutcome of ["success", "failure"] as const) {
     try {
       await page.goto(`${baseUrl}/hospital/daily-delivery-notes`);
       await page.getByLabel("日付", { exact: true }).fill("2026-03-24");
-      await page.getByRole("button", { name: "表示・集計", exact: true }).click();
+      if (bagOutcome === "success") await page.getByRole("button", { name: "表示・集計", exact: true }).click();
       await expect(page.getByText("12食", { exact: true })).toBeVisible();
+      await expect(page.locator("#daily-orders")).not.toHaveAttribute("open", "");
+      await page.locator("#daily-orders > summary").click();
       await expect(page.locator('a[href="/orders/ORD-PARTIAL-001"]')).toBeVisible();
       await expect(page.getByRole("button", { name: "集計中...", exact: true })).toBeDisabled();
       await expect(page.getByLabel("日付", { exact: true })).toBeEnabled();
@@ -82,6 +84,7 @@ for (const bagOutcome of ["success", "failure"] as const) {
       await expect(page.getByText("12食", { exact: true })).toBeVisible();
       await expect(page.locator('a[href="/orders/ORD-PARTIAL-001"]')).toBeVisible();
       if (bagOutcome === "failure") {
+        await expect(page.getByRole("status").filter({ hasText: "一部の集計を取得できませんでした" })).toBeVisible();
         await expect(page.getByText("取得に失敗しました: bags failed", { exact: true })).toHaveCount(2);
       } else {
         await expect(page.getByText("袋分け結果がまだ生成されていません。")).toBeVisible();
@@ -307,6 +310,8 @@ test("daily delivery notes shows menu category and calculation basis in daily ba
   const bagTable = page.locator(".menu-bag-table").first();
   await expect(page.getByRole("heading", { name: "当日袋分け一覧" })).toBeVisible();
   await expect(page.getByText("主菜 / 1区分 / 220食")).toBeVisible();
+  await expect(bagTable).toBeHidden();
+  await page.locator(".menu-bag-summary").first().click();
   await expect(bagTable.getByRole("columnheader", { name: "献立区分" })).toBeVisible();
   await expect(bagTable.getByRole("columnheader", { name: "計算基準" })).toBeVisible();
   await expect(bagTable.getByRole("cell", { name: "主菜" })).toBeVisible();
@@ -314,6 +319,7 @@ test("daily delivery notes shows menu category and calculation basis in daily ba
   await expect(page.locator(".bag-breakdown-ref").first()).toContainText("施設A (FAC-001) / 2F / 220食");
   await expect(page.locator(".bag-breakdown-ref .link").first()).toHaveAttribute("href", "/orders/ORD-DAILY-001");
   await expect(page.locator(".total-facility-summary")).toHaveCount(0);
+  await page.getByText("当日総量", {exact:true}).first().click();
   await expect(page.getByRole("button", { name: "施設別" }).first()).toBeVisible();
 });
 
@@ -592,7 +598,8 @@ for (const mutation of ["save", "remove"] as const) {
     await page.goto(`${baseUrl}/hospital/daily-delivery-notes`);
     await page.getByLabel("日付", { exact: true }).fill("2026-03-24");
     await page.getByRole("button", { name: "表示・集計", exact: true }).click();
-    await page.getByRole("button", { name: "施設別単位設定" }).click();
+    await page.locator(".menu-bag-summary").first().click();
+  await page.getByRole("button", { name: "施設別単位設定" }).click();
     await page.getByLabel("施設を選ぶ").selectOption("FAC-001");
     await page.getByLabel("区分を選ぶ").selectOption("regular");
     const facilityEditor = page.locator(".override-editor-shell .override-editor-card").nth(1);
@@ -778,6 +785,7 @@ test("daily delivery notes can save bulk portion overrides for all facilities", 
   await page.goto(`${baseUrl}/hospital/daily-delivery-notes`);
   await page.getByLabel("日付", { exact: true }).fill("2026-03-24");
   await page.getByRole("button", { name: "表示・集計", exact: true }).click();
+  await page.locator(".menu-bag-summary").first().click();
   await page.getByRole("button", { name: "施設別単位設定" }).click();
   const bulkEditor = page.locator(".override-bulk-card");
   await bulkEditor.locator("input[type='number']").fill("3");

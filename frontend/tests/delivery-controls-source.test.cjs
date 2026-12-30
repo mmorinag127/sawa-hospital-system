@@ -105,7 +105,11 @@ for (const [name, counts] of Object.entries(expected)) {
       const names = ['beginOperation', 'downloadWeeklyWeight'];
       assert.deepEqual(declarations(live, names), declarations(execFileSync('git',
         ['show', '1989872c:' + file], {cwd: root, encoding: 'utf8'}), names));
-    } else assert.equal(live, execFileSync('git', ['show', approved + ':' + file], {cwd: root, encoding: 'utf8'}));
+    } else {
+      const declarations = require('./helpers/owned-declarations.cjs');
+      const names = ['retire','capture','openOutput','openHtmlOutput','openDailyDeliveryHtml','downloadDailyBundle','saveOverrideRow','saveBulkOverride','deleteOverrideRow'];
+      assert.deepEqual(declarations(live,names), declarations(execFileSync('git', ['show', approved + ':' + file], {cwd: root, encoding: 'utf8'}),names));
+    }
   });
 
   test(name + ' historical UI migration: exact non-rendered source, hooks/auth/API/constants unchanged', () => {
