@@ -114,3 +114,17 @@ def test_pending_order_week_is_independent_of_receipt_time(isolated_formal_schem
         with pytest.raises(HTTPException) as error:
             ingest.pending_faxes(invalid)
         assert error.value.status_code == 422
+
+
+def test_week_count_includes_unresolved_faxes(isolated_formal_schema):
+    from datetime import datetime
+    from src.db import session_scope
+    from src.models.uploaded_pdf import UploadedPdf
+
+    week = '2026-12@2026-12-20~2026-12-26'
+    with session_scope() as session:
+        for state in ('pending', 'failed', 'retry_wait', 'manual_review'):
+            session.add(UploadedPdf(id=state, message_id=state, content_sha256='component-hash',
+                original_filename='synthetic.pdf', storage_uri='not-a-real-source', week_hint=week,
+                received_at=datetime(2026, 12, 1), status=state))
+    assert ingest.pending_faxes(week)['total'] == 4

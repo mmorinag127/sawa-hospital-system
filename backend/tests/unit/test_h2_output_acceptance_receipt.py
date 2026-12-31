@@ -566,3 +566,36 @@ def test_final_label_formatter_preserves_frozen_values_without_menu_defaults(mon
     assert bag["quantity"] == 5
     assert bag["bag_max_qty"] == 9
     assert bag["menu_qty_per_serving"] is per_quantity
+
+
+def test_fax_daily_receipt(isolated_formal_schema, monkeypatch, tmp_path):
+    from datetime import date
+    from zipfile import ZipFile
+    from src.api.outputs import FaxOutputTarget
+    from src.services import fax_daily_output as daily
+    from tests.helpers.newnarrowbaggingfixture import accepted_bagging_order
+
+    order = accepted_bagging_order(monkeypatch, tmp_path, [
+        {"line_id": "1", "date": "2026-10-07", "daypart": "昼", "menu_name": "own",
+         "diet_type": "regular", "area_id": "2F", "bag_type": "standard", "quantity_original": 7}],
+        week_start="2026-10-04", week_end="2026-10-10", confirm=True)
+    monkeypatch.setattr(output_builder, "OUTPUT_DIR", tmp_path)
+    with daily.session_scope() as session:
+        # This component fixture registers the document without the queue worker's link update.
+        doc = session.get(daily.OrderDocument, session.get(daily.Order, order["id"]).current_document_id)
+        fax = session.query(daily.UploadedPdf).filter_by(message_id=doc.source_email_id).one()
+        assert fax.storage_uri == doc.storage_uri
+        fax.current_order_id, fax.current_document_id = order["id"], doc.id
+        state = session.get(daily.OrderWorkflowState, order["id"])
+        target = FaxOutputTarget(fax_id=fax.id, order_id=order["id"], revision=state.revision)
+        week = fax.week_hint
+    day = date(2026, 10, 7)
+    with ZipFile(daily.daily_zip(day, week, [target])) as archive:
+        assert len(archive.namelist()) == 2 and archive.testzip() is None
+    with pytest.raises(ValueError, match="fax_week_invalid"):
+        daily.daily_zip(date(2026, 10, 11), week, [target])
+    with pytest.raises(ValueError, match="fax_batch_invalid"):
+        daily.daily_zip(day, week, [target, target])
+    target.revision += 1
+    with pytest.raises(ValueError, match="fax_batch_changed"):
+        daily.daily_zip(day, week, [target])

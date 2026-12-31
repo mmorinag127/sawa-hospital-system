@@ -60,6 +60,9 @@ def pending_faxes(week: str | None = None):
         rows = session.execute(select(UploadedPdf).outerjoin(OrderWorkflowState,
             OrderWorkflowState.order_id == UploadedPdf.current_order_id).where(or_(
                 UploadedPdf.status.in_(["pending", "processing"]),
+                (UploadedPdf.status.in_(["failed", "manual_review", "retry_wait"]))
+                & UploadedPdf.week_hint.is_not(None)
+                & or_(OrderWorkflowState.state != "confirmed", OrderWorkflowState.order_id.is_(None)),
                 (UploadedPdf.status == "completed") & or_(OrderWorkflowState.state != "confirmed", OrderWorkflowState.order_id.is_(None))
             )).order_by(UploadedPdf.week_hint, UploadedPdf.id)).scalars().all()
         counts = Counter(row.week_hint for row in rows if valid_week(row.week_hint))

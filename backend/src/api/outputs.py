@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Form
+from pydantic import BaseModel, Field, StrictInt
 from fastapi.responses import FileResponse, HTMLResponse
 from loguru import logger
 if TYPE_CHECKING:
@@ -983,6 +984,29 @@ def preview_output_file(order_id: str, type: str):
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(status_code=500, detail=f"failed to render output preview: {exc}") from exc
     return HTMLResponse(html)
+
+
+class FaxOutputTarget(BaseModel):
+    fax_id: str = Field(min_length=1)
+    order_id: str = Field(min_length=1)
+    revision: StrictInt = Field(ge=1)
+
+
+class FaxDailyRequest(BaseModel):
+    day: dt_date
+    week: str
+    targets: list[FaxOutputTarget] = Field(min_length=1)
+
+
+@router.post("/fax-daily-bundle", dependencies=[Depends(require_role("operator"))])
+def fax_daily_bundle(request: FaxDailyRequest):
+    from src.services.fax_daily_output import daily_zip
+    try:
+        path = daily_zip(request.day, request.week, request.targets)
+    except ValueError as exc:
+        raise HTTPException(409, "対象日の確定注文と帳票を確認してください") from exc
+    return FileResponse(str(path), media_type="application/zip", filename=f"daily-{request.day}.zip",
+                        headers={"X-Fax-Daily-Date": request.day.isoformat(), "Cache-Control": "no-store"})
 
 
 @router.get("/daily-bundle", dependencies=[Depends(require_role("operator"))])

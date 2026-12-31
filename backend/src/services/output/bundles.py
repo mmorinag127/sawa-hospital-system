@@ -165,12 +165,15 @@ def build_daily_output_bundle(
     *,
     bundle_type: str = "both",
     status: str | None = None,
+    order_ids: set[str] | None = None,
 ) -> tuple[Path, dict]:
     normalized_type = str(bundle_type or "").strip().lower()
     if normalized_type not in {"labels", "labels_csv", "delivery", "both"}:
         raise ValueError("bundle_type must be labels, labels_csv, delivery, or both")
 
     orders = order_service.list_orders_by_line_date(target_date, status=status)
+    if order_ids is not None:
+        orders = [row for row in orders if row["id"] in order_ids]
     stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
     request_dir = local_directory(state.OUTPUT_DIR) / uuid4().hex
 
