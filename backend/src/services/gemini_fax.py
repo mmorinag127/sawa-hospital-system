@@ -313,6 +313,9 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
             columns = deepcopy(columns)
             for col, path in zip(columns[3:], saved["headers"]):
                 col["approved_fax_path"] = path
+        if len(targets) < len(columns)-3:
+            reading = fax_mapping.expand_placeholders(reading, targets, projection["registered"])
+            targets = list(range(len(columns)-3))
         reading = fax_mapping.align(reading, targets, saved["headers"] if headers else projection["registered"], names[0])
         projection = project(reading, captured["physical_menu_entries"], columns, plan, sheet, names)
     else:

@@ -537,6 +537,13 @@ def _clear_stale_menu_qty_from_monthly_entry(lines: list[dict]) -> list[dict]:
 
 
 
+class AccessoryAmountMissing(ValueError):
+    def __init__(self, line):
+        super().__init__("derived_accessory_amount_unresolved")
+        self.day = line.get("date")
+        self.menu = line.get("menu_name")
+
+
 def _apply_garnish_defaults(lines: list[dict]) -> list[dict]:
     for line in lines:
         if not _derived_accessory(line):
@@ -544,7 +551,7 @@ def _apply_garnish_defaults(lines: list[dict]) -> list[dict]:
         quantity = line.get("menu_qty_per_serving")
         unit = line.get("menu_unit_type")
         if type(quantity) not in {int, float} or not math.isfinite(quantity) or quantity < 0 or not isinstance(unit, str) or not unit.strip():
-            raise ValueError("derived_accessory_amount_unresolved")
+            raise AccessoryAmountMissing(line)
     return lines
 
 

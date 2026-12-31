@@ -1618,7 +1618,17 @@ def get_order_workflow_v2(order_id: str, references_only: bool = False, projecti
     return _workflow_v2_or_404(order_workflow_v2_service.get_workflow(order_id))
 
 
+@router.get("/{order_id}/workflow-v2/fax-template-preview", dependencies=[Depends(require_role("operator"))])
+def preview_fax_template(order_id: str):
+    from src.services.workflow_v2.fax_template import preview
+    try:
+        return preview(order_id)
+    except ValueError as exc:
+        raise HTTPException(409, "注文の原本・対象週・保存済みの変更案を確認してください。") from exc
+
+
 class FaxTemplateDecision(BaseModel):
+    trial_required: bool = False
     targets: list[int]
     adopt_headers: bool = False
     confirmed_facility: str
@@ -1630,6 +1640,11 @@ class FaxTemplateDecision(BaseModel):
 @router.post("/{order_id}/workflow-v2/fax-template-approval", dependencies=[Depends(require_role("operator"))])
 def approve_fax_template(order_id: str, body: FaxTemplateDecision, expected_revision: int = Depends(_require_workflow_if_match)):
     from src.services.workflow_v2.fax_template import approve
+    if body.trial_required:
+        trial = preview_fax_template(order_id)
+        if (not trial.get("counts") or trial["revision"] != expected_revision or body.adopt_headers
+                or any(trial[key] != getattr(body, key) for key in ("job_id", "proposal_digest", "targets", "confirmed_facility"))):
+            raise HTTPException(409, "仮検証の内容が変わりました。未処理FAXの一覧を更新してください。")
     decision = _workflow_v2_or_404(approve(order_id, body.job_id, body.proposal_digest, body.targets, body.confirmed_facility, adopt_headers=body.adopt_headers, expected_revision=expected_revision))
     return run_order_workflow_v2_ocr(order_id, WorkflowV2OcrRunBody(
         document_id=decision["document_id"], rotation_degrees=decision["rotation_degrees"]),

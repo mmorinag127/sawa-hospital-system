@@ -280,3 +280,39 @@ def test_kana_long_vowel_comparison_preserves_source_and_quantities():
     with pytest.raises(fax.FaxRowMismatch) as error:
         fax.project(*args)
     assert "1行目" in error.value.description and "献立名" in error.value.description
+
+
+def test_trial_uses_only_complete_mappings_and_keeps_original():
+    from src.services.workflow_v2.fax_template import _mappings
+    cols = [["常食", "花"], ["常食", "花"], ["備考"]]
+    seen = [["常食", "花"], ["禁食、他", "常食", "花"], ["備考欄"]]
+    before = deepcopy((cols, seen))
+    assert list(_mappings(cols, seen)) == [[0, 1, 2]]
+    assert (cols, seen) == before
+    assert not list(_mappings([["禁食", "揚げ物禁"]], [["禁食", "その他"]]))
+    assert not list(_mappings([["常食"], [], ["禁食"]], [["常食"], ["禁食"]]))
+    assert list(_mappings([["肉禁"], ["魚禁"]], [["魚禁"], ["肉禁"]])) == [[1, 0]]
+
+
+def test_rehearsal_accessory_failure_identifies_input():
+    from src.services.output.menu_projection import AccessoryAmountMissing
+    err = AccessoryAmountMissing({"date": "2026-12-25", "menu_name": "付合せ"})
+    assert str(err) == "derived_accessory_amount_unresolved"
+    assert err.day == "2026-12-25" and err.menu == "付合せ"
+
+
+def test_spacer_trial_cannot_remove_quantities_or_change_raw():
+    from src.services import fax_mapping as fm
+    cols = [{"role": "quantity"}, {"role": "quantity", "diet_type": "placeholder"}, {"role": "note"}]
+    proposal = dict(registered=[["常食"], [], ["備考"]], observed=[["常食"], ["備考"]])
+    targets = fm.omitted_placeholders(cols, proposal)
+    assert targets == [0, 2]
+    fm.validate_mapping(cols, proposal, targets)
+    reading = dict(rows=[dict(cells=["7", "原文"])], exceptions=[dict(column=2)])
+    mapped = fm.expand_placeholders(reading, targets, proposal["registered"])
+    assert mapped["rows"][0]["cells"] == ["7", "", "原文"]
+    assert mapped["exceptions"][0]["column"] == 3
+    assert reading["rows"][0]["cells"] == ["7", "原文"]
+    cols[1]["diet_type"] = "regular"
+    with pytest.raises(ValueError):
+        fm.validate_mapping(cols, proposal, targets)

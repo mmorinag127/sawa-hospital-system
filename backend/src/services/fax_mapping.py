@@ -9,6 +9,9 @@ def key_for(columns, proposal):
 
 def validate_mapping(columns, proposal, targets):
     paths = proposal["observed"]
+    if (len(paths) < len(columns) and targets and all(type(i) is int for i in targets)
+            and targets == omitted_placeholders(columns, proposal)):
+        return
     if (len(paths) != len(columns) or len(targets) != len(columns)
             or any(type(i) is not int for i in targets)
             or sorted(targets) != list(range(len(columns)))
@@ -94,3 +97,34 @@ def approved_headers(columns, saved):
         return {}
     return {canonical_field_name_from_template_column(col, fallback_index=col.get("index")):
             " ＞ ".join(path) for col, path in zip(columns, saved["headers"])}
+
+
+def omitted_placeholders(columns, proposal):
+    """Only skip a registered non-business spacer, never a quantity column."""
+    registered, observed = proposal["registered"], proposal["observed"]
+    if len(columns) != len(registered) or len(registered) <= len(observed):
+        return []
+    remaining = [i for i, (column, path) in enumerate(zip(columns, registered))
+                 if path or column.get("diet_type") != "placeholder"]
+    if (not observed or [registered[i] for i in remaining] != observed
+            or any(not path for path in observed) or len(set(map(tuple, observed))) != len(observed)):
+        return []
+    return remaining
+
+
+def expand_placeholders(reading, targets, expected):
+    mapped = deepcopy(reading)
+    mapped["headers"] = deepcopy(expected)
+    for row in mapped["rows"]:
+        if len(row["cells"]) != len(targets):
+            raise ValueError("fax_target_coverage_invalid")
+        cells = [""] * len(expected)
+        for target, raw in zip(targets, row["cells"]):
+            cells[target] = raw
+        row["cells"] = cells
+    for event in mapped["exceptions"]:
+        c = event["column"]
+        if type(c) is not int or not 1 <= c <= len(targets):
+            raise ValueError("fax_exception_position_invalid")
+        event["column"] = targets[c-1] + 1
+    return mapped
