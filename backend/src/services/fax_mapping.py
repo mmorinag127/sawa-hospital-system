@@ -128,3 +128,59 @@ def expand_placeholders(reading, targets, expected):
             raise ValueError("fax_exception_position_invalid")
         event["column"] = targets[c-1] + 1
     return mapped
+
+
+def order_layout(columns, proposal, master, facility_id):
+    """Bind printed paths to this document only. Never infer a diet by column number."""
+    from .gemini_fax import _label
+
+    def facility_key(name):
+        text = _label(name)
+        for prefix in ("介護老人保健施設", "グループホーム"):
+            if text.startswith(prefix):
+                return text[len(prefix):]
+        return text
+
+    if not proposal["facility_matches"]:
+        key = facility_key(proposal["printed_facility"])
+        if not key or key != facility_key(proposal["registered_facility"]):
+            return None
+        for entry in master["facilities"]:
+            if entry["facility_id"] == facility_id:
+                continue
+            for version in entry.get("versions", []):
+                other = version["facility"]
+                if any(facility_key(n) == key for n in [other["facility_name"], *(other.get("aliases") or [])]):
+                    return None
+
+    old, paths = proposal["registered"], proposal["observed"]
+    spacer = omitted_placeholders(columns, proposal)
+    if spacer:
+        return dict(targets=spacer, headers=old, adopt_headers=False)
+    if len(columns) != len(paths) or len(old) != len(paths):
+        return None
+    targets = []
+    for path in paths:
+        if not path or not all(path):
+            return None
+        matches = []
+        for i, (col, registered) in enumerate(zip(columns, old)):
+            if not registered:
+                continue
+            delivery = _label(col.get("delivery_header") or "")
+            if (path == registered or (col["role"] == "quantity" and
+                    (path[-len(registered):] == registered or "".join(path) == delivery))
+                    or (col["role"] == "note" and path in (["備考"], ["備考欄"])
+                        and registered in (["備考"], ["備考欄"]))):
+                matches.append(i)
+        # Repeated blocks require a matching path at the printed location.
+        if len(matches) > 1 and len(targets) in matches and all(old[i] == old[matches[0]] for i in matches):
+            matches = [len(targets)]
+        if len(matches) != 1:
+            return None
+        targets.append(matches[0])
+    try:
+        validate_mapping(columns, proposal, targets)
+    except ValueError:
+        return None
+    return dict(targets=targets, headers=[paths[targets.index(i)] for i in range(len(paths))], adopt_headers=True)

@@ -8,7 +8,7 @@ from src.services import canonical_facility_store as master
 
 
 @state.workflow_command
-def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adopt_headers=False):
+def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adopt_headers=False, order_only=False):
     if not os.environ.get("FACILITY_MASTER_URI", "").startswith("gs://sawahospitalsystem-stg-templates/"):
         return None, "fax_master_outside_staging"
     with state.session_scope() as session:
@@ -48,13 +48,18 @@ def approve(order_id, job_id, proposal_digest, targets, confirmed_facility, adop
             return None, "fax_template_order_changed"
         from src.services.gemini_fax import physical_columns
         columns = physical_columns(authored["facility"]["fax_template"]["columns"])[3:]
-        try:
-            facility_master_service.mutate_master(proposal["master_revision"],
-                lambda data: fax_mapping.register(data, columns, proposal, targets, order_id, adopt_headers=adopt_headers))
-        except master.CanonicalStoreError as exc:
-            return None, exc.detail["error"]
-        except ValueError as exc:
-            return None, str(exc)
+        if order_only:
+            layout = fax_mapping.order_layout(columns, proposal, master.read_snapshot().master, order.facility_code)
+            if not layout or targets != layout["targets"] or adopt_headers:
+                return None, "fax_template_order_changed"
+        else:
+            try:
+                facility_master_service.mutate_master(proposal["master_revision"],
+                    lambda data: fax_mapping.register(data, columns, proposal, targets, order_id, adopt_headers=adopt_headers))
+            except master.CanonicalStoreError as exc:
+                return None, exc.detail["error"]
+            except ValueError as exc:
+                return None, str(exc)
         meta = state._workflow_meta(workflow)
         meta["fax_resume_pending"] = pending
         state._write_workflow_meta(workflow, meta)
@@ -89,7 +94,7 @@ def _mappings(registered, observed):
             yield targets
 
 
-def _simulate(order, captured, proposal, reading, targets):
+def _simulate(order, captured, proposal, reading, targets, layout=None):
     from copy import deepcopy
     from src.services import gemini_fax, hakodate_target_plan, order_service
     from .materialization import _build_bag_rows_for_candidate, _build_order_payload_for_outputs
@@ -104,7 +109,12 @@ def _simulate(order, captured, proposal, reading, targets):
     if len(targets) < len(columns)-3:
         reading = fax_mapping.expand_placeholders(reading, targets, proposal["registered"])
         targets = list(range(len(columns)-3))
-    mapped = fax_mapping.align(reading, targets, proposal["registered"], facility["facility_name"])
+    paths = proposal["registered"]
+    if layout and layout["adopt_headers"]:
+        paths = layout["headers"]
+        for col, path in zip(columns[3:], paths, strict=True):
+            col["approved_fax_path"] = path
+    mapped = fax_mapping.align(reading, targets, paths, facility["facility_name"])
     entries = source["physical_menu_entries"]
     plan = hakodate_target_plan.capture_original_target_plan(
         configured_input=config, physical_menu_entries=entries, week_code=order.week_code)
@@ -119,6 +129,10 @@ def _simulate(order, captured, proposal, reading, targets):
     result = gemini_fax.project(mapped, entries, columns, plan, base, [facility["facility_name"]])
     if result["status"] != "review_required":
         raise ValueError("fax_template_changed")
+    if layout and layout["adopt_headers"]:
+        labels_by_field = fax_mapping.approved_headers(columns[3:], layout)
+        sheet = result["sheet"]
+        sheet["header"] = [labels_by_field.get(field, value) for field, value in zip(sheet["fields"], sheet["header"], strict=True)]
     candidate = order_service._build_materialization_candidate_from_draft_record(
         order.id, draft_record={"draft_sheet_json": result["sheet"]}, facility_id=order.facility_code,
         existing_week_code=order.week_code, received_at=order.received_at,
@@ -180,11 +194,13 @@ def preview(order_id):
         from src.services.gemini_fax import physical_columns
         source["rotation"] = metrics.get("fax_rotation_degrees") or 0
         columns = physical_columns(source["configured_input"]["facility"]["fax_template"]["columns"])[3:]
-        spacer = fax_mapping.omitted_placeholders(columns, proposal)
+        layout = fax_mapping.order_layout(columns, proposal, master.read_snapshot().master, order.facility_code)
+        info["order_only"] = bool(layout)
+        spacer = layout["targets"] if layout else fax_mapping.omitted_placeholders(columns, proposal)
         options = [spacer] if spacer else _mappings(info["registered"], info["observed"])
         for targets in options:
             try:
-                counts = _simulate(order, source, proposal, reading, targets)
+                counts = _simulate(order, source, proposal, reading, targets, layout)
             except ValueError as exc:
                 reason = "仮の列対応でシートまたは帳票を作成できません。注文画面で確認してください。"
                 cause = exc.__cause__

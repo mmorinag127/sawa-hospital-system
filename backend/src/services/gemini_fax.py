@@ -297,7 +297,8 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
             raise ValueError("fax_template_version_changed")
         key = fax_mapping.key_for(columns[3:], projection)
         entry = fax_mapping.entry_for(snapshot.master, facility["facility_id"])
-        saved = entry.get("approved_fax_layouts", {}).get(key)
+        local = fax_mapping.order_layout(columns[3:], projection, snapshot.master, facility["facility_id"])
+        saved = local or entry.get("approved_fax_layouts", {}).get(key)
         if saved is None:
             raise TemplateReviewRequired({**projection, "facility_id": facility["facility_id"],
                 "roles": [c["role"] for c in columns[3:]],
@@ -307,7 +308,7 @@ def build_result(*, pdf, captured, plan, sheet, layout, output_dir, page):
                 "week_id": sheet["week_id"], "pdf_sha256": result["pdf_sha256"], "usage": result["usage"]}, reading)
         targets = saved["targets"]
         fax_mapping.validate_mapping(columns[3:], projection, targets)
-        result["approved_mapping"] = {"key": key, "targets": targets, "revision": snapshot.revision}
+        result["order_mapping" if local else "approved_mapping"] = {"key": key, "targets": targets, "revision": snapshot.revision}
         headers = fax_mapping.approved_headers(columns[3:], saved)
         if headers:
             columns = deepcopy(columns)

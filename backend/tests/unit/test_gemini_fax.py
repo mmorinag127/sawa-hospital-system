@@ -316,3 +316,31 @@ def test_spacer_trial_cannot_remove_quantities_or_change_raw():
     cols[1]["diet_type"] = "regular"
     with pytest.raises(ValueError):
         fm.validate_mapping(cols, proposal, targets)
+
+
+def test_printed_layout_is_local_and_uses_registered_delivery_name():
+    from src.services.fax_mapping import order_layout
+    cols = [{"role":"quantity","delivery_header":"禁食 その他"}, {"role":"note"}]
+    change = dict(registered=[["禁食","揚げ物禁"],["備考"]], observed=[["禁食","その他"],["備考欄"]],
+                  printed_facility="試験", registered_facility="介護老人保健施設試験", facility_matches=False)
+    master = {"facilities":[{"facility_id":"A"}]}
+    before = deepcopy((cols,change,master))
+    layout = order_layout(cols,change,master,"A")
+    assert layout == dict(targets=[0,1], headers=change["observed"], adopt_headers=True)
+    assert (cols,change,master) == before
+    assert order_layout([{"role":"quantity"},cols[1]],change,master,"A") is None
+    assert order_layout(cols,dict(change,printed_facility="試験別館"),master,"A") is None
+    master["facilities"].append({"facility_id":"B","versions":[{"facility":{"facility_name":"試験"}}]})
+    assert order_layout(cols,change,master,"A") is None
+
+
+def test_order_layout_reorders_only_identified_quantities_and_keeps_notes():
+    from src.services.fax_mapping import order_layout
+    cols = [{"role":"quantity"},{"role":"quantity"},{"role":"note"}]
+    proposal = dict(facility_matches=True, registered=[["肉禁"],["魚禁"],["備考"]],
+                    observed=[["禁食","魚禁"],["禁食","肉禁"],["備考欄"]])
+    layout = order_layout(cols,proposal,{},"A")
+    assert layout["targets"] == [1,0,2]
+    assert layout["headers"] == [["禁食","肉禁"],["禁食","魚禁"],["備考欄"]]
+    assert order_layout(cols,dict(proposal,observed=[["肉禁"],["肉禁"],["備考"]]),{},"A") is None
+    assert order_layout(cols,dict(proposal,observed=[["備考"],["肉禁"],["魚禁"]]),{},"A") is None

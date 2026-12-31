@@ -1627,6 +1627,25 @@ def preview_fax_template(order_id: str):
         raise HTTPException(409, "注文の原本・対象週・保存済みの変更案を確認してください。") from exc
 
 
+class FaxOrderResume(BaseModel):
+    job_id: str
+    proposal_digest: str
+
+
+@router.post("/{order_id}/workflow-v2/fax-order-resume", dependencies=[Depends(require_role("operator"))])
+def resume_order_fax(order_id: str, body: FaxOrderResume, expected_revision: int = Depends(_require_workflow_if_match)):
+    from src.services.workflow_v2.fax_template import approve
+    trial = preview_fax_template(order_id)
+    if (not trial.get("order_only") or not trial.get("counts") or trial["revision"] != expected_revision
+            or trial["job_id"] != body.job_id or trial["proposal_digest"] != body.proposal_digest):
+        raise HTTPException(409, "原本または読取結果を確認できません。注文を開いて確認してください。")
+    decision = _workflow_v2_or_404(approve(order_id, body.job_id, body.proposal_digest, trial["targets"],
+        trial["confirmed_facility"], order_only=True, expected_revision=expected_revision))
+    return run_order_workflow_v2_ocr(order_id, WorkflowV2OcrRunBody(
+        document_id=decision["document_id"], rotation_degrees=decision["rotation_degrees"]),
+        expected_revision=decision["revision"])
+
+
 class FaxTemplateDecision(BaseModel):
     trial_required: bool = False
     targets: list[int]
