@@ -873,7 +873,10 @@ def _rerun_ocr_evidence_only_with_input(
         from src.hakodate_best_method_runtime.render_best_method_overlay_all_facilities import HakodateRecognizerCheckpointError
         from src.services.ocr_row_recovery_service import failure_details
 
-        from src.services.gemini_fax import TemplateReviewRequired
+        from src.services.gemini_fax import FaxRowMismatch, TemplateReviewRequired
+        if isinstance(exc, FaxRowMismatch):
+            return {"error": str(exc), "processing_stage": "fax_review",
+                    "error_user_message": exc.description + "注文画面で原本と施設・対象週を確認し、必要な修正後にOCRを再実行してください。"}
         if isinstance(exc, TemplateReviewRequired):
             return {"error": "fax_template_review_required", "processing_stage": "template_review",
                     "fax_pending_reading": exc.reading, "fax_template_proposal": exc.proposal, "gemini_usage": exc.proposal["usage"], "recovery_action": "review_facility_template",

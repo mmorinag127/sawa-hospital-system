@@ -266,3 +266,17 @@ def test_approval_continues_without_second_inference(monkeypatch, tmp_path):
     del captured["fax_resume"]
     assert fax.build_result(**args).fax_headers == result.fax_headers
     assert len(calls) == 2
+
+
+def test_kana_long_vowel_comparison_preserves_source_and_quantities():
+    args = sample()
+    args[1][0]["name"] = args[4]["rows"][0][2] = "コールスロ―サラダ"
+    args[0]["rows"][0]["printed"] = "コールスローサラダ"
+    result = fax.project(*args)
+    assert result["sheet"]["rows"][0][2:] == ["コールスロ―サラダ", "", "2"]
+    assert result["original"]["rows"][0]["printed"] == "コールスローサラダ"
+    assert fax._printed_menu("1―2") != fax._printed_menu("1ー2")
+    args[0]["rows"][0]["printed"] = "ポテトサラダ"
+    with pytest.raises(fax.FaxRowMismatch) as error:
+        fax.project(*args)
+    assert "1行目" in error.value.description and "献立名" in error.value.description

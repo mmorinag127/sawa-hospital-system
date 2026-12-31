@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import logging
 import os
+import re
 import unicodedata
 from uuid import uuid4
 
@@ -141,6 +142,17 @@ def _label(value):
     return "".join(unicodedata.normalize("NFKC", value).split())
 
 
+def _printed_menu(value):
+    # A horizontal bar and a long vowel have the same shape on faxed kana.
+    return re.sub(r"(?<=[ァ-ヺ])―", "ー", _label(value))
+
+
+class FaxRowMismatch(ValueError):
+    def __init__(self, index, entry, reason):
+        super().__init__("fax_menu_or_column_review_required")
+        self.description = f"{entry['menu_date']} の{index}行目「{entry['name']}」で{reason}が一致しません。"
+
+
 def project(reading, entries, columns, regions, sheet, facility_names):
     """Use the captured workbook's merge plan, never a facility-name exception."""
     if not _label(reading["facility"]):
@@ -157,10 +169,14 @@ def project(reading, entries, columns, regions, sheet, facility_names):
     if len(set(identities)) != len(rows) or identities != sheet["physical_menu_row_ids"]:
         raise ValueError("fax_menu_identity_mismatch")
     for j, (entry, row) in enumerate(zip(entries, rows), 1):
-        if (type(row["id"]) is not int or row["id"] != j or row["date"] != entry["menu_date"][5:].replace("-", "/")
-                or _label(row["printed"]) != _label(entry["name"]) or len(row["cells"]) != len(observed)
-                or any(not isinstance(v, str) for v in row["cells"])):
-            raise ValueError("fax_menu_or_column_review_required")
+        if type(row["id"]) is not int or row["id"] != j:
+            raise FaxRowMismatch(j, entry, "献立の行番号")
+        if row["date"] != entry["menu_date"][5:].replace("-", "/"):
+            raise FaxRowMismatch(j, entry, "日付")
+        if _printed_menu(row["printed"]) != _printed_menu(entry["name"]):
+            raise FaxRowMismatch(j, entry, "印刷された献立名")
+        if len(row["cells"]) != len(observed) or any(not isinstance(v, str) for v in row["cells"]):
+            raise FaxRowMismatch(j, entry, "読取欄と見出しの対応")
     if not matched or observed != expected:
         return {"status": "template_review_required", "registered": expected, "observed": observed,
                 "registered_facility": facility_names[0], "printed_facility": reading["facility"],
