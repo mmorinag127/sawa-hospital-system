@@ -12,17 +12,20 @@ function MonthlyMenuIndexScreen({ authenticated }: { authenticated: boolean }) {
   const router = useRouter();
   const owner = useMenuInputOwner(router.asPath);
   const [message, setMessage] = useState("最新の月次メニューを確認中です。");
+  const [attempt, retry] = useState(0);
   const [month, setMonth] = useState("");
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+    setMessage("最新の月次メニューを確認中です。");
 
-    const loadLatest = async () => {
+    const loadLatest = async (tries = 0): Promise<void> => {
       if (!authenticated) return;
       const auth = browserSessionKey();
       const current = owner.capture("latest");
       try {
-        const res = await apiClient.get("/monthly-menus/latest", {params: {identity_only: true}});
+        const res = await apiClient.get("/monthly-menus/latest", {params: {identity_only: true}, signal:controller.signal});
         const monthId = String(res.data?.menu?.id || "").trim();
         if (!monthId) {
           throw new Error("missing_month_id");
@@ -33,12 +36,18 @@ function MonthlyMenuIndexScreen({ authenticated }: { authenticated: boolean }) {
       } catch (err: any) {
         if (cancelled || !current() || auth !== browserSessionKey() || !hasActiveSessionAuthHeader()) return;
         const status = err?.response?.status;
+        if ([429, 502, 503, 504].includes(status) && tries < 2) {
+          setMessage("アクセスが集中しています。自動で再試行します。");
+          await new Promise(resolve => setTimeout(resolve, 1000 * (tries + 1)));
+          if (!cancelled && current() && auth === browserSessionKey() && hasActiveSessionAuthHeader()) await loadLatest(tries + 1);
+          return;
+        }
         if (status === 403) {
           setMessage("権限がありません。月次メニューの操作にはユーザー2以上の権限が必要です。");
         } else if (status === 404) {
           setMessage("月次メニューがまだ登録されていません。");
         } else {
-          setMessage("月次メニューの読込先を解決できませんでした。");
+          setMessage("最新月を取得できませんでした。再読み込みするか、対象月を指定してください。");
         }
       }
     };
@@ -46,8 +55,9 @@ function MonthlyMenuIndexScreen({ authenticated }: { authenticated: boolean }) {
     loadLatest();
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [router, authenticated]);
+  }, [router.isReady, authenticated, attempt]);
 
   if (!authenticated) return <Box sx={{ p: 3 }}>ログインを確認しています。</Box>;
 
@@ -57,13 +67,14 @@ function MonthlyMenuIndexScreen({ authenticated }: { authenticated: boolean }) {
         <div>
           <p className="eyebrow">Monthly Menu</p>
           <h1>月次メニュー</h1>
-          <p className="subtle">{message}</p>
+
         </div>
         <TopNav />
       </header>
 
       <section className="panel">
-        <p className="subtle">{message}</p>
+        <p role="status">{message}</p>
+        {message.includes("再読み込み") && <Button onClick={()=>retry(n=>n+1)}>再読み込み</Button>}
         <TextField type="month" label="対象月" value={month} onChange={(event) => { owner.changed(); setMonth(event.target.value); }} slotProps={{ inputLabel: { shrink: true } }} />
         <Button disabled={!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)} onClick={() => void router.push(`/menus/${month}`)}>対象月を開く</Button>
       </section>

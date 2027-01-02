@@ -71,7 +71,7 @@ export async function readMonthlyDetailWithHistory({ page, origin, month, button
     await page.goto(href);
   } else {
     mark('monthly-select');
-    await button.click();
+    await button.selectOption(month);
   }
   mark('monthly-responses');
   const outcome = await ready;

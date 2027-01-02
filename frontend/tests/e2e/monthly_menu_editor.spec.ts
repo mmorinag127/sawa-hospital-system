@@ -645,9 +645,8 @@ test("monthly menu saved upload requires explicit master review and apply", asyn
 
   await page.goto(`${baseUrl}/menus/2026-03`);
 
-  await page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "アップロード" }) })
+  await page.getByText("献立ファイルを取り込む",{exact:true}).click();
+  await page.locator(".upload-box")
     .locator('input[type="file"]')
     .setInputFiles({
     name: "menu.xlsx",
@@ -891,6 +890,7 @@ test("monthly menu page can update masters, apply month-only overrides, and refl
   });
 
   await page.goto(`${baseUrl}/menus/2026-03`);
+  await page.getByText("マスター差分・付属品の設定",{exact:true}).click();
   const masterCheckSection = page.locator("section").filter({ has: page.getByRole("heading", { name: "メニューマスター差分チェック" }) });
   const diffCard = masterCheckSection.locator("[data-testid^='menu-master-check-card-']").filter({ hasText: "白身魚フライ" });
   const monthOnlyCard = masterCheckSection.locator("[data-testid^='menu-master-check-card-']").filter({ hasText: "アジのムニエル" });

@@ -238,3 +238,16 @@ def upload_condiments(file: UploadFile = File(...), sheet_name: str | None = Non
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return result
+
+
+@router.post("/{month_id}/imports/{import_id}/advice", dependencies=[Depends(require_role("operator"))])
+def menu_advice(month_id: str, import_id: str, body: dict, if_match: str | None = Header(None)):
+    from src.services.menu.gemini_review import advise
+    receipt = _monthly_call(menu_service.read_menu_import, month_id, import_id)
+    if (receipt["state"] != "review" or receipt["revision"] != if_match
+            or receipt["current_input_revision"] != body.get("input_revision")):
+        raise HTTPException(409, "献立が更新されました。保存した取込を開き直してください。")
+    try:
+        return advise(receipt["current_review"])
+    except Exception as exc:
+        raise HTTPException(503, "Geminiで照合できませんでした。") from exc

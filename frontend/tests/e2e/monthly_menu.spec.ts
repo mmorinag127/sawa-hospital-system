@@ -8,6 +8,7 @@ test("monthly menu index redirects to the latest registered month", async ({ pag
     window.sessionStorage.setItem("sawa_server_session", "e2e-token");
   });
 
+  let latestAttempts=0;
   await page.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -19,6 +20,7 @@ test("monthly menu index redirects to the latest registered month", async ({ pag
     }
 
     if (path.endsWith("/monthly-menus/latest") && method === "GET") {
+      if (++latestAttempts===1) return route.fulfill({status:429,json:{}});
       await route.fulfill({
         status: 200,
         json: {

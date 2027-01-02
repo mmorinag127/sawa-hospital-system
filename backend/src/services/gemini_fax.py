@@ -64,9 +64,9 @@ cellsはheadersと同順。空白は空文字。数量の推測や補完は禁�
                              "thinkingConfig": {"thinkingLevel": "LOW"}}}
 
 
-def _usage(call_id, data):
+def _usage(call_id, data, event="fax_gemini_usage"):
     usage = data.get("usageMetadata") if isinstance(data, dict) else None
-    receipt = {"event": "fax_gemini_usage", "call_id": call_id, "model": MODEL}
+    receipt = {"event": event, "call_id": call_id, "model": MODEL}
     if isinstance(usage, dict):
         counts = [usage.get(k) for k in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount")]
         if all(type(n) is int and n >= 0 for n in counts) and sum(counts) == usage.get("totalTokenCount"):
@@ -121,6 +121,11 @@ def read_verified_fax(pdf, captured):
     if facility["facility_id"] != captured["order"]["facility_code"]:
         raise ValueError("configured_execution_facility_mismatch")
     body = request_body(pdf, captured["physical_menu_entries"], physical_columns(facility["fax_template"]["columns"]))
+    value, usage = generate_structured(body, "fax_gemini_usage")
+    return {"pdf_sha256": sha256(pdf).hexdigest(), "usage": usage, "reading": value}
+
+
+def generate_structured(body, event):
     key = os.environ["GEMINI_API_KEY"]
     call_id = uuid4().hex
     data = None
@@ -130,12 +135,12 @@ def read_verified_fax(pdf, captured):
         response.raise_for_status()
         data = response.json()
     finally:
-        usage = _usage(call_id, data)
+        usage = _usage(call_id, data, event)
     candidates = data["candidates"]
     if len(candidates) != 1 or candidates[0]["finishReason"] != "STOP":
-        raise ValueError("fax_incomplete_response")
+        raise ValueError("fax_incomplete_response" if event == "fax_gemini_usage" else "menu_incomplete_response")
     value = json.loads("".join(part["text"] for part in candidates[0]["content"]["parts"] if not part.get("thought")))
-    return {"pdf_sha256": sha256(pdf).hexdigest(), "usage": usage, "reading": value}
+    return value, usage
 
 
 def _label(value):

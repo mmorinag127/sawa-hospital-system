@@ -468,6 +468,12 @@ const isCategoryOnlyDiffIssue = (issue: MenuMasterReviewIssue) => {
   return diffs.length > 0 && diffs.every((diff) => normalizeValue(diff.field) === "category");
 };
 
+// A populated master category and the printed monthly slot can legitimately differ.
+const slotDifference = (issue: MenuMasterReviewIssue) =>
+  !issue.is_garnish && !issue.condiment_issues?.length && !issue.candidates?.length &&
+  (!issue.issue_type || issue.issue_type === "diff") && isCategoryOnlyDiffIssue(issue) &&
+  issue.field_diffs!.every(d => String(d.master_value ?? "").trim() && String(d.monthly_value ?? "").trim());
+
 const buildInitialReviewResolution = (issue: MenuMasterReviewIssue, index: number): MenuMasterReviewResolution => {
   const candidates = issue.candidates || [];
   const suggestedPatch = issue.suggested_patch || {};
@@ -685,6 +691,20 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [editorSelection, setEditorSelection] = useState<{ month_id: string; entry: MenuEntry; item: MenuItem | null } | null>(null);
   const [uploadInputKey, setUploadInputKey] = useState<number>(0);
+  type Advice = {row:number; kind:"match"|"check"|"slot"; candidate:string|null; reason:string};
+  const [advice, setAdvice] = useState<Advice[] | "loading" | "error" | null>(null);
+  const adviceRequest = useRef(0);
+  const analyzeMenu = async (receipt: SavedMenuImport) => {
+    const request = ++adviceRequest.current;
+    setAdvice("loading");
+    try {
+      const response = await apiClient.post<Advice[]>(`/monthly-menus/${receipt.month_id}/imports/${receipt.id}/advice`,
+        {input_revision:receipt.current_input_revision}, {headers:{"If-Match":receipt.revision}, timeout:180000});
+      if (request === adviceRequest.current) setAdvice(response.data);
+    } catch {
+      if (request === adviceRequest.current) setAdvice("error");
+    }
+  };
   const [pendingReview, setPendingReview] = useState<PendingMenuMasterReview | null>(null);
   const [reviewSubmitting, setReviewSubmitting] = useState<boolean>(false);
   const [masterCheckState, setMasterCheckState] = useState<MenuMasterCheckState>({ issues: [], resolutions: {} });
@@ -1097,6 +1117,8 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
 
   const adoptImport = (receipt: SavedMenuImport, requestedId?: string, expectedState?: SavedMenuImport["state"]) => {
     validateImportReceipt(receipt, requestedId, expectedState);
+    adviceRequest.current++;
+    setAdvice(null);
     const saved = Object.fromEntries(receipt.current_review.resolutions.map((resolution) => [resolution.issue_key, resolution]));
     const resolutions = Object.fromEntries(receipt.current_review.issues.map((issue, index) => {
       const resolution = buildPendingReviewResolution(issue, index);
@@ -1627,13 +1649,24 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
     { id: "detail", label: "差分", render: (issue) => issue.is_garnish ? "1人前数量・単位を確認" : `${(issue.field_diffs || []).length + (issue.condiment_issues || []).length}件` },
     { id: "edit", label: "", render: (issue) => <Button className="btn compact" type="button" onClick={() => { owner.changed(); setSelectedMasterCheckKey(getReviewIssueKey(issue, masterCheckState.issues.indexOf(issue))); }}>設定</Button> },
   ];
+  const [query,setQuery] = useState("");
+  const [includeSlots,setIncludeSlots] = useState(false);
+  const masterPanel = useRef<HTMLDetailsElement>(null);
+  const checks = masterCheckState.issues.filter(issue=>!slotDifference(issue));
+  const slotCount = masterCheckState.issues.length - checks.length;
+  const shownChecks = includeSlots ? masterCheckState.issues : checks;
+  const importDiffs = pendingReview?.receipt.current_review.master_diffs ?? [];
+  const importSlots = importDiffs.filter(slotDifference);
+  const rowsToShow = query.trim() ? sheetDateRows.filter(row =>
+    Object.values(row.cells).some(list=>list.some(entry=>entry.name.includes(query.trim())))) : sheetDateRows;
   const garnishIssues = masterCheckState.issues.filter(issue => issue.is_garnish);
   const masterEditor = useRef<HTMLElement>(null);
   const openGarnishEditor = (issue: MenuMasterReviewIssue) => {
     const index = masterCheckState.issues.indexOf(issue);
     const key = getReviewIssueKey(issue, index);
     owner.changed();
-    setMasterCheckPage(Math.floor(index / masterCheckRowsPerPage));
+    if (masterPanel.current) masterPanel.current.open = true;
+    setMasterCheckPage(Math.floor(shownChecks.indexOf(issue) / masterCheckRowsPerPage));
     if (selectedMasterCheckKey === key) masterEditor.current?.focus();
     else {
       focusMasterEditor.current = true;
@@ -1650,12 +1683,12 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
 
   return (
     <main className="page" onChangeCapture={owner.changed} onInputCapture={owner.changed}>
-      <header className="hero">
+      <header className="month-heading">
         <div>
-          <p className="eyebrow">Monthly Menu</p>
+
           <h1>月次メニュー編集</h1>
         </div>
-        <TopNav />
+        <details className="nav-menu"><summary>ほかの業務へ</summary><TopNav /></details>
       </header>
 
       {!pendingReview && garnishIssues.length > 0 && (
@@ -1685,10 +1718,26 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         </section>
       )}
 
-      <section className="panel">
-        <header className="panel-header">
-          <h2>アップロード</h2>
-        </header>
+      <section className="panel month-tools">
+        <div className="month-selector">
+          <label className="field compact-field">
+            <span className="field-label">対象月</span>
+            <Input disableUnderline
+              className="input"
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => handleMonthChange(e.target.value)}
+            />
+          </label>
+          <label className="field compact-field">登録済み月次
+            <NativeSelect inputProps={{"aria-label":"登録済み月次"}} value={menuOptions.some(m=>m.id===monthId)?String(monthId):""} onChange={event=>handleMonthChange(event.target.value)}>
+              <option value="" disabled>月を選択</option>
+              {menuOptions.map(option=><option key={option.id} value={option.id}>{formatMonthOptionLabel(option)}</option>)}
+            </NativeSelect>
+          </label>
+        </div>
+        {message && <p role="status" className="message">{message}</p>}
+        <details className="upload-box"><summary>献立ファイルを取り込む</summary>
         <div className="upload-grid">
           <div>
             <p className="field-label">最終登録</p>
@@ -1762,37 +1811,6 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
             {choice.label}
           </label>)}
         </fieldset>
-        <div className="month-selector">
-          <label className="field compact-field">
-            <span className="field-label">登録済み月次</span>
-            <div className="month-option-list" aria-label="登録済み月次">
-              {menuOptions.length ? (
-                menuOptions.map((option) => (
-                  <Button
-                    key={option.id}
-                    type="button"
-                    className={`month-option${option.id === monthId ? " active" : ""}`}
-                    onClick={() => handleMonthChange(option.id)}
-                  >
-                    {formatMonthOptionLabel(option)}
-                  </Button>
-                ))
-              ) : (
-                <span className="subtle">登録済み月次がありません</span>
-              )}
-            </div>
-          </label>
-          <label className="field compact-field">
-            <span className="field-label">対象月を直接指定</span>
-            <Input disableUnderline
-              className="input"
-              type="month"
-              value={selectedMonth}
-              onChange={(e) => handleMonthChange(e.target.value)}
-            />
-          </label>
-          <p className="subtle">月ID: {Array.isArray(monthId) ? monthId.join(",") : monthId}</p>
-        </div>
         <p className="subtle scope-note">
           通常は <strong>共通(base)</strong> を使います。施設だけ違う献立は <strong>施設差分</strong>、複数施設で共通の差分は
           <strong> タグ差分</strong> を選びます。
@@ -1800,8 +1818,8 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         {scopeType === "tag" && tagOptions.length === 0 && (
           <p className="subtle scope-note">タグがまだありません。施設設定でタグを登録してから選択してください。</p>
         )}
-        {message && <p className="message">{message}</p>}
-        <h3>保存済みimport</h3>
+        </details>
+        <details className="import-history"><summary>取込の再開・原本と履歴</summary>
         <Button className="btn" type="button" onClick={() => void loadSavedImports()}>一覧を再読込</Button>
         {importsBeforeId && <Button type="button" onClick={()=>void loadSavedImports(importsBeforeId)}>過去のimportを表示</Button>}
         <ul>
@@ -1830,6 +1848,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
           />
           {uploadsBeforeId && <Button type="button" onClick={()=>void loadUploadHistory(undefined, uploadsBeforeId)}>過去のアップロードを取得</Button>}
         </div>
+        </details>
       </section>
 
       {pendingReview && (
@@ -1842,16 +1861,33 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
           >
             <div className="review-header">
               <div>
-                <p className="field-label">Upload Review</p>
-                <h2 id="menu-master-review-title">未登録メニューの確認</h2>
+
+                <h2 id="menu-master-review-title">{pendingReview.issues.length ? "未登録メニューの確認" : "取込内容の確認"}</h2>
               </div>
               <Button className="btn" type="button" onClick={closePendingReview} disabled={reviewSubmitting}>
                 閉じる
               </Button>
             </div>
             <p className="subtle">
-              既存メニューマスターにない献立、または候補が複数ある献立があります。アップロード前に、既存マスターを使うか新規登録するかを確定してください。
+              {pendingReview.issues.length ? "以下の献立について登録方法や不足項目を確認してください。" : "未登録の献立はありません。対象月とファイルを確認してください。"}
             </p>
+            {pendingReview.receipt.state === "review" && (pendingReview.issues.length + importDiffs.length > 0) &&
+              <section aria-live="polite" style={{background:"#eaf4f0",padding:"12px 16px",borderRadius:12,maxHeight:"30vh",overflow:"auto"}}>
+                {Array.isArray(advice) ? <>
+                  <strong>Gemini　要確認 {advice.filter(a=>a.kind==="check").length}件 ・ 既存候補 {advice.filter(a=>a.kind==="match").length}件 ・ 区分のみ {advice.filter(a=>a.kind==="slot").length}件</strong>
+                  {advice.filter(a=>a.kind==="check").map(a=><p key={a.row}>
+                    <b>{[...pendingReview.issues,...importDiffs][a.row]?.source_name}</b>　{a.reason}
+                  </p>)}
+                  {advice.some(a=>a.kind==="slot") && <details><summary>区分の判断理由</summary>
+                    {advice.filter(a=>a.kind==="slot").map(a=><p key={a.row}>{importDiffs[a.row-pendingReview.issues.length]?.source_name}　{a.reason}</p>)}
+                  </details>}
+                </> : <>
+                  <Button className="btn" type="button" disabled={advice==="loading" || reviewSubmitting} onClick={()=>analyzeMenu(pendingReview.receipt)}>
+                    {advice==="loading" ? "Geminiが照合しています…" : "Geminiで基準メニューと照合"}
+                  </Button>
+                  {advice==="error" ? " 照合できませんでした。保存した取込を開き直して再度照合してください。" : " 料理名・区分・分量を比較します。登録内容は変わりません。"}
+                </>}
+              </section>}
             <div className="review-status" data-testid="menu-master-review-incomplete-summary" aria-live="polite">
               {pendingReviewNotice && <p className="message review-validation-message" role="alert">{pendingReviewNotice}</p>}
               {incompletePendingReviewIssues.length > 0 ? (
@@ -1873,7 +1909,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                   </div>
                 </>
               ) : (
-                <p className="message">全{pendingReviewIssueStates.length}件の確認が完了しています。</p>
+                pendingReviewIssueStates.length ? <p className="message">全{pendingReviewIssueStates.length}件の確認が完了しています。</p> : null
               )}
             </div>
             <div className="review-list">
@@ -1881,6 +1917,8 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                 const issueKey = getReviewIssueKey(issue, index);
                 const resolution = pendingReview.resolutions[issueKey];
                 const candidates = issue.candidates || [];
+                const tip = Array.isArray(advice) ? advice[index] : null;
+                const suggested = candidates.find(c=>c.id===tip?.candidate);
                 const suggestedPatch = issue.suggested_patch || {};
                 const isIncomplete = incompletePendingReviewIssues.some((issueState) => issueState.issueKey === issueKey);
                 return (
@@ -1894,6 +1932,13 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                     }}
                     onFocusCapture={() => setHighlightedReviewIssueKey(issueKey)}
                   >
+                    {suggested && tip && <div style={{background:"#eaf4f0",padding:12}}>
+                      Geminiの候補　<b>{suggested.name}</b>　{tip.reason}
+                      <Button type="button" className="btn" disabled={reviewSubmitting || (resolution.action==="existing" && resolution.menu_master_id===suggested.id)}
+                        onClick={()=>updateReviewResolution(issueKey,{action:"existing",menu_master_id:suggested.id})}>
+                        {resolution.action==="existing" && resolution.menu_master_id===suggested.id ? "選択中" : "この候補を選ぶ"}
+                      </Button>
+                    </div>}
                     <div className="review-card-head">
                       <div>
                         <p className="review-card-title">{getReviewSourceName(issue)}</p>
@@ -2085,7 +2130,12 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
               <div>
                 <p>{pendingReview.receipt.source.filename} / {pendingReview.receipt.month_id} / {formatScopeLabel(pendingReview.receipt.source.scope_override)} / {pendingReview.receipt.current_review.item_count}件</p>
                 <Button className="btn" type="button" onClick={() => void downloadImport(pendingReview.receipt)}>原本をダウンロード</Button>
-                <ul>{pendingReview.receipt.current_review.master_diffs.map((diff, index) => <li key={index}>
+                {importSlots.length > 0 && <details className="slot-info">
+                  <summary>区分のみの違い {importSlots.length}件・訂正不要</summary>
+                  <p>今回の献立表の区分を使います。登録済みのマスター区分は変更しません。</p>
+                  <ul>{importSlots.map((issue,i)=><li key={i}>{issue.source_name}　今月 {String(issue.field_diffs![0].monthly_value)} ／ 登録 {String(issue.field_diffs![0].master_value)}</li>)}</ul>
+                </details>}
+                <ul>{importDiffs.filter(issue=>!slotDifference(issue)).map((diff, index) => <li key={index}>
                   {diff.source_name}: {diff.field_diffs?.map((field) => `${field.label}: ${field.master_value ?? "未登録"} → ${field.monthly_value ?? "未登録"}`).join("、")}
                 </li>)}</ul>
               </div>
@@ -2109,6 +2159,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         </div>
       )}
 
+      <details ref={masterPanel} className="panel master-panel"><summary>マスター差分・付属品の設定</summary>
       <div className="panel-row master-tools-row">
         <section className="panel master-check-panel">
           <header className="panel-header">
@@ -2121,17 +2172,19 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
             </div>
           </header>
           {masterCheckNotice && <p className="message">{masterCheckNotice}</p>}
-          <p className="subtle">検出件数: {masterCheckState.issues.length}</p>
-          {masterCheckState.issues.length === 0 ? (
-            <p className="subtle">差分はありません。</p>
+          <p className="subtle">検出件数: {checks.length}</p>
+          {slotCount>0 && <label><Checkbox checked={includeSlots} onChange={e=>{setIncludeSlots(e.target.checked);setMasterCheckPage(0);}}/>
+            区分だけ異なる献立も表示（{slotCount}件・変更不要）</label>}
+          {shownChecks.length === 0 ? (
+            <p className="subtle">確認が必要な差分はありません。</p>
           ) : (
             <>
             <DataTable
               label="メニューマスター差分一覧"
-              rows={masterCheckState.issues.slice(masterCheckPage * masterCheckRowsPerPage, (masterCheckPage + 1) * masterCheckRowsPerPage)}
+              rows={shownChecks.slice(masterCheckPage * masterCheckRowsPerPage, (masterCheckPage + 1) * masterCheckRowsPerPage)}
               columns={masterCheckColumns}
               rowKey={(issue) => getReviewIssueKey(issue, masterCheckState.issues.indexOf(issue))}
-              total={masterCheckState.issues.length}
+              total={shownChecks.length}
               page={masterCheckPage}
               rowsPerPage={masterCheckRowsPerPage}
               onPageChange={setMasterCheckPage}
@@ -2596,20 +2649,23 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
           {condimentMessage && <p className="message">{condimentMessage}</p>}
         </section>
       </div>
+      </details>
 
       <section className="panel">
         <header className="panel-header">
           <div>
             <h2>月次シート</h2>
-            <p className="subtle">シートを主画面にして、右側で設定を確認・調整します。</p>
+            <p className="subtle">献立を選ぶと、分量・単位を編集できます。</p>
+
           </div>
         </header>
         <div className="sheet-stats">
-          <p className="subtle">件数: {entries.length}</p>
-          <p className="subtle">日付行: {sheetDateRows.length}</p>
-          <p className="subtle">献立列: {sheetColumns.length}</p>
+          <input type="search" aria-label="献立を検索" placeholder="献立名で絞り込み" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <span>{rowsToShow.length}日分</span>
+          {checks.length>0 && <Button onClick={()=>{if(masterPanel.current){masterPanel.current.open=true;masterPanel.current.scrollIntoView();}}}>差分を確認（{checks.length}件）</Button>}
         </div>
-        <div className="sheet-workspace">
+        {query.trim() && !rowsToShow.length && <p role="status">一致する献立がありません。</p>}
+        <div className={`sheet-workspace${selectedEntry ? "" : " wide"}`}>
           <div className="table-wrap menu-sheet-wrap">
             <table className="menu-sheet-table" data-testid="monthly-menu-sheet"
               style={{ minWidth: 96 + Math.max(1, sheetColumns.length) * 170 }}>
@@ -2643,7 +2699,7 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
                     <td colSpan={sheetColumns.length + 1}>日付別の献立がありません。</td>
                   </tr>
                 ) : (
-                  sheetDateRows.map((row) => (
+                  rowsToShow.map((row) => (
                     <tr key={row.key}>
                       <th scope="row" className="sticky-date">
                         {formatSheetDateLabel(row.menu_date)}
@@ -2677,10 +2733,10 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
               </tbody>
             </table>
           </div>
-          <aside className="sheet-inspector">
+          <aside className="sheet-inspector" hidden={!selectedEntry}>
             <div className="sheet-inspector__header">
               <p className="field-label">選択中の献立</p>
-              <p className="subtle">シートのメニューを押すと右側で設定を確認できます。</p>
+              <Button onClick={()=>selectEntry(null)}>編集を閉じる</Button>
             </div>
             {selectedEntry ? (
               <>
@@ -2951,10 +3007,10 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
 
         .page {
           min-height: 100vh;
-          padding: 48px 6vw 80px;
+          padding: 20px 3vw 60px;
         }
 
-        .hero {
+        .month-heading {
           display: flex;
           flex-wrap: wrap;
           justify-content: space-between;
@@ -2971,11 +3027,26 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
           margin-bottom: 8px;
         }
 
+        summary {cursor:pointer;font-weight:650;padding:10px 0;color:#165d57}
         h1 {
           font-size: clamp(26px, 4vw, 36px);
           margin: 0 0 12px;
         }
 
+        .page .month-heading {margin:0 0 14px;align-items:center}
+        .page .month-heading h1 {font-size:25px;margin:0}
+        .page .panel {margin-top:12px;padding:16px;border-radius:12px}
+        .page .month-tools {display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px}
+        .month-tools .message {flex-basis:100%;order:4}
+        .month-tools details[open],.nav-menu[open] {flex-basis:100%}
+        .upload-box:not([open]) summary {background:#16675d;color:white;padding:10px 16px;border-radius:8px}
+        .page .master-panel {padding:2px 16px}
+        .page .sheet-workspace.wide {grid-template-columns:minmax(0,1fr)}
+        .sheet-inspector[hidden] {display:none}
+        .sheet-stats {align-items:center;color:#526760;font-size:14px}
+        .sheet-stats input {background:#fff;color:#203834;color-scheme:light;border:1px solid #b8cac6;border-radius:8px;padding:9px 12px;font:inherit}
+        .slot-info {max-height:180px;overflow:auto}
+        .sheet-inspector__header {display:flex;justify-content:space-between;align-items:center}
         .month-selector {
           display: flex;
           flex-wrap: wrap;
@@ -3555,11 +3626,13 @@ function MonthlyMenuEditorScreen({ authenticated }: { authenticated: boolean }) 
         }
 
         .sheet-column-head {
-          display: grid;
-          gap: 4px;
-          min-width: 150px;
+          display:flex; flex-wrap:wrap; gap:3px 9px; align-items:center;
+          min-width:128px;
         }
 
+        .sheet-column-head span:first-child {order:3}
+        .sheet-column-head span:nth-child(4),.sheet-column-head span:last-child {order:4}
+        .sheet-column-head span:first-child,.sheet-column-head span:nth-child(4),.sheet-column-head span:last-child {font-size:11px;color:#52625d;font-weight:400}
         .sheet-column-head span {
           display: block;
           line-height: 1.35;

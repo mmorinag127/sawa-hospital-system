@@ -49,6 +49,7 @@ for (const field of ["scope_override", "diet_types", "sheet_name", "media_type"]
       return route.fulfill({ json: { ...receipt, source: malformed } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await page.locator(".sheet-chip").filter({ hasText: "Fish" }).click();
     await page.locator("input[type=file]").first().setInputFiles({ name: "source.xlsx", mimeType: source.media_type, buffer: Buffer.from("fixture") });
     await page.getByRole("button", { name: "アップロード", exact: true }).click();
@@ -60,6 +61,10 @@ for (const field of ["scope_override", "diet_types", "sheet_name", "media_type"]
 
 test("upload saves exact receipt, review saves explicit read tokens, apply uses own token without latest GET", async ({ page }) => {
   await setup(page);
+  const current_review = {...review,master_diffs:[
+    {source_name:"煮物",current_master:{id:"A",name:"煮物"},field_diffs:[{field:"category",label:"区分",master_value:"主菜",monthly_value:"副菜"}]},
+    {source_name:"焼魚",current_master:{id:"B",name:"焼魚"},field_diffs:[{field:"category",label:"区分",master_value:"主菜",monthly_value:"副菜"},{field:"qty_per_serving",label:"量",master_value:30,monthly_value:40}]}
+  ]};
   const commands: string[] = [];
   let latestReads = 0;
   await page.route("**/api/monthly-menus**", async (route) => {
@@ -69,10 +74,16 @@ test("upload saves exact receipt, review saves explicit read tokens, apply uses 
       if (url.pathname.endsWith("/2026-10")) latestReads += 1;
       return route.fallback();
     }
+    if (url.pathname.endsWith("/advice")) {
+      expect(request.headers()["if-match"]).toBe(receipt.revision);
+      expect(request.postDataJSON()).toEqual({input_revision:receipt.current_input_revision});
+      return route.fulfill({json:[{row:0,kind:"slot",candidate:null,reason:"掲載位置の違い"},
+        {row:1,kind:"check",candidate:null,reason:"分量を確認してください"}]});
+    }
     commands.push(url.pathname);
     if (url.pathname.endsWith("/monthly-menus")) {
       expect(url.searchParams.get("month_id")).toBe("2026-10");
-      return route.fulfill({ json: receipt });
+      return route.fulfill({ json: {...receipt,current_review} });
     }
     if (url.pathname.endsWith("/review")) {
       expect(request.headers()["if-match"]).toBe(receipt.revision);
@@ -90,11 +101,20 @@ test("upload saves exact receipt, review saves explicit read tokens, apply uses 
           month_id: "2026-10", facility_override: null })) }, item_count: 12, replaced: true } });
   });
   await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
   await expect(page.getByRole("heading", { name: "月次シート" })).toBeVisible();
   await expect.poll(() => latestReads).toBe(1);
   const baseline = latestReads;
   await page.locator("input[type=file]").first().setInputFiles({ name: "source.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("fixture") });
   await page.getByRole("button", { name: "アップロード", exact: true }).click();
+  await expect(page.getByRole("heading",{name:"取込内容の確認"})).toBeVisible();
+  await page.getByRole("button",{name:"Geminiで基準メニューと照合"}).click();
+  await expect(page.getByText(/焼魚.*分量を確認してください/)).toBeVisible();
+  await expect(page.getByText("区分のみの違い 1件・訂正不要")).toBeVisible();
+  await expect(page.getByText(/焼魚:.*量: 30 → 40/)).toBeVisible();
+  await expect(page.getByText(/煮物.*今月 副菜/)).not.toBeVisible();
+  await page.getByText("区分のみの違い 1件・訂正不要").click();
+  await expect(page.getByText(/煮物.*今月 副菜/)).toBeVisible();
   await page.getByRole("button", { name: "差分設定を保存", exact: true }).click();
   await expect(page.getByText("差分設定を保存しました。対象と件数を確認して反映してください。", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "保存済み差分を反映", exact: true }).click();
@@ -143,6 +163,7 @@ for (const outcome of ["resolved", "retained", "failure"] as const) {
             suggested_patch: { ...issue.suggested_patch, qty_per_serving: 99 } }] } } } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await page.getByRole("button", { name: "Other B", exact: true }).click();
     const editor = page.getByRole("form", { name: "献立を編集" });
     await editor.getByLabel("1人前の量").fill("3");
@@ -185,6 +206,7 @@ for (const outcome of ["success", "failure"] as const) {
       await route.fulfill(outcome === "success" ? { json: receipt } : { status: 503, json: { detail: "archive failed" } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await expect(page.getByRole("heading", { name: "月次シート" })).toBeVisible();
     await page.locator("input[type=file]").first().setInputFiles({ name: "source.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("fixture") });
     await page.getByRole("button", { name: "アップロード", exact: true }).click();
@@ -210,6 +232,7 @@ test("delayed saved diff read cannot reset subsequently typed item", async ({ pa
     await route.fulfill({ json: receipt });
   });
   await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
   await page.locator(".sheet-chip").filter({ hasText: "Fish" }).click();
   await expect(page.getByLabel("献立名", { exact: true })).toHaveValue("Fish");
   await page.getByRole("button", { name: "source.xlsx / 共通(base) / 差分確認", exact: true }).click();
@@ -233,6 +256,7 @@ for (const target of ["retained", "absent"] as const) {
           items: target === "absent" ? [] : snapshot.items } } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await expect(page.getByRole("form", { name: "献立を編集" })).toHaveCount(0);
     await page.locator(".sheet-chip").filter({ hasText: "Fish" }).click();
     const editor = page.getByRole("form", { name: "献立を編集" });
@@ -263,6 +287,7 @@ for (const outcome of ["success", "failure"] as const) {
           snapshot: { ...snapshot, revision: "late-own" } } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await page.locator(".sheet-chip").filter({ hasText: "Fish" }).click();
     const exceptions = page.getByTestId("entry-exception-form");
     await exceptions.getByLabel("例外メニュー名").fill("Facility Fish");
@@ -292,6 +317,7 @@ test("old upload success cannot cross authentication generation", async ({ page 
     await route.fulfill({ json: receipt });
   });
   await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
   await page.locator("input[type=file]").first().setInputFiles({ name: "source.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("fixture") });
   await page.getByRole("button", { name: "アップロード", exact: true }).click();
   await started;
@@ -317,6 +343,7 @@ for (const outcome of ["success", "failure"] as const) {
         : { status: 409, json: { detail: "stale input" } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await page.getByRole("button", { name: "source.xlsx / 共通(base) / 差分確認", exact: true }).click();
     await page.getByRole("button", { name: "差分設定を保存", exact: true }).click();
     await started;
@@ -345,6 +372,7 @@ for (const outcome of ["success", "failure"] as const) {
       await route.fulfill(outcome === "success" ? { json: receipt } : { status: 409, json: { detail: "old October error" } });
     });
     await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
     await page.getByRole("button", { name: "source.xlsx / 共通(base) / 差分確認", exact: true }).click();
     await started;
     await page.goto(`${baseUrl}/menus/2026-11`);
@@ -371,6 +399,7 @@ test("applied month prompts for missing garnish fields and opens the matching ed
       entries: [{ ...snapshot.entries[0], id: "B", name: "焼魚 添)人参", daypart: "夕", facility_override: "F1" }],
       master_checks: { count: 2, issues } } } }));
   await page.goto(`${baseUrl}/menus/2026-10`);
+    await expandTools(page);
   const notice = page.getByRole("region", { name: "付け合わせの登録" });
   await expect(page.getByRole("heading", { name: "月次シート" })).toBeVisible();
   await expect(notice).toHaveCount(0);
@@ -399,3 +428,9 @@ test("applied month prompts for missing garnish fields and opens the matching ed
   await page.getByRole("button", { name: "差分を再読込" }).click();
   await expect(notice).toHaveCount(0);
 });
+
+async function expandTools(page: import("@playwright/test").Page) {
+    await page.getByText("献立ファイルを取り込む",{exact:true}).click();
+    await page.getByText("取込の再開・原本と履歴",{exact:true}).click();
+    await page.getByText("マスター差分・付属品の設定",{exact:true}).click();
+}
