@@ -164,6 +164,9 @@ test('dashboard pending data is unknown, not zero or an OCR error; resolved empt
     return new Promise((resolve, reject) => call.finish = { resolve, reject });
   } };
   await mountPage('hospital-dashboard', apiClient, async ({ act, unmount }) => {
+    assert.equal(calls.some(c=>c.path==='/orders/dashboard'), false);
+    const section = [...document.querySelectorAll('details')].find(d=>d.querySelector('summary')?.textContent.includes('月別の進捗'));
+    await act(async () => { section.open = true; section.dispatchEvent(new window.Event('toggle')); });
     assert.ok([...document.querySelectorAll('.summary-value')].every(node => node.textContent === '未取得'));
     assert.match(document.querySelector('[role="status"]').textContent, /OCR状態を取得中/);
     assert.equal(document.querySelector('[role="alert"]'), null);

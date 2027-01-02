@@ -403,7 +403,7 @@ for(const missing of ['saved','selected','both','null','empty'])test(`missing st
 
 function refreshHarness(){
   const h=harness();
-  Object.assign(h.context,{cancelHistoryRequests:actual('cancelHistoryRequests',{}),refreshGenerationRef:{current:0},sheetDirtyRef:{current:false},pendingSheetCellEditsRef:{current:new Map()},
+  Object.assign(h.context,{takeOrderRead:()=>undefined,cancelHistoryRequests:actual('cancelHistoryRequests',{}),refreshGenerationRef:{current:0},sheetDirtyRef:{current:false},pendingSheetCellEditsRef:{current:new Map()},
     faxHistoryRequestRef:{current:0},faxHistoryAbortRef:{current:null},setFaxHistoryLoading:()=>{},
     ocrHistoryRequestRef:{current:0},ocrHistoryAbortRef:{current:null},setOcrHistoryLoading:()=>{},setOcrHistoryBeforeId:()=>{},
     transitionReadRef:{current:null},initialDisplayReadRef:{current:null},selectedDocumentId:'pdf-A',orderDetail:{id:'order-A'},URLSearchParams,
