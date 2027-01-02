@@ -1,3 +1,4 @@
+import { startOrderRead } from "../../services/orderInitialRead";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, Input, NativeSelect } from "@mui/material";
 import { ThemeProvider } from "@mui/material/styles";
@@ -6,9 +7,8 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 
 import TopNav from "../../components/TopNav";
-import { apiClient, hasActiveSessionAuthHeader } from "../../services/apiClient";
+import { apiClient } from "../../services/apiClient";
 import { browserSessionKey, subscribeBrowserSession } from "../../services/browserSession";
-import { BulkOcrCommandFailure, runBulkOcrOrder } from "../../services/bulkOcrCommand";
 import {
   fetchFacilityNameMap,
   fetchOrderFacilityCandidateBatch,
@@ -263,13 +263,7 @@ export default function OrdersPage() {
   const [archiveNotice, setArchiveNotice] = useState<string>("");
   const [archiveError, setArchiveError] = useState<string>("");
   const [reloadToken, setReloadToken] = useState<number>(0);
-  const [expandedWeekGroups, setExpandedWeekGroups] = useState<Record<string, boolean>>({});
   const [archiveBusyWeek, setArchiveBusyWeek] = useState<string>("");
-  const [bulkOcrBusyWeek, setBulkOcrBusyWeek] = useState<string>("");
-  const [bulkOcrProgress, setBulkOcrProgress] = useState<string>("");
-  const bulkOcrOperation = useRef<AbortController | null>(null);
-  const bulkOcrMounted = useRef(false);
-
   useEffect(() => {
     const retire = () => {
       runtimeOperation.current?.abort();
@@ -280,22 +274,6 @@ export default function OrdersPage() {
     const unsubscribe = subscribeBrowserSession(retire);
     return () => { unsubscribe(); retire(); };
   }, [reloadToken, showArchived, statusFilter]);
-
-  useEffect(() => {
-    bulkOcrMounted.current = true;
-    const unsubscribe = subscribeBrowserSession(() => {
-      bulkOcrOperation.current?.abort();
-      bulkOcrOperation.current = null;
-      setBulkOcrBusyWeek("");
-      setBulkOcrProgress("");
-    });
-    return () => {
-      bulkOcrMounted.current = false;
-      unsubscribe();
-      bulkOcrOperation.current?.abort();
-      bulkOcrOperation.current = null;
-    };
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -347,7 +325,7 @@ export default function OrdersPage() {
     setIsHydratingRuntime(false);
     setNextCursor(null);
     setHasMoreOrders(false);
-    setExpandedWeekGroups({});
+
     apiClient
       .get("/orders", { params, signal: controller.signal })
       .then((res) => {
@@ -422,13 +400,13 @@ export default function OrdersPage() {
     }
   }, [hasMoreOrders, isLoading, isLoadingMore, nextCursor, showArchived, statusFilter]);
 
-  const hydrateRuntimeOrders = useCallback(async (groupOrders: Order[]) => {
+  const hydrateRuntimeOrders = useCallback(async (groupOrders: Pick<Order, "id" | "source_kind">[]) => {
+    const identities = groupOrders.filter(order => order.source_kind !== "uploaded_pdf")
+      .map(order => String(order.id || "")).filter(Boolean);
     runtimeOperation.current?.abort();
     const controller = new AbortController();
     runtimeOperation.current = controller;
     const session = browserSessionKey();
-    const identities = groupOrders.filter(order => order.source_kind !== "uploaded_pdf")
-      .map(order => String(order.id || "")).filter(Boolean);
     setIsHydratingRuntime(true);
     setRuntimeError("");
     try {
@@ -769,18 +747,6 @@ export default function OrdersPage() {
       .map((order) => String(order.id || "").trim())
       .filter(Boolean);
 
-  const ocrRerunnableOrdersForWeekGroup = (group: WeekGroup) =>
-    group.orders.filter((order) => {
-      if (order.is_archived) return false;
-      if (order.source_kind === "uploaded_pdf") return false;
-      return Boolean(String(order.id || "").trim());
-    });
-
-  const ocrRerunnableOrderIdsForWeekGroup = (group: WeekGroup) =>
-    ocrRerunnableOrdersForWeekGroup(group)
-      .map((order) => String(order.id || "").trim())
-      .filter(Boolean);
-
   const canArchiveWeekGroup = (group: WeekGroup) => {
     if (group.key === "unresolved") return false;
     return activeOrderIdsForWeekGroup(group).length > 0;
@@ -789,11 +755,6 @@ export default function OrdersPage() {
   const canUnarchiveWeekGroup = (group: WeekGroup) => {
     if (group.key === "unresolved") return false;
     return archivedOrderIdsForWeekGroup(group).length > 0;
-  };
-
-  const canBulkRerunOcrWeekGroup = (group: WeekGroup) => {
-    if (group.key === "unresolved") return false;
-    return ocrRerunnableOrderIdsForWeekGroup(group).length > 0;
   };
 
   const bulkArchivableWeekGroups = useMemo(
@@ -968,84 +929,12 @@ export default function OrdersPage() {
     );
   };
 
-  const rerunOcrWeekGroup = async (group: WeekGroup) => {
-    if (bulkOcrOperation.current || !bulkOcrMounted.current || !hasActiveSessionAuthHeader()) return;
-    const orderIds = ocrRerunnableOrderIdsForWeekGroup(group);
-    if (!orderIds.length) return;
-    const session = browserSessionKey();
-    if (
-      !window.confirm(
-        `「${group.label}」の注文 ${orderIds.length} 件をOCR再実行します。1件ずつ完了待ちしてから次へ進みます。`,
-      )
-    ) {
-      return;
-    }
-    if (!bulkOcrMounted.current || !hasActiveSessionAuthHeader() || browserSessionKey() !== session) return;
-    const operation = new AbortController();
-    bulkOcrOperation.current = operation;
-    const current = () => bulkOcrMounted.current && bulkOcrOperation.current === operation
-      && !operation.signal.aborted && hasActiveSessionAuthHeader() && browserSessionKey() === session;
-    setBulkOcrBusyWeek(group.key);
-    setBulkOcrProgress(`0 / ${orderIds.length}`);
-    setArchiveNotice("");
-    setArchiveError("");
-    const completed: string[] = [];
-    const failures: string[] = [];
-    try {
-      for (const [index, orderId] of orderIds.entries()) {
-        if (!current()) return;
-        setBulkOcrProgress(`${index + 1} / ${orderIds.length}: ${orderId}`);
-        try {
-          await runBulkOcrOrder(orderId, current, operation.signal);
-          if (!current()) return;
-          completed.push(orderId);
-        } catch (err: any) {
-          if (!current()) return;
-          failures.push(`${orderId}: ${apiErrorText(err, "OCR再実行に失敗しました。")}`);
-          if (!(err instanceof BulkOcrCommandFailure && err.terminal)) {
-            const remaining = orderIds.length - index - 1;
-            if (remaining > 0) failures.push(`終了を確認できないため、残り ${remaining} 件は開始していません。`);
-            break;
-          }
-        }
-      }
-      if (!current()) return;
-      if (completed.length > 0) {
-        setArchiveNotice(`「${group.label}」のOCR再実行が ${completed.length} 件完了しました。`);
-        setReloadToken((value) => value + 1);
-      }
-      if (failures.length > 0) {
-        setArchiveError(failures.join(" / "));
-      }
-    } finally {
-      if (bulkOcrMounted.current && bulkOcrOperation.current === operation) {
-        bulkOcrOperation.current = null;
-        setBulkOcrBusyWeek("");
-        setBulkOcrProgress("");
-      }
-    }
-  };
-
-  const isWeekGroupExpanded = (groupKey: string) => expandedWeekGroups[groupKey] === true;
-
-  const toggleWeekGroup = (groupKey: string) => {
-    const nextExpanded = expandedWeekGroups[groupKey] !== true;
-    const visibleOrders = weekGroups.filter(group => group.key === groupKey ? nextExpanded : expandedWeekGroups[group.key])
-      .flatMap(group => group.orders);
-    if (visibleOrders.length) void hydrateRuntimeOrders(visibleOrders);
-    else {
-      runtimeOperation.current?.abort();
-      runtimeOperation.current = null;
-      setIsHydratingRuntime(false);
-      setRuntimeError("");
-    }
-    setExpandedWeekGroups((current) => {
-      return {
-        ...current,
-        [groupKey]: nextExpanded,
-      };
-    });
-  };
+  const visibleIds = JSON.stringify(orders.filter(order => order.source_kind !== "uploaded_pdf" && order.id).map(order => order.id));
+  useEffect(() => {
+    if (isLoading || loadError) return;
+    const ids: string[] = JSON.parse(visibleIds);
+    if (ids.length) void hydrateRuntimeOrders(ids.map(id=>({id})));
+  }, [visibleIds, isLoading, loadError, hydrateRuntimeOrders]);
 
   const renderOrderCard = (order: Order) => {
     const badges = visibleReviewBadges(order);
@@ -1099,7 +988,9 @@ export default function OrdersPage() {
           </div>
         ) : null}
         <div className="list-actions">
-          <Link href={detailHref} className="list-link">
+          <Link href={detailHref} onClick={event => {
+            if (!isUploadedPdf && order.id && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) startOrderRead(order.id);
+          }} className="list-link order-target" aria-label={facilityLabel(order) + "の詳細"}>
             {isUploadedPdf ? "アップロード確認" : "詳細"}
           </Link>
           {weekMenuId(order) ? (
@@ -1113,7 +1004,7 @@ export default function OrdersPage() {
   };
 
   const renderWeekGroup = (group: WeekGroup) => {
-    const expanded = isWeekGroupExpanded(group.key);
+
     const bodyId = `week-group-body-${group.key.replace(/[^a-zA-Z0-9_-]+/g, "-")}`;
     const archivedCount = archivedCountForWeekGroup(group);
     return (
@@ -1150,31 +1041,15 @@ export default function OrdersPage() {
                   </span>
                 ))}
             </div>
-            <Button
-              type="button"
-              className="week-group-toggle"
-              aria-expanded={expanded}
-              aria-controls={bodyId}
-              onClick={() => toggleWeekGroup(group.key)}
-            >
-              {expanded ? "閉じる" : "開く"}
-            </Button>
-            {group.key !== "unresolved" && canBulkRerunOcrWeekGroup(group) ? (
-              <Button
-                type="button"
-                className="week-group-action week-group-action-ocr"
-                onClick={() => rerunOcrWeekGroup(group)}
-                disabled={Boolean(bulkOcrBusyWeek)}
-              >
-                {bulkOcrBusyWeek === group.key ? `OCR再実行中 ${bulkOcrProgress}` : "OCR一括再実行"}
-              </Button>
-            ) : null}
+            {!showArchived && /^\d{4}-\d{2}@\d{4}-\d{2}-\d{2}~\d{4}-\d{2}-\d{2}$/.test(group.key) && (
+              <a className="list-link week-group-action-ocr" href={`/assistant?faxWeek=${encodeURIComponent(group.key)}`}>この週のFAXをAIで処理</a>
+            )}
             {group.key !== "unresolved" && canArchiveWeekGroup(group) ? (
               <Button
                 type="button"
                 className="week-group-action week-group-action-archive"
                 onClick={() => archiveWeekGroup(group)}
-                disabled={archiveBusyWeek === group.key || Boolean(bulkOcrBusyWeek)}
+                disabled={archiveBusyWeek === group.key}
               >
                 {archiveBusyWeek === group.key ? "処理中..." : "アーカイブ"}
               </Button>
@@ -1184,20 +1059,19 @@ export default function OrdersPage() {
                 type="button"
                 className="week-group-action week-group-action-restore"
                 onClick={() => unarchiveWeekGroup(group)}
-                disabled={archiveBusyWeek === group.key || Boolean(bulkOcrBusyWeek)}
+                disabled={archiveBusyWeek === group.key}
               >
                 {archiveBusyWeek === group.key ? "処理中..." : "戻す"}
               </Button>
             ) : null}
           </div>
         </header>
-        {expanded ? (
+
           <div id={bodyId} className="week-group-body">
             <div className="order-card-grid">
               {group.orders.map((order) => renderOrderCard(order))}
             </div>
           </div>
-        ) : null}
       </section>
     );
   };
@@ -1277,7 +1151,6 @@ export default function OrdersPage() {
         </header>
         {archiveNotice ? <p className="archive-feedback archive-feedback-success">{archiveNotice}</p> : null}
         {archiveError ? <p className="archive-feedback archive-feedback-error">{archiveError}</p> : null}
-        {bulkOcrProgress ? <p className="archive-feedback archive-feedback-progress">OCR再実行中 {bulkOcrProgress}</p> : null}
         {bulkArchivableWeekGroups.length > 0 || bulkRestorableWeekGroups.length > 0 ? (
           <div className="week-bulk-actions">
             {bulkArchivableWeekGroups.length > 0 ? (
@@ -1603,7 +1476,6 @@ export default function OrdersPage() {
           border: 1px solid rgba(61, 74, 71, 0.1);
         }
 
-        :global(.week-group-toggle),
         :global(.week-group-action) {
           border: 1px solid rgba(25, 32, 30, 0.12);
           background: #ffffff;
@@ -1626,7 +1498,6 @@ export default function OrdersPage() {
           color: #1f6057;
         }
 
-        :global(.week-group-toggle:hover),
         :global(.week-group-action:hover) {
           background: #f6f8f7;
         }
@@ -1756,7 +1627,11 @@ export default function OrdersPage() {
           grid-template-columns: 1fr;
         }
 
+        :global(.order-target::after) {content:"";position:absolute;inset:0}
+        :global(.order-card .list-link:not(.order-target)) {position:relative;z-index:1}
+        :global(.order-card:hover), :global(.order-card:focus-within) {outline:2px solid #41857c}
         :global(.order-card) {
+          position:relative;
           display: flex;
           flex-direction: column;
           gap: 10px;

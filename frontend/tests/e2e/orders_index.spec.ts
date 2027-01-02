@@ -104,9 +104,9 @@ test("orders list highlights facility-unregistered and week-unresolved orders in
   await expect(firstWeekHeading).toHaveText("暫定週次未確定");
   await expect(unresolvedGroup).toHaveClass(/week-group-unresolved/);
   await expect(unresolvedGroup.getByText("この週は施設未登録の注文だけです。")).toBeVisible();
-  await unresolvedGroup.getByRole("button", { name: "開く" }).click();
+
   await expect(page.getByText(missingOrderId)).toBeVisible();
-  await resolvedGroup.getByRole("button", { name: "開く" }).click();
+
   await expect(page.getByText(normalOrderId)).toBeVisible();
 
   const unresolvedSurfaceColors = await page.evaluate(() => {
@@ -227,14 +227,20 @@ test("orders list renders order cards for a resolved week and keeps submitted/mi
 
   const resolvedGroup = page.locator(".week-group").first();
   await expect(resolvedGroup.getByRole("heading", { name: "03/22 - 03/28" })).toBeVisible();
-  await resolvedGroup.getByRole("button", { name: "開く" }).click();
+
   await expect(page.getByText("施設A (FAC-001)")).toBeVisible();
   await expect(page.getByText("未確定候補: 施設B (FAC-002)")).toBeVisible();
   await expect(page.getByText(confirmedOrderId)).toBeVisible();
   await expect(page.getByText(inferredOrderId)).toBeVisible();
+  const card = resolvedGroup.locator(".order-card").filter({hasText:confirmedOrderId});
+  const read = page.waitForRequest(r=>r.url().includes("/orders/"+confirmedOrderId+"/workflow-v2/display?scope=initial"));
+  await card.click({position:{x:18,y:16}});
+  await read;
+  await expect(page).toHaveURL(new RegExp("/orders/"+confirmedOrderId+"/workflow-v2"));
+
 });
 
-test("orders list can collapse and reopen a week group", async ({ page }) => {
+test("week cards remain visible when supplementary reads fail", async ({ page }) => {
   const baseUrl = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3100";
   const orderId = "ORD-LIST-TOGGLE-001";
 
@@ -295,19 +301,11 @@ test("orders list can collapse and reopen a week group", async ({ page }) => {
     await route.fulfill({ status: 200, json: {} });
   });
 
-  await gotoOrders(page, baseUrl);
-
-  const weekGroup = page.locator(".week-group").first();
-  await expect(weekGroup.locator(".week-group-summary")).toHaveCount(0);
-  await expect(weekGroup.getByText(orderId)).toHaveCount(0);
-  await weekGroup.getByRole("button", { name: "開く" }).click();
-  await expect(weekGroup.getByText(orderId)).toBeVisible();
-  await expect(weekGroup.locator(".week-group-summary")).toHaveCount(0);
-  await weekGroup.getByRole("button", { name: "閉じる" }).click();
-  await expect(weekGroup.locator(".week-group-summary")).toHaveCount(0);
-  await expect(weekGroup.getByText(orderId)).toHaveCount(0);
   await page.route("**/api/orders/display-context?**", route => route.fulfill({status: 503, json: {detail: "owned supplement unavailable"}}));
-  await weekGroup.getByRole("button", { name: "開く" }).click();
+  await page.goto(`${baseUrl}/orders`);
+  const weekGroup = page.locator(".week-group").first();
+  await expect(weekGroup.getByRole("button",{name:"開く"})).toHaveCount(0);
+  await expect(weekGroup.getByRole("link",{name:"この週のFAXをAIで処理"})).toHaveAttribute("href", "/assistant?faxWeek=2026-03%402026-03-22~2026-03-28");
   await expect(weekGroup.getByText(orderId)).toBeVisible();
   await expect(page.getByRole("alert").filter({hasText: "補足情報の取得失敗"})).toBeVisible();
 });
@@ -399,7 +397,7 @@ test("orders list merges relocation facility pairs into one display slot", async
   await gotoOrders(page, baseUrl);
 
   const resolvedGroup = page.locator(".week-group").first();
-  await resolvedGroup.getByRole("button", { name: "開く" }).click();
+
   await expect(page.getByText("いこいの森プラス (FAC00016)")).toBeVisible();
   await expect(page.getByText("ケアハウス四万十ピア (FAC00015)")).toBeVisible();
   await expect(page.getByText(ikoiOrderId)).toBeVisible();
@@ -629,4 +627,19 @@ test("orders list can bulk archive visible week groups regardless of order statu
     "2026-04@2026-04-01~2026-04-04",
   ]);
   await expect(page.getByText("注文データがありません。")).toBeVisible();
+});
+
+test("hospital home shows primary tasks before reading operational details",async({page})=>{
+  const requests:string[]=[];
+  await page.addInitScript(()=>sessionStorage.setItem("sawa_server_session","e2e-token"));
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    requests.push(path);
+    return route.fulfill({json:path.endsWith("auth/me")?{role:"admin",session_generation:"e2e-token"}:{}});
+  });
+  await page.goto("/hospital");
+  await expect(page.getByRole("navigation",{name:"よく使う業務"}).getByRole("link")).toHaveCount(3);
+  expect(requests.some(x=>x.endsWith("/orders/dashboard"))).toBe(false);
+  await page.locator("summary").filter({hasText:"月別の進捗"}).click();
+  await expect.poll(()=>requests.some(x=>x.endsWith("/orders/dashboard"))).toBe(true);
 });

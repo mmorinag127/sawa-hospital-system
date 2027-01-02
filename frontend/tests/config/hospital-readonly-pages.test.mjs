@@ -65,8 +65,8 @@ test('fixed diagnostic phases and error kinds never retain exception details', (
 test('disclosure and redirect corrections follow product contracts without suppressing dashboard errors', () => {
   const read = path => readFileSync(new URL('../../src/' + path, import.meta.url), 'utf8');
   const orders = read('pages/orders/index.tsx');
-  assert.ok(orders.includes('useState<Record<string, boolean>>({})'));
-  assert.ok(orders.includes('aria-expanded={expanded}'));
+  assert.ok(orders.includes('group.orders.map((order) => renderOrderCard(order))'));
+  assert.ok(!orders.includes('toggleWeekGroup'));
   const menu = read('pages/menus/[monthId].tsx');
   assert.ok(menu.includes('<details className="menu-list-details">'));
   assert.ok(menu.includes('<summary>メニュー一覧</summary>'));
@@ -220,7 +220,7 @@ test('coverage is wired after daily assertions and retains transport/ownership g
 test('page selectors are grounded in product source; no edit/upload/export actions', () => {
   const helper = readFileSync(new URL('../../scripts/hospital-readonly-pages.mjs', import.meta.url), 'utf8');
   const sources = [
-    ['hospital-dashboard.tsx', '月次の進捗と未確定を一画面で確認'],
+    ['hospital-dashboard.tsx', '病院注文'],
     ['orders/index.tsx', '注文一覧'], ['menus/[monthId].tsx', '登録済み月次'],
     ['menus/[monthId].tsx', '月次メニュー一覧'], ['facility-master.tsx', '施設一覧'],
     ['facilities/[id].tsx', '指定日の版を取得'], ['menu-masters.tsx', 'メニューマスター一覧'],

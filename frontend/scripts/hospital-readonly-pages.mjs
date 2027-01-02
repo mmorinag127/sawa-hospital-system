@@ -288,11 +288,12 @@ export async function verifyHospitalReadonlyPages({ page, expect, origin, source
     if (!entry.png && entry.status === 'passed') entry.status = 'failed';
   }
   await check('dashboard', async () => {
-    const data = await receipt('/api/orders', () => navigate('/hospital'));
+    await navigate('/hospital');
+    const data = await receipt('/api/orders/dashboard', () => openReadonlyDisclosure(page.locator('details').filter({hasText:'月別の進捗'})));
     mark('readonly-check-012');
-    assert.ok(data.orders?.length);
+    assert.ok(data.stats && Array.isArray(data.weeks));
     mark('readonly-check-013');
-    await expect(page.getByRole('heading', { name: '月次の進捗と未確定を一画面で確認', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '病院注文', exact: true })).toBeVisible();
     mark('readonly-check-014');
     await expect(page.getByRole('heading', { name: '月ごとの進捗表', exact: true })).toBeVisible();
   });
@@ -302,13 +303,10 @@ export async function verifyHospitalReadonlyPages({ page, expect, origin, source
     assert.ok(data.orders?.length);
     mark('readonly-check-016');
     await expect(page.getByRole('heading', { name: '注文一覧', exact: true })).toBeVisible();
-    phase('expand-orders');
-    const toggle = page.locator('button.week-group-toggle').first();
     mark('readonly-check-017');
-    await expect(toggle).toBeVisible();
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await expect(page.locator('.week-group .order-card').first()).toBeVisible();
     mark('readonly-check-018');
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('button.week-group-toggle')).toHaveCount(0);
     phase('content');
     mark('readonly-check-019');
     await expect(page.locator('a[href*="/orders/"]').first()).toBeVisible();

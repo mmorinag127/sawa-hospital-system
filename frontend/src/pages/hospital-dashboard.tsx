@@ -155,6 +155,7 @@ const inlineFacilityHint = (order: Order): FacilityHint | null => {
 };
 
 export default function HomePage() {
+  const [showProgress, setShowProgress] = useState(false);
   const [orderDashboard, setOrderDashboard] = useState<OrderDashboard | null>(null);
   const [menuInfo, setMenuInfo] = useState<Record<string, MenuInfo>>({});
   const [error, setError] = useState("");
@@ -167,6 +168,7 @@ export default function HomePage() {
   const [showFacilityHints, setShowFacilityHints] = useState(false);
 
   useEffect(() => {
+    if (!showProgress) return;
     let cancelled = false;
     const controller = new AbortController();
     const loadOrders = async () => {
@@ -200,9 +202,10 @@ export default function HomePage() {
       cancelled = true;
       controller.abort();
     };
-  }, []);
+  }, [showProgress]);
 
   useEffect(() => {
+    if (!showProgress) return;
     const controller = new AbortController();
     apiClient
       .get("/system/status", {params: {view: "operations-summary"}, signal: controller.signal})
@@ -213,9 +216,10 @@ export default function HomePage() {
         if (!controller.signal.aborted) setSystemStatus(null);
       }).finally(() => { if (!controller.signal.aborted) setSystemLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [showProgress]);
 
   useEffect(() => {
+    if (!showProgress) return;
     apiClient
       .get("/shipping/status/today", { params: { limit: 12 } })
       .then((res) => {
@@ -224,9 +228,10 @@ export default function HomePage() {
       .catch(() => {
         setShippingToday(null);
       });
-  }, []);
+  }, [showProgress]);
 
   useEffect(() => {
+    if (!showProgress) return;
     let cancelled = false;
     fetchFacilityNameMap()
       .then((map) => {
@@ -238,7 +243,7 @@ export default function HomePage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [showProgress]);
 
   const stats = orderDashboard?.stats || {counts: Object.fromEntries(STATUS_KEYS.map(key => [key, 0])), unresolved: 0, latestReceived: null, total: 0};
   const weekRows = orderDashboard?.weeks || [];
@@ -333,11 +338,7 @@ export default function HomePage() {
     <main className="dashboard">
       <header className="hero">
         <div>
-          <p className="eyebrow">Hospital Order Dashboard</p>
-          <h1>月次の進捗と未確定を一画面で確認</h1>
-          <p className="subtle">
-            施設×月の状態、未確定申請、OCR/取込状況をまとめて把握できます。
-          </p>
+          <h1>病院注文</h1>
         </div>
         <TopNav />
       </header>
@@ -356,57 +357,13 @@ export default function HomePage() {
         </div>
       )}
 
-      <section className="role-grid">
-        <article className="role-card">
-          <p className="role-label">注文系</p>
-          <h2>注文確認と確定</h2>
-          <ol>
-            <li>注文一覧で「要確認」を開く</li>
-            <li>注文詳細でシートを確認して確定する</li>
-            <li>日別出力で袋分け・ラベル・納品書を確認する</li>
-          </ol>
-          <div className="role-actions">
-            <Link href="/orders?status=要確認" className="mini-link">
-              注文一覧へ
-            </Link>
-            <Link href="/daily-delivery-notes" className="mini-link">
-              日別出力へ
-            </Link>
-          </div>
-        </article>
-        <article className="role-card">
-          <p className="role-label">メニュー・施設系</p>
-          <h2>注文書作成と取り込み</h2>
-          <ol>
-            <li>月次メニューや注文書を作る</li>
-            <li>施設から届いたPDFをアップロードする</li>
-            <li>注文一覧で取り込み結果を確認する</li>
-          </ol>
-          <div className="role-actions">
-            <Link href="/pdf-upload" className="mini-link">
-              注文書アップロードへ
-            </Link>
-            <Link href="/menus" className="mini-link">
-              月次メニューへ
-            </Link>
-          </div>
-        </article>
-        <article className="role-card manual-card">
-          <p className="role-label">マニュアル集</p>
-          <h2>最新の操作マニュアル</h2>
-          <ol>
-            <li>注文処理、注文書作成、出力、施設、送り状のマニュアルを一覧で確認する</li>
-            <li>詳細版と簡易版はマニュアルページから選ぶ</li>
-            <li>バージョンと更新日時を見て最新版を開く</li>
-          </ol>
-          <div className="role-actions">
-            <Link href="/manual-library" className="mini-link">
-              マニュアルページへ
-            </Link>
-          </div>
-        </article>
-      </section>
-
+      <nav className="actions" aria-label="よく使う業務">
+        <Link href="/orders">週別の注文・FAX処理</Link>
+        <Link href="/daily-delivery-notes">日別出力</Link>
+        <Link href="/menus">月次メニュー</Link>
+      </nav>
+      <div className="secondary"><Link href="/pdf-upload">注文書を取り込む</Link>　<Link href="/orders?status=要確認">要確認の注文</Link>　<Link href="/manual-library">操作マニュアル</Link></div>
+      <details onToggle={event=>{if(event.currentTarget.open)setShowProgress(true);}}><summary>月別の進捗・未確定の注文・システム状態</summary>
       <section className="summary-strip">
         <article className="summary-tile tone-new" style={{ animationDelay: "40ms" }}>
           <p className="summary-label">未着</p>
@@ -639,7 +596,14 @@ export default function HomePage() {
         </div>
       </section>
 
+      </details>
       <style jsx>{`
+        .actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:24px 0}
+        .actions :global(a){padding:24px;background:white;border:1px solid #c6dad6;border-radius:12px;font-size:19px;font-weight:700}
+        .actions :global(a:hover){background:#ecf8f5}
+        .secondary {color:#17665f;line-height:2}
+        summary {cursor:pointer;padding:18px 0;margin-top:22px;border-top:1px solid #cadbd8}
+
         :global(body) {
           background: radial-gradient(circle at top left, #f8f4ea, #f4f7f6 40%, #eef1f0 100%);
           color: #1f2a2a;

@@ -1,3 +1,4 @@
+import { takeOrderRead } from "../../../services/orderInitialRead";
 import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { WorkflowV2, OrderVersion, OrderDetail, PreSaveChecks, PreSaveStatus, QuadReviewPayload, HeaderAxisReviewPayload, RecognitionReviewPayload, RowAxisReviewPayload, FacilitySuggestionCandidate, ContextSuggestion, OcrResult, InspectionPayload, SheetPayload, OcrNumericCellItem, SheetAutoEditPatch, SheetAutoEditResult, SheetAnomalyWarning, TargetCellMapItem, OverlayBox, ConfidenceDisplayMode, Step3LayoutMode, OcrPreviewMode, OcrRunMode, OutputPreviewType, OutputPreview, LlmPromptPreset, FacilityOption, FacilityTemplateStatus, ExpandedCellCopyMode, FacilityTemplateColumn, WeekOption, WorkflowRevisionToken } from "../../../features/orders/workflowTypes";
 import { resolveCanonicalFacility, canonicalFacilityResolutionMessage, isPositiveWorkflowRevision, sameRecordedValue, sameQuadOverrideSource, workflowRevisionTokenFromRead } from "../../../features/orders/workflowContracts";
@@ -175,7 +176,9 @@ const { orderId } = runtime;
     const requestedRevision = workflowRevisionRef.current?.revision;
     const displayParams = new URLSearchParams({scope: displayScope});
     if (selectedDocumentId && orderDetail?.id === orderId) displayParams.set("selected_document_id", selectedDocumentId);
-    const inspectionRes = await apiClient.get<InspectionPayload>(`/orders/${orderId}/workflow-v2/display?${displayParams}`, {signal, timeout: CANONICAL_SOURCE_READ_TIMEOUT_MS}).catch(err=>{
+    const url = `/orders/${orderId}/workflow-v2/display?${displayParams}`;
+    const pending = displayScope === "initial" ? takeOrderRead(url) : undefined;
+    const inspectionRes = await (pending ?? apiClient.get<InspectionPayload>(url, {signal, timeout: CANONICAL_SOURCE_READ_TIMEOUT_MS})).catch(err=>{
       if (signal?.aborted) return null;
       if (refreshGeneration===refreshGenerationRef.current && requestedOrderId===activeOrderIdRef.current
         && ownsPageInput(own) && callerCurrent()) throw err;
