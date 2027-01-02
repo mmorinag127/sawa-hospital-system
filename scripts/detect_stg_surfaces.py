@@ -110,6 +110,10 @@ def github(path):
 _WEB_JOBS = frozenset({"source-gate", "deploy-portal-auth", "build-frontend", "deploy-frontend"})
 _FULL_JOBS = _WEB_JOBS | {"automation-bootstrap", "menu-master-migration", "build-backend", "deploy-backend"}
 _REVIEWED_NORMAL_WORKFLOWS = {
+    # Platform ad6e8d6 with retained agent-stg-00012-pc7.
+    "c81e7c79dd97c00fc23b37aa526b413e636ab0d137d94f9675d4710161ae4daa": _WEB_JOBS,
+    # Platform eda88bb with retained agent-stg-00012-pc7.
+    "697fc98bbd25ff309aed39971e061138d0788e80c989f7b8c9578bacd8de2f92": _FULL_JOBS,
     # Platform 4615ca1, bdc192e and f51bde5.
     "1479a4b9e5834fa480b4e25adf14f5a40dcbcf56fef7ba2a2b18fc377b539d76": _WEB_JOBS,
     # Platform 9067f45.
