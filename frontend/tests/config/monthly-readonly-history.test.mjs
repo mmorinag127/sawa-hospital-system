@@ -24,7 +24,7 @@ function harness(existing = false, status = 200, badBody = false) {
       return Promise.resolve(response);
     },
   };
-  return { history, events, args: { page, origin, month, button: { click: async () => events.push('click') }, mark: () => {} } };
+  return { history, events, args: { page, origin, month, button: { selectOption: async value => { assert.equal(value, month); events.push('select'); } }, mark: () => {} } };
 }
 test('both responses registered before selection; delayed uploads body blocks completion', async () => {
   for (const existing of [false, true]) {
@@ -32,7 +32,7 @@ test('both responses registered before selection; delayed uploads body blocks co
     let done = false;
     const pending = readMonthlyDetailWithHistory(h.args).then(v => { done = true; return v; });
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    assert.deepEqual(h.events, ['menu', '/uploads', existing ? 'navigate' : 'click']);
+    assert.deepEqual(h.events, ['menu', '/uploads', existing ? 'navigate' : 'select']);
     assert.equal(done, false);
     const body = { items: [{ id: 'upload', filename: 'original.xlsx' }] };
     h.history.resolve(body);

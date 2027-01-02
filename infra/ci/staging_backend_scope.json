@@ -190,6 +190,7 @@
     "backend/src/services/monthly_menu_identity_schema.py": ["monthly-menu-schema"]
   },
   "targets_by_source": {
+    "backend/src/services/menu/gemini_review.py": ["backend/tests/unit/test_menu_advice.py", "backend/tests/contract/test_monthly_menus_api.py"],
     "backend/src/services/menu_upload_archive_service.py": ["backend/tests/unit/test_modernization_real_monthly_import_download.py", "backend/tests/unit/test_monthly_menu_saved_import.py"],
     "backend/scripts/portal_prod_db_bootstrap.py": ["backend/tests/unit/test_portal_prod_db_bootstrap_script.py", "backend/tests/contract/test_prod_portal_db_bootstrap_gate.py"],
     "backend/src/services/ocr_quality_service.py": ["backend/tests/integration/test_ocr_quality_service.py", "backend/tests/unit/test_current_ocr_operations.py"],
@@ -205,6 +206,7 @@
     ]
   },
   "sources": {
+    "backend/src/services/menu/gemini_review.py": ["upload-route-contracts"],
     "backend/src/services/workflow_v2/ocr_runs.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],
     "backend/src/services/order_flow.py": ["*"],
     "backend/src/services/workflow_v2/ocr_selection.py": ["page-read-results-and-response-ownership", "revision-history-and-output-isolation", "ocr-original-targets-artifacts-and-operator-values"],

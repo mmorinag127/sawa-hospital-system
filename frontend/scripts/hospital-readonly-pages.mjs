@@ -329,10 +329,10 @@ export async function verifyHospitalReadonlyPages({ page, expect, origin, source
     mark('readonly-check-024');
     await expect(page.locator('[aria-label="登録済み月次"]')).toBeVisible();
     mark('readonly-check-025');
-    await expect(page.locator('[aria-label="登録済み月次"] button').filter({ hasText: monthLabel })).toHaveCount(1);
+    await expect(page.locator('[aria-label="登録済み月次"] option').filter({ hasText: monthLabel })).toHaveCount(1);
   });
   await check('monthly-detail', async () => {
-    const button = page.locator('[aria-label="登録済み月次"] button').filter({ hasText: monthLabel });
+    const button = page.locator('select[aria-label="登録済み月次"]');
     mark('readonly-check-026');
     await expect(button).toHaveCount(1);
     const [data, history] = await readMonthlyDetailWithHistory({ page, origin, month, button, mark });
@@ -340,6 +340,7 @@ export async function verifyHospitalReadonlyPages({ page, expect, origin, source
     assert.equal(data.menu?.id, month);
     mark('readonly-check-028');
     assert.ok(data.items?.length || data.entries?.length);
+    await openReadonlyDisclosure(page.locator("details.import-history"));
     await verifyMonthlyHistory({ page, expect, history, month, mark });
     mark('readonly-check-029');
     await expect(page.getByRole('heading', { name: '月次メニュー編集', exact: true })).toBeVisible();

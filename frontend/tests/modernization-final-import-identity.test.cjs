@@ -102,6 +102,7 @@ function handlers(reply) {
       get: async (...args) => { calls.push(['get', ...args]); return { data: await reply() }; },
       post: async (...args) => { calls.push(['post', ...args]); return { data: await reply() }; },
     },
+    adviceRequest: { current: 0 }, setAdvice: setter('advice'),
     setFile: setter('file'), setPendingReview: setter('pendingReview'),
     setUploadInputKey: setter('uploadInputKey'), setReviewSubmitting: setter('submitting'),
     setMessage: setter('message'), setPendingReviewNotice: setter('notice'), setLastUpload: setter('lastUpload'),
